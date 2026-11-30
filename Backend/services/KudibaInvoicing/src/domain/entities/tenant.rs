@@ -18,6 +18,9 @@ pub struct TenantBankAccount {
     pub is_primary: bool,
 }
 
+pub const ELECTRONIC_INVOICING_MODE_SAFT_ONLY: &str = "SAFT_ONLY";
+pub const ELECTRONIC_INVOICING_MODE_FE_ENABLED: &str = "FE_ENABLED";
+
 /// Dados cadastrais e fiscais da organização / sujeito passivo (Tenant)
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,5 +49,14 @@ pub struct Tenant {
     pub bank_accounts: Vec<TenantBankAccount>,
     pub status: String,
     pub tax_regime_code: String,
+    pub electronic_invoicing_mode: String,
+    pub fe_adhesion_date: Option<DateTime<Utc>>,
     pub contingency_started_at: Option<DateTime<Utc>>,
+}
+
+impl Tenant {
+    pub fn is_electronic_invoicing_enabled(&self) -> bool {
+        self.electronic_invoicing_mode
+            .eq_ignore_ascii_case(ELECTRONIC_INVOICING_MODE_FE_ENABLED)
+    }
 }

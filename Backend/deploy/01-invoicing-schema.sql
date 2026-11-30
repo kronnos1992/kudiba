@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS kudiba_core.tenants (
     bank_accounts JSONB NOT NULL DEFAULT '[]'::jsonb,
     onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,
     status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE, SUSPENDED, CONTINGENCY
+    electronic_invoicing_mode VARCHAR(16) NOT NULL DEFAULT 'SAFT_ONLY',
+    fe_adhesion_date TIMESTAMPTZ,
     contingency_started_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -143,6 +145,22 @@ ALTER TABLE kudiba_core.tenants
     ADD COLUMN IF NOT EXISTS tax_regime_resolved_at TIMESTAMPTZ;
 ALTER TABLE kudiba_core.tenants
     ADD COLUMN IF NOT EXISTS tax_regime_resolved_year INT;
+ALTER TABLE kudiba_core.tenants
+    ADD COLUMN IF NOT EXISTS electronic_invoicing_mode VARCHAR(16) NOT NULL DEFAULT 'SAFT_ONLY';
+ALTER TABLE kudiba_core.tenants
+    ADD COLUMN IF NOT EXISTS fe_adhesion_date TIMESTAMPTZ;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'ck_tenants_electronic_invoicing_mode'
+    ) THEN
+        ALTER TABLE kudiba_core.tenants
+            ADD CONSTRAINT ck_tenants_electronic_invoicing_mode
+            CHECK (electronic_invoicing_mode IN ('SAFT_ONLY', 'FE_ENABLED'));
+    END IF;
+END;
+$$;
 
 DO $$
 BEGIN
@@ -534,6 +552,64 @@ CREATE TABLE IF NOT EXISTS kudiba_core.pos_z_reports (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_tenant_z_report_number UNIQUE (tenant_id, z_number),
     CONSTRAINT uq_tenant_z_sequence UNIQUE (tenant_id, fiscal_year, sequence_number)
+);
+
+CREATE TABLE IF NOT EXISTS kudiba_core.agt_submissions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+    submission_uuid UUID NOT NULL UNIQUE,
+    request_id VARCHAR(128),
+    fiscal_year INT NOT NULL,
+    fiscal_month INT,
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    result_code INT,
+    total_documents INT NOT NULL DEFAULT 0,
+    accepted_count INT NOT NULL DEFAULT 0,
+    rejected_count INT NOT NULL DEFAULT 0,
+    retry_count INT NOT NULL DEFAULT 0,
+    max_retries INT NOT NULL DEFAULT 20,
+    next_retry_at TIMESTAMPTZ,
+    last_error TEXT,
+    error_list JSONB NOT NULL DEFAULT '[]'::jsonb,
+    submitted_at TIMESTAMPTZ,
+    last_polled_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_agt_submissions_tenant_status_retry
+    ON kudiba_core.agt_submissions(tenant_id, status, next_retry_at);
+CREATE INDEX IF NOT EXISTS idx_agt_submissions_tenant_request_id
+    ON kudiba_core.agt_submissions(tenant_id, request_id);
+
+CREATE TABLE IF NOT EXISTS kudiba_core.agt_submission_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    submission_id UUID NOT NULL REFERENCES kudiba_core.agt_submissions(id) ON DELETE CASCADE,
+    tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+    invoice_id UUID NOT NULL REFERENCES kudiba_core.invoices(id) ON DELETE RESTRICT,
+    document_number VARCHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    agt_document_status VARCHAR(16),
+    error_list JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_agt_submission_item UNIQUE (submission_id, invoice_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agt_submission_items_tenant_invoice
+    ON kudiba_core.agt_submission_items(tenant_id, invoice_id);
+CREATE INDEX IF NOT EXISTS idx_agt_submission_items_submission_doc
+    ON kudiba_core.agt_submission_items(submission_id, document_number);
+
+CREATE TABLE IF NOT EXISTS kudiba_core.tenant_agt_keys (
+    tenant_id UUID PRIMARY KEY REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+    encrypted_private_key BYTEA NOT NULL,
+    encryption_nonce BYTEA NOT NULL,
+    public_key_pem TEXT NOT NULL,
+    key_fingerprint_sha256 VARCHAR(64) NOT NULL,
+    key_version VARCHAR(32) NOT NULL DEFAULT '1',
+    key_source VARCHAR(32) NOT NULL DEFAULT 'AGT_PORTAL',
+    updated_by VARCHAR(100),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- -----------------------------------------------------------------------------

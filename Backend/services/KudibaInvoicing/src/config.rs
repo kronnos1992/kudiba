@@ -67,6 +67,13 @@ pub struct Config {
     pub agt_private_key_path: Option<String>,
     /// Conteúdo PEM direto da chave privada RSA da AGT (opcional)
     pub agt_private_key_pem: Option<String>,
+    pub agt_software_private_key_path: Option<String>,
+    pub agt_software_private_key_pem: Option<String>,
+    pub agt_key_encryption_key: Option<String>,
+    pub agt_product_id: String,
+    pub agt_product_version: String,
+    pub agt_worker_poll_interval_secs: u64,
+    pub agt_worker_batch_size: i64,
     /// URL base do webservice de Facturação Electrónica da AGT
     pub agt_platform_url: String,
     /// Intervalo de polling da transactional outbox (em milissegundos)
@@ -127,6 +134,35 @@ impl Config {
             agt_private_key_pem: env::var("AGT_RSA_PRIVATE_KEY_PEM")
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
+            agt_software_private_key_path: env::var("AGT_SOFTWARE_PRIVATE_KEY_PATH")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            agt_software_private_key_pem: env::var("AGT_SOFTWARE_PRIVATE_KEY_PEM")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            agt_key_encryption_key: env::var("AGT_KEY_ENCRYPTION_KEY")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            agt_product_id: env::var("AGT_PRODUCT_ID")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Kudiba ERP".to_string()),
+            agt_product_version: env::var("AGT_PRODUCT_VERSION")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            agt_worker_poll_interval_secs: env::var("AGT_WORKER_POLL_INTERVAL_SECS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(30),
+            agt_worker_batch_size: env::var("AGT_WORKER_BATCH_SIZE")
+                .ok()
+                .and_then(|v| v.parse::<i64>().ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(20),
             agt_platform_url: env::var("AGT_PLATFORM_URL")
                 .unwrap_or_else(|_| "https://sifphml.minfin.gov.ao/sigt/fe/v1".to_string()),
             outbox_poll_interval_ms: env::var("OUTBOX_POLL_INTERVAL_MS")

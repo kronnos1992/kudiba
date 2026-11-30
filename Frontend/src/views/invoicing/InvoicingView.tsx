@@ -42,12 +42,17 @@ import {
 } from '../../api/invoicing';
 import { inventoryApi, StockBalance } from '../../api/inventory';
 import { exportProformaPdf } from './proformaPdfExporter';
+import { AgtElectronicInvoicingTab } from './AgtElectronicInvoicingTab';
 
-type ActiveTab = 'invoices' | 'proformas' | 'new_invoice' | 'series' | 'saft';
+type ActiveTab = 'invoices' | 'proformas' | 'new_invoice' | 'series' | 'saft' | 'agt';
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
-export const InvoicingView: React.FC = () => {
+interface InvoicingViewProps {
+  onNavigate?: (module: string) => void;
+}
+
+export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
   const { activeTenant } = useAuthStore();
   const queryClient = useQueryClient();
 
@@ -1044,6 +1049,18 @@ export const InvoicingView: React.FC = () => {
           >
             <FileCheck2 className="w-4 h-4" />
             <span>SAF-T (AO)</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('agt')}
+            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === 'agt'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Facturação Electrónica AGT</span>
           </button>
         </div>
       </div>
@@ -2447,6 +2464,14 @@ export const InvoicingView: React.FC = () => {
             </GlassCard>
           </div>
         </div>
+      )}
+
+      {activeTab === 'agt' && activeTenant?.id && (
+        <AgtElectronicInvoicingTab
+          tenantId={activeTenant.id}
+          onOpenSaft={() => setActiveTab('saft')}
+          onOpenSettings={onNavigate ? () => onNavigate('settings') : undefined}
+        />
       )}
 
       {/* MODAL OFICIAL A4 AGT */}

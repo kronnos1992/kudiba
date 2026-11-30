@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::domain::entities::tenant::Tenant;
@@ -21,4 +22,12 @@ pub trait TenantRepository: Send + Sync {
         session: &mut dyn DbSession,
         slug: &str,
     ) -> Result<Option<Tenant>, RepositoryError>;
+
+    async fn update_electronic_invoicing_mode(
+        &self,
+        session: &mut dyn DbSession,
+        id: Uuid,
+        mode: &str,
+        fe_adhesion_date: Option<DateTime<Utc>>,
+    ) -> Result<(), RepositoryError>;
 }

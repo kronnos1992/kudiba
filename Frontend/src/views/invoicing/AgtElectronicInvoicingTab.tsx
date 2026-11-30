@@ -1,0 +1,662 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Send,
+  RefreshCw,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  RotateCcw,
+  ShieldCheck,
+  FileCheck2,
+  Settings,
+  Calendar,
+} from 'lucide-react';
+import { GlassCard } from '../../components/common/GlassCard';
+import { StatusBadge, StatusType } from '../../components/common/StatusBadge';
+import {
+  AgtSubmissionRecord,
+  AgtSubmissionResult,
+  AgtSubmissionWithItems,
+  invoicingApi,
+} from '../../api/invoicing';
+import { toast } from '../../stores/toastStore';
+
+interface AgtElectronicInvoicingTabProps {
+  tenantId: string;
+  onOpenSaft?: () => void;
+  onOpenSettings?: () => void;
+}
+
+const MONTHS = [
+  { value: '', label: 'Todo o Ano' },
+  { value: '1', label: 'Janeiro' },
+  { value: '2', label: 'Fevereiro' },
+  { value: '3', label: 'Março' },
+  { value: '4', label: 'Abril' },
+  { value: '5', label: 'Maio' },
+  { value: '6', label: 'Junho' },
+  { value: '7', label: 'Julho' },
+  { value: '8', label: 'Agosto' },
+  { value: '9', label: 'Setembro' },
+  { value: '10', label: 'Outubro' },
+  { value: '11', label: 'Novembro' },
+  { value: '12', label: 'Dezembro' },
+];
+
+const STATUS_FILTERS = [
+  { value: '', label: 'Todos os Estados' },
+  { value: 'SUBMITTED', label: 'Submetidos' },
+  { value: 'PROCESSING', label: 'Em Processamento' },
+  { value: 'VALIDATED', label: 'Validados' },
+  { value: 'PARTIALLY_VALIDATED', label: 'Parcialmente Validados' },
+  { value: 'CONTINGENCY_QUEUED', label: 'Em Contingência' },
+  { value: 'REJECTED', label: 'Rejeitados' },
+];
+
+function submissionStatusMeta(status: string): { type: StatusType; label: string } {
+  switch (status) {
+    case 'VALIDATED':
+    case 'VALID':
+    case 'ACCEPTED':
+      return { type: 'ok', label: status === 'VALID' ? 'Válida (V)' : 'Validada' };
+    case 'SUBMITTED':
+    case 'PROCESSING':
+      return { type: 'acompanhar', label: status === 'SUBMITTED' ? 'Submetida' : 'Em Curso' };
+    case 'CONTINGENCY_QUEUED':
+    case 'PARTIALLY_VALIDATED':
+    case 'PARTIAL':
+    case 'PENDING':
+      return {
+        type: 'medio',
+        label:
+          status === 'CONTINGENCY_QUEUED'
+            ? 'Contingência'
+            : status === 'PARTIALLY_VALIDATED'
+              ? 'Parcial'
+              : status,
+      };
+    default:
+      return {
+        type: 'critico',
+        label: status === 'INVALID' ? 'Inválida (I)' : status === 'CANCELLED' ? 'Cancelada' : 'Rejeitada',
+      };
+  }
+}
+
+export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps> = ({
+  tenantId,
+  onOpenSaft,
+  onOpenSettings,
+}) => {
+  const queryClient = useQueryClient();
+  const currentYear = new Date().getFullYear();
+
+  const [fiscalYear, setFiscalYear] = useState(currentYear);
+  const [fiscalMonth, setFiscalMonth] = useState<string>(String(new Date().getMonth() + 1));
+  const [forceResend, setForceResend] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [lastSyncResult, setLastSyncResult] = useState<AgtSubmissionResult | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedDetails, setExpandedDetails] = useState<Record<string, AgtSubmissionWithItems>>({});
+  const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
+
+  const statusQuery = useQuery({
+    queryKey: ['fiscal', 'agt', 'status'],
+    queryFn: () => invoicingApi.getAgtStatus(),
+  });
+
+  const submissionsQuery = useQuery({
+    queryKey: ['fiscal', 'agt', 'submissions', statusFilter],
+    queryFn: () =>
+      invoicingApi.listAgtSubmissions({
+        ...(statusFilter ? { status: statusFilter } : {}),
+        limit: 50,
+      }),
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: () =>
+      invoicingApi.syncAgt({
+        tenantId,
+        fiscalYear,
+        ...(fiscalMonth ? { fiscalMonth: Number(fiscalMonth) } : {}),
+        force: forceResend,
+      }),
+    onSuccess: (result) => {
+      setLastSyncResult(result);
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'agt'] });
+      if (result.totalDocuments === 0) {
+        toast.info(result.details || 'Nenhum documento pendente para submeter.');
+      } else if (result.status === 'CONTINGENCY_QUEUED') {
+        toast.warning('AGT indisponível: lotes colocados em fila de contingência.');
+      } else if (result.status === 'REJECTED') {
+        toast.error(result.details || 'Lote rejeitado pela AGT.');
+      } else {
+        toast.success(
+          `Submetido(s) ${result.totalDocuments} documento(s) em ${result.batches?.length || 1} lote(s).`
+        );
+      }
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao submeter lotes à AGT.';
+      toast.error(msg);
+    },
+  });
+
+  const pollMutation = useMutation({
+    mutationFn: (id: string) => invoicingApi.pollAgtSubmission(id),
+    onSuccess: (updated) => {
+      setExpandedDetails((prev) => ({ ...prev, [updated.id]: updated }));
+      setExpandedId(updated.id);
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'agt'] });
+      toast.info(`Estado atualizado via obterEstado: ${updated.status}`);
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao consultar obterEstado.';
+      toast.error(msg);
+    },
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: (id: string) => invoicingApi.retryAgtSubmission(id),
+    onSuccess: (updated) => {
+      setExpandedDetails((prev) => ({ ...prev, [updated.id]: updated }));
+      setExpandedId(updated.id);
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'agt'] });
+      toast.success(`Reenvio concluído: estado ${updated.status}`);
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao reenviar lote.';
+      toast.error(msg);
+    },
+  });
+
+  const toggleExpand = async (record: AgtSubmissionRecord) => {
+    if (expandedId === record.id) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(record.id);
+    setLoadingDetailId(record.id);
+    try {
+      const detail = await invoicingApi.getAgtSubmission(record.id);
+      setExpandedDetails((prev) => ({ ...prev, [record.id]: detail }));
+    } catch {
+      toast.error('Não foi possível carregar os documentos desta submissão.');
+    } finally {
+      setLoadingDetailId(null);
+    }
+  };
+
+  const agtStatus = statusQuery.data;
+  const queue = agtStatus?.queueSummary;
+  const submissions = submissionsQuery.data?.submissions || [];
+  const feEnabled = agtStatus?.feEnabled ?? false;
+
+  if (!statusQuery.isLoading && agtStatus && !feEnabled) {
+    return (
+      <div className="space-y-5 no-print">
+        <GlassCard className="p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <FileCheck2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Empresa em Regime Tradicional — SAF-T (AO)
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 max-w-2xl leading-relaxed">
+                  Esta organização ainda não ativou a Faturação Eletrónica (Decreto Presidencial n.º 71/25).
+                  A emissão de faturas continua legalmente certificada com assinatura RSA encadeada e numeração imutável, sem envio à API de FE nem bloqueio de contingência.
+                </p>
+              </div>
+            </div>
+            <StatusBadge status="acompanhar" label="Modo SAF-T (AO)" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
+              <span className="font-bold text-slate-900 dark:text-white block">
+                1. Aderir no Portal da AGT
+              </span>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                Quando a empresa aderir à Faturação Eletrónica, descarregue a chave privada RSA do contribuinte no Portal / Quiosque da AGT.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
+              <span className="font-bold text-slate-900 dark:text-white block">
+                2. Importar Chave &amp; Ativar FE
+              </span>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                Em <strong>Definições → Certificação AGT</strong>, importe a chave cifrada e ative o regime <strong>Faturação Eletrónica</strong> com a data de adesão.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
+              <span className="font-bold text-slate-900 dark:text-white block">
+                3. Abrir Série Dedicada
+              </span>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                Documentos anteriores à data de adesão mantêm-se no SAF-T (AO); apenas faturas emitidas a partir da adesão entram nos lotes AGT.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            {onOpenSaft && (
+              <button
+                type="button"
+                onClick={onOpenSaft}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800"
+              >
+                <FileCheck2 className="w-4 h-4" />
+                Ir para Exportação SAF-T (AO)
+              </button>
+            )}
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <Settings className="w-4 h-4" />
+                Configurar Adesão em Definições
+              </button>
+            )}
+          </div>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 no-print">
+      {agtStatus?.feAdhesionDate && (
+        <div className="px-4 py-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              <strong>Data de adesão à FE:</strong>{' '}
+              {new Date(agtStatus.feAdhesionDate).toLocaleDateString('pt-AO')} — faturas anteriores a esta data permanecem no regime SAF-T (AO).
+            </span>
+          </span>
+        </div>
+      )}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <GlassCard className="p-3.5">
+          <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+            Canal AGT
+          </span>
+          <div className="mt-1.5">
+            {agtStatus?.credentialsConfigured ? (
+              <StatusBadge status="ok" label="Credenciais OK" />
+            ) : (
+              <StatusBadge status="critico" label="Sem Credenciais" />
+            )}
+          </div>
+          <span className="text-[10px] font-mono text-slate-500 block mt-1 truncate">
+            {agtStatus?.endpoint || '—'}
+          </span>
+        </GlassCard>
+
+        <GlassCard className="p-3.5">
+          <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+            Chave Contribuinte
+          </span>
+          <div className="mt-1.5">
+            {agtStatus?.tenantKeyConfigured ? (
+              <StatusBadge status="ok" label="Configurada" />
+            ) : (
+              <StatusBadge status="medio" label="Por Configurar" />
+            )}
+          </div>
+          <span className="text-[10px] text-slate-500 block mt-1">
+            Definições → Certificação
+          </span>
+        </GlassCard>
+
+        <GlassCard className="p-3.5">
+          <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+            Em Processamento
+          </span>
+          <div className="text-lg font-extrabold text-sky-600 mt-1 flex items-center gap-1.5">
+            <Clock className="w-4 h-4" />
+            {queue?.processingCount ?? 0}
+          </div>
+          <span className="text-[10px] text-slate-500 block mt-0.5">A aguardar obterEstado</span>
+        </GlassCard>
+
+        <GlassCard className="p-3.5">
+          <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+            Contingência
+          </span>
+          <div className="text-lg font-extrabold text-amber-600 mt-1 flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4" />
+            {queue?.contingencyQueuedCount ?? 0}
+          </div>
+          <span className="text-[10px] text-slate-500 block mt-0.5">Reenvio automático ativo</span>
+        </GlassCard>
+
+        <GlassCard className="p-3.5">
+          <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+            Validadas / Rejeitadas
+          </span>
+          <div className="text-lg font-extrabold mt-1 flex items-center gap-2">
+            <span className="text-emerald-600">{queue?.validatedCount ?? 0}</span>
+            <span className="text-slate-300">/</span>
+            <span className="text-rose-600">{queue?.rejectedCount ?? 0}</span>
+          </div>
+          <span className="text-[10px] text-slate-500 block mt-0.5">Lotes concluídos</span>
+        </GlassCard>
+      </div>
+
+      <GlassCard className="p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              Submissão de Documentos Fiscais (registarFactura)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Divide automaticamente em lotes de até 30 documentos com assinatura JWS RS256 e regista o{' '}
+              <code className="font-mono">requestID</code> para acompanhamento via{' '}
+              <code className="font-mono">obterEstado</code>.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Exercício Fiscal
+            </label>
+            <input
+              type="number"
+              min={2020}
+              max={2100}
+              value={fiscalYear}
+              onChange={(e) => setFiscalYear(Number(e.target.value) || currentYear)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Mês Fiscal
+            </label>
+            <select
+              value={fiscalMonth}
+              onChange={(e) => setFiscalMonth(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            >
+              {MONTHS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 py-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={forceResend}
+              onChange={(e) => setForceResend(e.target.checked)}
+              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            Forçar reenvio de já submetidos
+          </label>
+
+          <button
+            type="button"
+            disabled={syncMutation.isPending}
+            onClick={() => syncMutation.mutate()}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
+          >
+            <Send className="w-4 h-4" />
+            {syncMutation.isPending ? 'A submeter à AGT...' : 'Submeter à AGT'}
+          </button>
+        </div>
+
+        {lastSyncResult && (
+          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-xs space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-slate-900 dark:text-white">
+                Último Despacho: {lastSyncResult.totalDocuments} documento(s)
+              </span>
+              <StatusBadge
+                status={submissionStatusMeta(lastSyncResult.status).type}
+                label={submissionStatusMeta(lastSyncResult.status).label}
+              />
+            </div>
+            {lastSyncResult.protocolNumber && (
+              <p className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                requestID: {lastSyncResult.protocolNumber}
+              </p>
+            )}
+            {lastSyncResult.details && (
+              <p className="text-slate-600 dark:text-slate-300">{lastSyncResult.details}</p>
+            )}
+          </div>
+        )}
+      </GlassCard>
+
+      <GlassCard className="p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            Histórico de Submissões AGT ({submissions.length})
+          </h3>
+          <div className="flex items-center gap-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold"
+            >
+              {STATUS_FILTERS.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                statusQuery.refetch();
+                submissionsQuery.refetch();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${submissionsQuery.isFetching ? 'animate-spin' : ''}`}
+              />
+              Atualizar
+            </button>
+          </div>
+        </div>
+
+        {submissions.length === 0 ? (
+          <div className="py-10 text-center text-xs text-slate-500">
+            Nenhuma submissão AGT registada para este filtro.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-400">
+                  <th className="py-2.5 px-2 w-8" />
+                  <th className="py-2.5 px-2">Data</th>
+                  <th className="py-2.5 px-2">Período</th>
+                  <th className="py-2.5 px-2">requestID</th>
+                  <th className="py-2.5 px-2">Docs</th>
+                  <th className="py-2.5 px-2">Estado</th>
+                  <th className="py-2.5 px-2 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {submissions.map((sub) => {
+                  const meta = submissionStatusMeta(sub.status);
+                  const isExpanded = expandedId === sub.id;
+                  const detail = expandedDetails[sub.id];
+                  const canPoll = Boolean(sub.requestId && sub.requestId.trim());
+                  const canRetry =
+                    sub.status === 'CONTINGENCY_QUEUED' ||
+                    sub.status === 'REJECTED' ||
+                    sub.status === 'PENDING';
+
+                  return (
+                    <React.Fragment key={sub.id}>
+                      <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-2.5 px-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(sub)}
+                            className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                            title="Ver documentos do lote"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown className="w-4 h-4" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4" />
+                            )}
+                          </button>
+                        </td>
+                        <td className="py-2.5 px-2 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                          {new Date(sub.createdAt).toLocaleString('pt-AO')}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono">
+                          {sub.fiscalYear}
+                          {sub.fiscalMonth ? `/${String(sub.fiscalMonth).padStart(2, '0')}` : ''}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                          {sub.requestId || '—'}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono">
+                          <span className="text-emerald-600 font-bold">{sub.acceptedCount}</span>
+                          {' / '}
+                          <span className="text-rose-600 font-bold">{sub.rejectedCount}</span>
+                          {' / '}
+                          <span>{sub.totalDocuments}</span>
+                        </td>
+                        <td className="py-2.5 px-2">
+                          <StatusBadge status={meta.type} label={meta.label} />
+                          {sub.resultCode !== null && sub.resultCode !== undefined && (
+                            <span className="ml-1.5 font-mono text-[10px] text-slate-400">
+                              rc={sub.resultCode}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 text-right whitespace-nowrap space-x-1.5">
+                          {canPoll && (
+                            <button
+                              type="button"
+                              disabled={pollMutation.isPending}
+                              onClick={() => pollMutation.mutate(sub.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800 disabled:opacity-50"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              obterEstado
+                            </button>
+                          )}
+                          {canRetry && (
+                            <button
+                              type="button"
+                              disabled={retryMutation.isPending}
+                              onClick={() => retryMutation.mutate(sub.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Reenviar
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr>
+                          <td colSpan={7} className="bg-slate-50/70 dark:bg-slate-900/60 px-4 py-3">
+                            {sub.lastError && (
+                              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300">
+                                <strong>Última mensagem:</strong> {sub.lastError}
+                              </div>
+                            )}
+
+                            {loadingDetailId === sub.id ? (
+                              <p className="text-xs text-slate-500">A carregar documentos do lote...</p>
+                            ) : detail?.items && detail.items.length > 0 ? (
+                              <div className="space-y-1.5">
+                                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
+                                  Documentos no Lote ({detail.items.length})
+                                </span>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                  {detail.items.map((item) => {
+                                    const itemMeta = submissionStatusMeta(item.status);
+                                    return (
+                                      <div
+                                        key={item.id}
+                                        className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 flex items-start justify-between gap-2"
+                                      >
+                                        <div className="space-y-0.5">
+                                          <div className="font-mono font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                                            {item.status === 'VALID' ? (
+                                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                            ) : item.status === 'INVALID' ||
+                                              item.status === 'REJECTED' ? (
+                                              <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                                            ) : (
+                                              <Clock className="w-3.5 h-3.5 text-sky-600" />
+                                            )}
+                                            {item.documentNumber}
+                                          </div>
+                                          {Array.isArray(item.errorList) &&
+                                            item.errorList.length > 0 && (
+                                              <ul className="text-[10px] text-rose-600 dark:text-rose-400 list-disc pl-4">
+                                                {item.errorList.map((e, i) => (
+                                                  <li key={i}>
+                                                    {e.idError ? `[${e.idError}] ` : ''}
+                                                    {e.descriptionError || 'Erro de validação AGT'}
+                                                  </li>
+                                                ))}
+                                              </ul>
+                                            )}
+                                        </div>
+                                        <StatusBadge status={itemMeta.type} label={itemMeta.label} />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-slate-500">
+                                Sem itens detalhados disponíveis.
+                              </p>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </GlassCard>
+    </div>
+  );
+};

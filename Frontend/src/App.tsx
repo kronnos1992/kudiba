@@ -107,7 +107,7 @@ export const App: React.FC = () => {
       case 'pos':
         return <PosView />;
       case 'invoicing':
-        return <InvoicingView />;
+        return <InvoicingView onNavigate={(mod) => setActiveModule(mod as ModuleKey)} />;
       case 'inventory':
         return <InventoryView />;
       case 'treasury':

@@ -183,7 +183,9 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$DB_TARGET" <<-EOS
         ADD COLUMN IF NOT EXISTS accounting_template_code VARCHAR(64) NOT NULL DEFAULT 'PGC_GENERIC',
         ADD COLUMN IF NOT EXISTS license_valid_until TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS subscribed_modules TEXT[],
-        ADD COLUMN IF NOT EXISTS database_connections JSONB NOT NULL DEFAULT '{}'::jsonb;
+        ADD COLUMN IF NOT EXISTS database_connections JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS electronic_invoicing_mode VARCHAR(16) NOT NULL DEFAULT 'SAFT_ONLY',
+        ADD COLUMN IF NOT EXISTS fe_adhesion_date TIMESTAMPTZ;
 
     ALTER TABLE kudiba_core.tenants
         ALTER COLUMN currency SET DEFAULT 'AOA',

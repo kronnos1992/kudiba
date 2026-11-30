@@ -19,19 +19,24 @@ use crate::application::queries::validate_series_sequence::ValidateSeriesSequenc
 use crate::application::queries::verify_signature::VerifySignatureUseCase;
 use crate::config::Config;
 use crate::domain::error::DomainError;
+use crate::domain::ports::agt_submission_repository::AgtSubmissionRepository;
 use crate::domain::ports::crypto_signer::CryptoSigner;
 use crate::domain::ports::db_session::DbSessionFactory;
 use crate::domain::ports::invoice_repository::InvoiceRepository;
 use crate::domain::ports::pos_checkout_repository::PosCheckoutRepository;
 use crate::domain::ports::series_repository::FiscalSeriesRepository;
 use crate::domain::ports::tax_regime_repository::TaxRegimeRepository;
+use crate::domain::ports::tenant_agt_key_repository::TenantAgtKeyRepository;
 use crate::domain::ports::tenant_repository::TenantRepository;
 use crate::domain::ports::unit_of_work::UnitOfWorkFactory;
-use crate::infrastructure::agt::AgtClient;
+use crate::infrastructure::agt::{AgtClient, AgtSyncWorker};
+use crate::infrastructure::crypto::key_vault::KeyVault;
 use crate::infrastructure::crypto::rsa_signer::RsaCryptoSigner;
+use crate::infrastructure::persistence::agt_submission_repository::PgAgtSubmissionRepository;
 use crate::infrastructure::persistence::invoice_repository::PgInvoiceRepository;
 use crate::infrastructure::persistence::series_repository::PgFiscalSeriesRepository;
 use crate::infrastructure::persistence::tax_regime_repository::PgTaxRegimeRepository;
+use crate::infrastructure::persistence::tenant_agt_key_repository::PgTenantAgtKeyRepository;
 use crate::infrastructure::persistence::tenant_repository::PgTenantRepository;
 use crate::infrastructure::persistence::unit_of_work::{PgSessionFactory, PgUnitOfWorkFactory};
 
@@ -62,6 +67,7 @@ pub struct AppState {
     pub dashboard_summary:
         Arc<crate::application::queries::dashboard_summary::DashboardSummaryUseCase>,
     pub sync_agt: Arc<SyncAgtUseCase>,
+    pub agt_sync_worker: Arc<AgtSyncWorker>,
     #[allow(dead_code)]
     pub event_publisher: Arc<crate::infrastructure::outbox::MultiChannelEventPublisher>,
     pub outbox_worker: Arc<crate::infrastructure::outbox::OutboxWorker>,
@@ -101,11 +107,22 @@ impl AppState {
         let tax_regime_repository: Arc<dyn TaxRegimeRepository> =
             Arc::new(PgTaxRegimeRepository::new());
         let tenant_repository: Arc<dyn TenantRepository> = Arc::new(PgTenantRepository::new());
+        let agt_submission_repository: Arc<dyn AgtSubmissionRepository> =
+            Arc::new(PgAgtSubmissionRepository::new());
+        let tenant_agt_key_repository: Arc<dyn TenantAgtKeyRepository> =
+            Arc::new(PgTenantAgtKeyRepository::new());
+        let key_vault = Arc::new(KeyVault::from_config(&config)?);
+        let require_tenant_key = config.is_production();
         let crypto_signer: Arc<dyn CryptoSigner> = signer.clone();
+        let software_signer: Option<Arc<dyn CryptoSigner>> =
+            RsaCryptoSigner::from_optional_software_config(&config)?
+                .map(|s| Arc::new(s) as Arc<dyn CryptoSigner>);
 
-        let agt_client = Arc::new(AgtClient::from_config(&config).map_err(|err| {
-            DomainError::invalid(format!("Falha ao inicializar conector fiscal: {err}"))
-        })?);
+        let agt_client = Arc::new(
+            AgtClient::from_config(&config, crypto_signer.clone(), software_signer).map_err(
+                |err| DomainError::invalid(format!("Falha ao inicializar conector fiscal: {err}")),
+            )?,
+        );
 
         let issue_invoice = Arc::new(IssueInvoiceUseCase::new(
             uow_factory.clone(),
@@ -187,10 +204,26 @@ impl AppState {
                 ),
             ),
             sync_agt: Arc::new(SyncAgtUseCase::new(
-                read_session_factory.clone(),
+                session_factory.clone(),
+                tenant_repository.clone(),
+                invoice_repository.clone(),
+                agt_submission_repository.clone(),
+                tenant_agt_key_repository.clone(),
+                key_vault.clone(),
+                agt_client.clone(),
+                require_tenant_key,
+            )),
+            agt_sync_worker: Arc::new(AgtSyncWorker::new(
+                session_factory.clone(),
                 tenant_repository,
                 invoice_repository,
+                agt_submission_repository,
+                tenant_agt_key_repository,
+                key_vault,
                 agt_client.clone(),
+                require_tenant_key,
+                std::time::Duration::from_secs(config.agt_worker_poll_interval_secs),
+                config.agt_worker_batch_size,
             )),
             event_publisher: {
                 Arc::new(

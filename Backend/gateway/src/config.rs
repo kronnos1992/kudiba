@@ -245,9 +245,8 @@ impl Config {
                 .unwrap_or_else(|_| "60".to_string())
                 .parse::<i64>()
                 .unwrap_or(60),
-            agt_platform_url: env::var("AGT_PLATFORM_URL").unwrap_or_else(|_| {
-                "https://webservices.agt.minfin.gov.ao/facturacao-electronica".to_string()
-            }),
+            agt_platform_url: env::var("AGT_PLATFORM_URL")
+                .unwrap_or_else(|_| "https://sifphml.minfin.gov.ao/sigt/fe/v1".to_string()),
             postgres_host,
             postgres_port,
             rabbitmq_host,

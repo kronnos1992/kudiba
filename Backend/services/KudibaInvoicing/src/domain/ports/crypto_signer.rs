@@ -32,6 +32,8 @@ pub trait CryptoSigner: Send + Sync {
         signature_base64: &str,
     ) -> bool;
 
+    fn sign_jws_rs256(&self, payload: &serde_json::Value) -> Result<String, DomainError>;
+
     /// Chave pública RSA em formato PEM (SubjectPublicKeyInfo) para validação independente
     fn public_key_pem(&self) -> String;
 

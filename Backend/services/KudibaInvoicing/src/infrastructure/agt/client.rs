@@ -1,8 +1,9 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use chrono::{DateTime, Utc};
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
+use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
 use reqwest::Client;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,11 @@ use uuid::Uuid;
 use crate::config::Config;
 use crate::domain::entities::invoice::Invoice;
 use crate::domain::entities::tenant::Tenant;
+use crate::domain::ports::crypto_signer::CryptoSigner;
+
+pub const MAX_AGT_BATCH_SIZE: usize = 30;
+const HEARTBEAT_CACHE_TTL: Duration = Duration::from_secs(30);
+const MAX_ERROR_BODY_LEN: usize = 2000;
 
 #[derive(Debug, Error)]
 pub enum AgtClientError {
@@ -20,6 +26,9 @@ pub enum AgtClientError {
 
     #[error("Resposta inválida dos webservices fiscais: {0}")]
     InvalidResponse(String),
+
+    #[error("Falha criptográfica na assinatura JWS AGT: {0}")]
+    Crypto(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,7 +39,23 @@ pub struct AgtHeartbeatStatus {
     pub latency_ms: u64,
     pub checked_at: DateTime<Utc>,
     pub contingency_active: bool,
+    pub credentials_configured: bool,
     pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtBatchSubmissionSummary {
+    pub submission_id: Uuid,
+    pub submission_uuid: Uuid,
+    pub request_id: Option<String>,
+    pub status: String,
+    pub total_documents: usize,
+    pub accepted_count: usize,
+    pub rejected_count: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<AgtResponseErrorItem>,
+    pub details: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,18 +69,70 @@ pub struct AgtSubmissionResult {
     pub rejected_count: usize,
     pub processed_at: DateTime<Utc>,
     pub details: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub batches: Vec<AgtBatchSubmissionSummary>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgtChunkDispatchOutcome {
+    pub submission_uuid: Uuid,
+    pub request_id: Option<String>,
+    pub status: String,
+    pub total_documents: usize,
+    pub accepted_count: usize,
+    pub rejected_count: usize,
+    pub retryable: bool,
+    pub error_list: Vec<AgtResponseErrorItem>,
+    pub details: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtDocumentStatusItem {
+    pub document_no: String,
+    pub document_status: String,
+    #[serde(default)]
+    pub error_list: Vec<AgtResponseErrorItem>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgtStatusPollOutcome {
+    pub status: String,
+    pub result_code: Option<i32>,
+    pub accepted_count: usize,
+    pub rejected_count: usize,
+    pub completed: bool,
+    pub retryable: bool,
+    pub document_statuses: Vec<AgtDocumentStatusItem>,
+    pub error_list: Vec<AgtResponseErrorItem>,
+    pub details: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgtRegistarFacturaRequest {
     pub schema_version: String,
+    #[serde(rename = "submissionUUID")]
     pub submission_uuid: String,
     pub tax_registration_number: String,
     pub submission_time_stamp: String,
     pub software_info: AgtSoftwareInfo,
     pub number_of_entries: usize,
     pub documents: Vec<AgtDocumentData>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtObterEstadoRequest {
+    pub schema_version: String,
+    #[serde(rename = "submissionUUID")]
+    pub submission_uuid: String,
+    pub tax_registration_number: String,
+    pub submission_time_stamp: String,
+    pub software_info: AgtSoftwareInfo,
+    pub jws_signature: String,
+    #[serde(rename = "requestID")]
+    pub request_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +160,7 @@ pub struct AgtDocumentData {
     pub document_date: String,
     pub document_type: String,
     pub system_entry_date: String,
+    #[serde(rename = "customerTaxID")]
     pub customer_tax_id: String,
     pub customer_country: String,
     pub company_name: String,
@@ -90,6 +168,28 @@ pub struct AgtDocumentData {
     pub document_totals: AgtDocumentTotals,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub withholding_tax_list: Vec<AgtWithholdingTaxItem>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtDocumentSignaturePayload<'a> {
+    document_no: &'a str,
+    tax_registration_number: &'a str,
+    document_type: &'a str,
+    document_date: &'a str,
+    #[serde(rename = "customerTaxID")]
+    customer_tax_id: &'a str,
+    customer_country: &'a str,
+    company_name: &'a str,
+    document_totals: &'a AgtDocumentTotals,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtObterEstadoSignaturePayload<'a> {
+    tax_registration_number: &'a str,
+    #[serde(rename = "requestID")]
+    request_id: &'a str,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,7 +237,33 @@ pub struct AgtWithholdingTaxItem {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgtRegistarFacturaResponse {
+    #[serde(rename = "requestID", alias = "requestId")]
     pub request_id: Option<String>,
+    #[serde(default)]
+    pub error_list: Vec<AgtResponseErrorItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtStatusResultBlock {
+    #[serde(rename = "requestID", alias = "requestId")]
+    #[allow(dead_code)]
+    pub request_id: Option<String>,
+    pub result_code: Option<serde_json::Value>,
+    #[serde(default)]
+    pub document_status_list: Vec<AgtDocumentStatusItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtObterEstadoResponse {
+    pub status_result: Option<AgtStatusResultBlock>,
+    #[serde(rename = "requestID", alias = "requestId")]
+    #[allow(dead_code)]
+    pub request_id: Option<String>,
+    pub result_code: Option<serde_json::Value>,
+    #[serde(default)]
+    pub document_status_list: Vec<AgtDocumentStatusItem>,
     #[serde(default)]
     pub error_list: Vec<AgtResponseErrorItem>,
 }
@@ -157,55 +283,45 @@ pub struct AgtClient {
     api_token: Option<String>,
     basic_auth: Option<String>,
     cert_number: String,
-    heartbeat_cache: std::sync::Arc<tokio::sync::Mutex<Option<(Instant, AgtHeartbeatStatus)>>>,
+    product_id: String,
+    product_version: String,
+    document_signer: Arc<dyn CryptoSigner>,
+    software_signer: Arc<dyn CryptoSigner>,
+    heartbeat_cache: Arc<tokio::sync::Mutex<Option<(Instant, AgtHeartbeatStatus)>>>,
 }
 
-const HEARTBEAT_CACHE_TTL: Duration = Duration::from_secs(30);
-
 impl AgtClient {
-    #[allow(dead_code)]
-    pub fn new(
-        base_url: &str,
-        timeout: Duration,
-        api_token: Option<String>,
-    ) -> Result<Self, AgtClientError> {
-        Self::with_options(base_url, timeout, api_token, None, "FE/528/AGT/2026")
-    }
-
+    #[allow(clippy::too_many_arguments)]
     pub fn with_options(
         base_url: &str,
         timeout: Duration,
         api_token: Option<String>,
         basic_auth: Option<String>,
         cert_number: &str,
+        product_id: &str,
+        product_version: &str,
+        document_signer: Arc<dyn CryptoSigner>,
+        software_signer: Option<Arc<dyn CryptoSigner>>,
     ) -> Result<Self, AgtClientError> {
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         headers.insert(
             USER_AGENT,
             HeaderValue::from_static("KudibaERP-FiscalEngine/1.0.0 (Angola; AGT-71/25)"),
         );
 
-        if let Some(ref token) = api_token {
-            if let Ok(val) = HeaderValue::from_str(&format!("Bearer {}", token)) {
-                headers.insert(AUTHORIZATION, val);
-            }
-        } else if let Some(ref basic) = basic_auth {
-            if let Ok(val) = HeaderValue::from_str(&format!("Basic {}", basic)) {
-                headers.insert(AUTHORIZATION, val);
-            }
-        }
-
         let client = Client::builder()
             .default_headers(headers)
             .timeout(timeout)
-            .connect_timeout(Duration::from_secs(5))
+            .connect_timeout(Duration::from_secs(10))
             .build()
             .map_err(|e| {
                 AgtClientError::Network(format!("Falha ao construir cliente HTTP AGT: {e}"))
             })?;
 
         let sanitized_url = base_url.trim_end_matches('/').to_string();
+        let software_signer = software_signer.unwrap_or_else(|| document_signer.clone());
 
         Ok(Self {
             client,
@@ -213,11 +329,19 @@ impl AgtClient {
             api_token,
             basic_auth,
             cert_number: cert_number.to_string(),
-            heartbeat_cache: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            product_id: product_id.to_string(),
+            product_version: product_version.to_string(),
+            document_signer,
+            software_signer,
+            heartbeat_cache: Arc::new(tokio::sync::Mutex::new(None)),
         })
     }
 
-    pub fn from_config(config: &Config) -> Result<Self, AgtClientError> {
+    pub fn from_config(
+        config: &Config,
+        document_signer: Arc<dyn CryptoSigner>,
+        software_signer: Option<Arc<dyn CryptoSigner>>,
+    ) -> Result<Self, AgtClientError> {
         let api_token = std::env::var("AGT_API_TOKEN")
             .ok()
             .filter(|s| !s.trim().is_empty());
@@ -238,7 +362,15 @@ impl AgtClient {
             api_token,
             basic_auth,
             &config.agt_software_cert,
+            &config.agt_product_id,
+            &config.agt_product_version,
+            document_signer,
+            software_signer,
         )
+    }
+
+    pub fn has_credentials(&self) -> bool {
+        self.basic_auth.is_some() || self.api_token.is_some()
     }
 
     pub async fn check_heartbeat(&self) -> AgtHeartbeatStatus {
@@ -262,186 +394,318 @@ impl AgtClient {
             latency_ms: 0,
             checked_at: Utc::now(),
             contingency_active: false,
+            credentials_configured: self.has_credentials(),
             message: "A especificação AGT não define um health-check. A conectividade só será confirmada numa chamada autenticada a um serviço documentado.".to_string(),
         }
     }
 
-    pub async fn submit_invoice_batch(
-        &self,
-        tenant: &Tenant,
-        invoices: &[Invoice],
-    ) -> Result<AgtSubmissionResult, AgtClientError> {
-        if self.api_token.is_none() && self.basic_auth.is_none() {
-            return Err(AgtClientError::InvalidResponse(
-                "Submissão AGT bloqueada: o conector anterior utilizava um endpoint e um protocolo não documentados. A emissão mantém-se local até ser configurada a integração oficial com credenciais e chaves por contribuinte.".to_string(),
-            ));
-        }
-
-        let submission_uuid = Uuid::new_v4().to_string();
-
-        if invoices.is_empty() {
-            return Ok(AgtSubmissionResult {
-                batch_id: submission_uuid,
-                protocol_number: String::new(),
-                status: "ACCEPTED".to_string(),
-                total_documents: 0,
-                accepted_count: 0,
-                rejected_count: 0,
-                processed_at: Utc::now(),
-                details: Some("Nenhum documento para submeter no lote.".to_string()),
-            });
-        }
-
-        let documents: Vec<AgtDocumentData> = invoices
-            .iter()
-            .map(|inv| {
-                let lines: Vec<AgtLineItem> = inv
-                    .lines
-                    .iter()
-                    .map(|l| {
-                        let qty = l.quantity.to_f64().unwrap_or(0.0);
-                        let unit_price = l.unit_price.to_f64().unwrap_or(0.0);
-                        let total = l.line_total.to_f64().unwrap_or(0.0);
-                        let discount = l.discount_amount.to_f64().unwrap_or(0.0);
-                        let rate = l.tax_rate.to_f64().unwrap_or(0.0);
-                        let is_credit = inv.document_type == "NC";
-
-                        AgtLineItem {
-                            line_number: l.line_number,
-                            product_code: l.product_code.clone(),
-                            product_description: l.description.clone(),
-                            quantity: qty,
-                            unit_of_measure: "UN".to_string(),
-                            unit_price_base: unit_price,
-                            unit_price,
-                            debit_amount: if is_credit { total } else { 0.0 },
-                            credit_amount: if is_credit { 0.0 } else { total },
-                            taxes: vec![AgtTaxItem {
-                                tax_type: "IVA".to_string(),
-                                tax_country_region: "AO".to_string(),
-                                tax_code: if rate > 0.0 {
-                                    "NOR".to_string()
-                                } else {
-                                    l.tax_exemption_code
-                                        .clone()
-                                        .unwrap_or_else(|| "ISE".to_string())
-                                },
-                                tax_percentage: rate,
-                                tax_contribution: (total * rate / 100.0 * 100.0).round() / 100.0,
-                            }],
-                            settlement_amount: discount,
-                        }
-                    })
-                    .collect();
-
-                let withholding_tax_list = if inv.withholding_total > rust_decimal::Decimal::ZERO {
-                    vec![AgtWithholdingTaxItem {
-                        withholding_tax_type: "IRT".to_string(),
-                        withholding_tax_description: "Retenção na fonte".to_string(),
-                        withholding_tax_amount: inv.withholding_total.to_f64().unwrap_or(0.0),
-                    }]
-                } else {
-                    vec![]
-                };
-
-                AgtDocumentData {
-                    document_no: inv.document_number.clone(),
-                    document_status: "N".to_string(),
-                    jws_document_signature: inv.signature_rsa_base64.clone(),
-                    document_date: inv.issued_at.format("%Y-%m-%d").to_string(),
-                    document_type: inv.document_type.clone(),
-                    system_entry_date: inv
-                        .system_entry_date
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                    customer_tax_id: inv.customer_nif.clone(),
-                    customer_country: inv
-                        .customer_country
-                        .clone()
-                        .unwrap_or_else(|| "AO".to_string()),
-                    company_name: inv.customer_name.clone(),
-                    lines,
-                    document_totals: AgtDocumentTotals {
-                        tax_payable: inv.tax_total.to_f64().unwrap_or(0.0),
-                        net_total: inv.net_total.to_f64().unwrap_or(0.0),
-                        gross_total: inv.gross_total.to_f64().unwrap_or(0.0),
-                    },
-                    withholding_tax_list,
-                }
-            })
-            .collect();
-
+    fn build_software_info(&self, tenant: &Tenant) -> Result<AgtSoftwareInfo, AgtClientError> {
         let cert = tenant
             .agt_cert_number
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&self.cert_number);
 
-        let payload = AgtRegistarFacturaRequest {
-            schema_version: "2.0".to_string(),
-            submission_uuid: submission_uuid.clone(),
-            tax_registration_number: tenant.nif.clone(),
-            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            software_info: AgtSoftwareInfo {
-                software_info_detail: AgtSoftwareInfoDetail {
-                    product_id: "Kudiba ERP".to_string(),
-                    product_version: "1.0.0".to_string(),
-                    software_validation_number: cert.to_string(),
-                    signature_version: 1,
-                },
-                jws_software_signature: String::new(),
-            },
-            number_of_entries: documents.len(),
-            documents,
+        let detail = AgtSoftwareInfoDetail {
+            product_id: self.product_id.clone(),
+            product_version: self.product_version.clone(),
+            software_validation_number: cert.to_string(),
+            signature_version: 1,
         };
 
-        let endpoint = format!("{}/registarFactura", self.base_url.trim_end_matches('/'));
+        let detail_value = serde_json::to_value(&detail).map_err(|e| {
+            AgtClientError::Crypto(format!("Falha ao preparar softwareInfoDetail: {e}"))
+        })?;
+        let jws_software_signature = self
+            .software_signer
+            .sign_jws_rs256(&detail_value)
+            .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
 
-        let mut req_builder = self.client.post(&endpoint).json(&payload);
+        Ok(AgtSoftwareInfo {
+            software_info_detail: detail,
+            jws_software_signature,
+        })
+    }
 
+    #[allow(dead_code)]
+    pub fn build_registar_factura_request(
+        &self,
+        tenant: &Tenant,
+        invoices: &[Invoice],
+        submission_uuid: Uuid,
+    ) -> Result<AgtRegistarFacturaRequest, AgtClientError> {
+        self.build_registar_factura_request_with_signer(tenant, invoices, submission_uuid, None)
+    }
+
+    pub fn build_registar_factura_request_with_signer(
+        &self,
+        tenant: &Tenant,
+        invoices: &[Invoice],
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtRegistarFacturaRequest, AgtClientError> {
+        if invoices.len() > MAX_AGT_BATCH_SIZE {
+            return Err(AgtClientError::InvalidResponse(format!(
+                "Lote excede o limite máximo da AGT de {} documentos (recebidos {}).",
+                MAX_AGT_BATCH_SIZE,
+                invoices.len()
+            )));
+        }
+
+        let active_document_signer: &dyn CryptoSigner =
+            tenant_signer.unwrap_or(self.document_signer.as_ref());
+        let issuer_nif = normalize_tax_id(&tenant.nif);
+        let software_info = self.build_software_info(tenant)?;
+
+        let mut documents = Vec::with_capacity(invoices.len());
+        for inv in invoices {
+            let is_credit = inv.document_type == "NC";
+            let lines: Vec<AgtLineItem> = inv
+                .lines
+                .iter()
+                .map(|l| {
+                    let qty = l.quantity.to_f64().unwrap_or(0.0);
+                    let unit_price = l.unit_price.to_f64().unwrap_or(0.0);
+                    let line_base = l.line_base().to_f64().unwrap_or(0.0);
+                    let line_tax = l.line_tax().to_f64().unwrap_or(0.0);
+                    let discount = l.discount_amount.to_f64().unwrap_or(0.0);
+                    let rate = l.tax_rate.to_f64().unwrap_or(0.0);
+
+                    AgtLineItem {
+                        line_number: l.line_number,
+                        product_code: l.product_code.clone(),
+                        product_description: l.description.clone(),
+                        quantity: qty,
+                        unit_of_measure: "UN".to_string(),
+                        unit_price_base: unit_price,
+                        unit_price,
+                        debit_amount: if is_credit { line_base } else { 0.0 },
+                        credit_amount: if is_credit { 0.0 } else { line_base },
+                        taxes: vec![AgtTaxItem {
+                            tax_type: "IVA".to_string(),
+                            tax_country_region: "AO".to_string(),
+                            tax_code: if rate > 0.0 {
+                                "NOR".to_string()
+                            } else {
+                                l.tax_exemption_code
+                                    .clone()
+                                    .unwrap_or_else(|| "ISE".to_string())
+                            },
+                            tax_percentage: rate,
+                            tax_contribution: line_tax,
+                        }],
+                        settlement_amount: discount,
+                    }
+                })
+                .collect();
+
+            let withholding_tax_list = if inv.withholding_total > rust_decimal::Decimal::ZERO {
+                vec![AgtWithholdingTaxItem {
+                    withholding_tax_type: "IRT".to_string(),
+                    withholding_tax_description: "Retenção na fonte".to_string(),
+                    withholding_tax_amount: inv.withholding_total.to_f64().unwrap_or(0.0),
+                }]
+            } else {
+                vec![]
+            };
+
+            let document_date = inv.issued_at.format("%Y-%m-%d").to_string();
+            let customer_country = normalize_country_code(inv.customer_country.as_deref());
+            let document_totals = AgtDocumentTotals {
+                tax_payable: inv.tax_total.to_f64().unwrap_or(0.0),
+                net_total: inv.net_total.to_f64().unwrap_or(0.0),
+                gross_total: inv.gross_total.to_f64().unwrap_or(0.0),
+            };
+
+            let sig_payload = AgtDocumentSignaturePayload {
+                document_no: &inv.document_number,
+                tax_registration_number: &issuer_nif,
+                document_type: &inv.document_type,
+                document_date: &document_date,
+                customer_tax_id: &inv.customer_nif,
+                customer_country: &customer_country,
+                company_name: &inv.customer_name,
+                document_totals: &document_totals,
+            };
+            let sig_value = serde_json::to_value(&sig_payload).map_err(|e| {
+                AgtClientError::Crypto(format!("Falha ao serializar assinatura do documento: {e}"))
+            })?;
+            let jws_document_signature = active_document_signer
+                .sign_jws_rs256(&sig_value)
+                .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
+
+            documents.push(AgtDocumentData {
+                document_no: inv.document_number.clone(),
+                document_status: "N".to_string(),
+                jws_document_signature,
+                document_date,
+                document_type: inv.document_type.clone(),
+                system_entry_date: inv
+                    .system_entry_date
+                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                customer_tax_id: inv.customer_nif.clone(),
+                customer_country,
+                company_name: inv.customer_name.clone(),
+                lines,
+                document_totals,
+                withholding_tax_list,
+            });
+        }
+
+        Ok(AgtRegistarFacturaRequest {
+            schema_version: "2.0".to_string(),
+            submission_uuid: submission_uuid.to_string(),
+            tax_registration_number: issuer_nif,
+            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            software_info,
+            number_of_entries: documents.len(),
+            documents,
+        })
+    }
+
+    #[allow(dead_code)]
+    pub fn build_obter_estado_request(
+        &self,
+        tenant: &Tenant,
+        request_id: &str,
+        submission_uuid: Uuid,
+    ) -> Result<AgtObterEstadoRequest, AgtClientError> {
+        self.build_obter_estado_request_with_signer(tenant, request_id, submission_uuid, None)
+    }
+
+    pub fn build_obter_estado_request_with_signer(
+        &self,
+        tenant: &Tenant,
+        request_id: &str,
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtObterEstadoRequest, AgtClientError> {
+        let active_document_signer: &dyn CryptoSigner =
+            tenant_signer.unwrap_or(self.document_signer.as_ref());
+        let issuer_nif = normalize_tax_id(&tenant.nif);
+        let software_info = self.build_software_info(tenant)?;
+        let sig_payload = AgtObterEstadoSignaturePayload {
+            tax_registration_number: &issuer_nif,
+            request_id,
+        };
+        let sig_value = serde_json::to_value(&sig_payload).map_err(|e| {
+            AgtClientError::Crypto(format!("Falha ao serializar assinatura obterEstado: {e}"))
+        })?;
+        let jws_signature = active_document_signer
+            .sign_jws_rs256(&sig_value)
+            .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
+
+        Ok(AgtObterEstadoRequest {
+            schema_version: "2.0".to_string(),
+            submission_uuid: submission_uuid.to_string(),
+            tax_registration_number: issuer_nif,
+            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            software_info,
+            jws_signature,
+            request_id: request_id.to_string(),
+        })
+    }
+
+    fn attach_auth(&self, req_builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         if let Some(ref basic) = self.basic_auth {
             if let Ok(val) = HeaderValue::from_str(&format!("Basic {}", basic)) {
-                req_builder = req_builder.header(AUTHORIZATION, val);
+                return req_builder.header(AUTHORIZATION, val);
             }
         } else if let Some(ref token) = self.api_token {
             if let Ok(val) = HeaderValue::from_str(&format!("Bearer {}", token)) {
-                req_builder = req_builder.header(AUTHORIZATION, val);
+                return req_builder.header(AUTHORIZATION, val);
             }
         }
+        req_builder
+    }
+
+    #[allow(dead_code)]
+    pub async fn submit_invoice_chunk(
+        &self,
+        tenant: &Tenant,
+        invoices: &[Invoice],
+        submission_uuid: Uuid,
+    ) -> Result<AgtChunkDispatchOutcome, AgtClientError> {
+        self.submit_invoice_chunk_with_signer(tenant, invoices, submission_uuid, None)
+            .await
+    }
+
+    pub async fn submit_invoice_chunk_with_signer(
+        &self,
+        tenant: &Tenant,
+        invoices: &[Invoice],
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtChunkDispatchOutcome, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "Submissão AGT bloqueada: configure AGT_USERNAME e AGT_PASSWORD (ou AGT_API_TOKEN) para comunicar com o serviço oficial da AGT.".to_string(),
+            ));
+        }
+
+        if invoices.is_empty() {
+            return Ok(AgtChunkDispatchOutcome {
+                submission_uuid,
+                request_id: None,
+                status: "ACCEPTED".to_string(),
+                total_documents: 0,
+                accepted_count: 0,
+                rejected_count: 0,
+                retryable: false,
+                error_list: vec![],
+                details: Some("Nenhum documento para submeter no lote.".to_string()),
+            });
+        }
+
+        let payload = self.build_registar_factura_request_with_signer(
+            tenant,
+            invoices,
+            submission_uuid,
+            tenant_signer,
+        )?;
+        let endpoint = format!("{}/registarFactura", self.base_url);
+        let req_builder = self.attach_auth(self.client.post(&endpoint).json(&payload));
 
         match req_builder.send().await {
             Ok(resp) => {
                 let status_code = resp.status();
+                let body_text = resp.text().await.unwrap_or_default();
+
                 if status_code.is_success() || status_code.as_u16() == 202 {
-                    match resp.json::<AgtRegistarFacturaResponse>().await {
+                    match serde_json::from_str::<AgtRegistarFacturaResponse>(&body_text) {
                         Ok(data) => {
-                            if let Some(req_id) = data.request_id {
-                                Ok(AgtSubmissionResult {
-                                    batch_id: submission_uuid,
-                                    protocol_number: req_id,
-                                    status: "ACCEPTED".to_string(),
+                            let req_id = data
+                                .request_id
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty());
+
+                            if let Some(request_id) = req_id {
+                                Ok(AgtChunkDispatchOutcome {
+                                    submission_uuid,
+                                    request_id: Some(request_id),
+                                    status: "SUBMITTED".to_string(),
                                     total_documents: invoices.len(),
                                     accepted_count: invoices.len(),
                                     rejected_count: 0,
-                                    processed_at: Utc::now(),
-                                    details: Some("Pedido aceite para processamento assíncrono na plataforma AGT.".to_string()),
+                                    retryable: false,
+                                    error_list: data.error_list,
+                                    details: Some(
+                                        "Pedido aceite para processamento assíncrono na plataforma AGT.".to_string(),
+                                    ),
                                 })
                             } else {
-                                let err_msg = data
-                                    .error_list
-                                    .iter()
-                                    .filter_map(|e| e.description_error.as_deref())
-                                    .collect::<Vec<_>>()
-                                    .join("; ");
-                                Ok(AgtSubmissionResult {
-                                    batch_id: submission_uuid,
-                                    protocol_number: String::new(),
+                                let err_msg = format_error_list(&data.error_list);
+                                Ok(AgtChunkDispatchOutcome {
+                                    submission_uuid,
+                                    request_id: None,
                                     status: "REJECTED".to_string(),
                                     total_documents: invoices.len(),
                                     accepted_count: 0,
                                     rejected_count: invoices.len(),
-                                    processed_at: Utc::now(),
+                                    retryable: false,
+                                    error_list: data.error_list,
                                     details: Some(if err_msg.is_empty() {
-                                        "Lote rejeitado pela AGT.".to_string()
+                                        "Lote rejeitado pela AGT sem requestID.".to_string()
                                     } else {
                                         err_msg
                                     }),
@@ -449,62 +713,624 @@ impl AgtClient {
                             }
                         }
                         Err(parse_err) => Err(AgtClientError::InvalidResponse(format!(
-                            "Falha ao interpretar resposta JSON da AGT: {parse_err}"
+                            "Falha ao interpretar resposta JSON da AGT: {parse_err} (corpo: {})",
+                            truncate_snippet(&body_text)
                         ))),
                     }
+                } else if status_code.is_server_error() || status_code.as_u16() == 429 {
+                    Ok(AgtChunkDispatchOutcome {
+                        submission_uuid,
+                        request_id: None,
+                        status: "CONTINGENCY_QUEUED".to_string(),
+                        total_documents: invoices.len(),
+                        accepted_count: 0,
+                        rejected_count: 0,
+                        retryable: true,
+                        error_list: parse_error_list_from_body(&body_text),
+                        details: Some(format!(
+                            "AGT temporariamente indisponível (HTTP {}). Lote enfileirado em contingência para reenvio automático. {}",
+                            status_code,
+                            truncate_snippet(&body_text)
+                        )),
+                    })
                 } else {
-                    Ok(AgtSubmissionResult {
-                        batch_id: submission_uuid,
-                        protocol_number: String::new(),
+                    let parsed_errors = parse_error_list_from_body(&body_text);
+                    let err_msg = format_error_list(&parsed_errors);
+                    let details = if err_msg.is_empty() {
+                        format!(
+                            "AGT devolveu erro HTTP {}: {}",
+                            status_code,
+                            truncate_snippet(&body_text)
+                        )
+                    } else {
+                        format!("AGT devolveu erro HTTP {}: {}", status_code, err_msg)
+                    };
+                    Ok(AgtChunkDispatchOutcome {
+                        submission_uuid,
+                        request_id: None,
                         status: "REJECTED".to_string(),
                         total_documents: invoices.len(),
                         accepted_count: 0,
                         rejected_count: invoices.len(),
-                        processed_at: Utc::now(),
-                        details: Some(format!("AGT devolveu erro HTTP {}", status_code)),
+                        retryable: false,
+                        error_list: parsed_errors,
+                        details: Some(details),
                     })
                 }
             }
-            Err(err) => {
-                // Falha de rede ou timeout: contingência fiscal conforme Decreto Presidencial 71/25
-                Ok(AgtSubmissionResult {
-                    batch_id: submission_uuid,
-                    protocol_number: String::new(),
-                    status: "CONTINGENCY_QUEUED".to_string(),
-                    total_documents: invoices.len(),
-                    accepted_count: 0,
-                    rejected_count: 0,
-                    processed_at: Utc::now(),
-                    details: Some(format!(
-                        "Webservices AGT inalcançáveis ({err}). Lote enfileirado em contingência local nos termos do Dec. Presidencial 71/25."
-                    )),
-                })
+            Err(err) => Ok(AgtChunkDispatchOutcome {
+                submission_uuid,
+                request_id: None,
+                status: "CONTINGENCY_QUEUED".to_string(),
+                total_documents: invoices.len(),
+                accepted_count: 0,
+                rejected_count: 0,
+                retryable: true,
+                error_list: vec![],
+                details: Some(format!(
+                    "Webservices AGT inalcançáveis ({err}). Lote enfileirado em contingência local nos termos do Dec. Presidencial 71/25."
+                )),
+            }),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub async fn submit_invoice_batch(
+        &self,
+        tenant: &Tenant,
+        invoices: &[Invoice],
+    ) -> Result<AgtSubmissionResult, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "Submissão AGT bloqueada: configure AGT_USERNAME e AGT_PASSWORD (ou AGT_API_TOKEN) para comunicar com o serviço oficial da AGT.".to_string(),
+            ));
+        }
+
+        if invoices.is_empty() {
+            return Ok(AgtSubmissionResult {
+                batch_id: Uuid::new_v4().to_string(),
+                protocol_number: String::new(),
+                status: "ACCEPTED".to_string(),
+                total_documents: 0,
+                accepted_count: 0,
+                rejected_count: 0,
+                processed_at: Utc::now(),
+                details: Some("Nenhum documento para submeter no lote.".to_string()),
+                batches: vec![],
+            });
+        }
+
+        let mut total_accepted = 0usize;
+        let mut total_rejected = 0usize;
+        let mut any_contingency = false;
+        let mut any_submitted = false;
+        let mut protocol_numbers = Vec::new();
+        let mut details_list = Vec::new();
+        let mut batches = Vec::new();
+        let mut first_batch_id = String::new();
+
+        for chunk in invoices.chunks(MAX_AGT_BATCH_SIZE) {
+            let submission_uuid = Uuid::new_v4();
+            if first_batch_id.is_empty() {
+                first_batch_id = submission_uuid.to_string();
+            }
+            let outcome = self
+                .submit_invoice_chunk(tenant, chunk, submission_uuid)
+                .await?;
+            total_accepted += outcome.accepted_count;
+            total_rejected += outcome.rejected_count;
+            if outcome.status == "CONTINGENCY_QUEUED" {
+                any_contingency = true;
+            }
+            if let Some(ref req_id) = outcome.request_id {
+                any_submitted = true;
+                protocol_numbers.push(req_id.clone());
+            }
+            if let Some(ref d) = outcome.details {
+                details_list.push(d.clone());
+            }
+            batches.push(AgtBatchSubmissionSummary {
+                submission_id: submission_uuid,
+                submission_uuid,
+                request_id: outcome.request_id,
+                status: outcome.status,
+                total_documents: outcome.total_documents,
+                accepted_count: outcome.accepted_count,
+                rejected_count: outcome.rejected_count,
+                errors: outcome.error_list,
+                details: outcome.details,
+            });
+        }
+
+        let status = aggregate_batch_status(any_submitted, any_contingency, total_rejected);
+        Ok(AgtSubmissionResult {
+            batch_id: first_batch_id,
+            protocol_number: protocol_numbers.join(","),
+            status,
+            total_documents: invoices.len(),
+            accepted_count: total_accepted,
+            rejected_count: total_rejected,
+            processed_at: Utc::now(),
+            details: if details_list.is_empty() {
+                None
+            } else {
+                Some(details_list.join(" | "))
+            },
+            batches,
+        })
+    }
+
+    #[allow(dead_code)]
+    pub async fn poll_submission_status(
+        &self,
+        tenant: &Tenant,
+        request_id: &str,
+    ) -> Result<AgtStatusPollOutcome, AgtClientError> {
+        self.poll_submission_status_with_signer(tenant, request_id, None)
+            .await
+    }
+
+    pub async fn poll_submission_status_with_signer(
+        &self,
+        tenant: &Tenant,
+        request_id: &str,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtStatusPollOutcome, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "Consulta obterEstado bloqueada: credenciais AGT não configuradas.".to_string(),
+            ));
+        }
+
+        let payload = self.build_obter_estado_request_with_signer(
+            tenant,
+            request_id,
+            Uuid::new_v4(),
+            tenant_signer,
+        )?;
+        let endpoint = format!("{}/obterEstado", self.base_url);
+        let req_builder = self.attach_auth(self.client.post(&endpoint).json(&payload));
+
+        match req_builder.send().await {
+            Ok(resp) => {
+                let status_code = resp.status();
+                let body_text = resp.text().await.unwrap_or_default();
+
+                if status_code.is_success() {
+                    let parsed: AgtObterEstadoResponse =
+                        serde_json::from_str(&body_text).map_err(|e| {
+                            AgtClientError::InvalidResponse(format!(
+                                "Falha ao interpretar resposta obterEstado da AGT: {e} (corpo: {})",
+                                truncate_snippet(&body_text)
+                            ))
+                        })?;
+
+                    let (raw_code, doc_statuses) = if let Some(block) = parsed.status_result {
+                        (block.result_code, block.document_status_list)
+                    } else {
+                        (parsed.result_code, parsed.document_status_list)
+                    };
+
+                    let result_code = raw_code.as_ref().and_then(parse_result_code);
+                    let valid_count = doc_statuses
+                        .iter()
+                        .filter(|d| d.document_status.eq_ignore_ascii_case("V"))
+                        .count();
+                    let invalid_count = doc_statuses
+                        .iter()
+                        .filter(|d| d.document_status.eq_ignore_ascii_case("I"))
+                        .count();
+
+                    let (status, completed, retryable, details) = match result_code {
+                        Some(0) => (
+                            "VALIDATED".to_string(),
+                            true,
+                            false,
+                            Some("Processamento AGT concluído: todos os documentos válidos.".to_string()),
+                        ),
+                        Some(1) => (
+                            "PARTIALLY_VALIDATED".to_string(),
+                            true,
+                            false,
+                            Some(format!(
+                                "Processamento AGT concluído parcialmente: {} válido(s), {} inválido(s).",
+                                valid_count, invalid_count
+                            )),
+                        ),
+                        Some(2) => (
+                            "REJECTED".to_string(),
+                            true,
+                            false,
+                            Some("Processamento AGT concluído: nenhum documento válido.".to_string()),
+                        ),
+                        Some(7) => (
+                            "PROCESSING".to_string(),
+                            false,
+                            true,
+                            Some("Consulta prematura ou repetitiva (resultCode=7). Nova tentativa agendada.".to_string()),
+                        ),
+                        Some(8) => (
+                            "PROCESSING".to_string(),
+                            false,
+                            true,
+                            Some("Processamento ainda em curso na AGT (resultCode=8).".to_string()),
+                        ),
+                        Some(9) => (
+                            "CANCELLED".to_string(),
+                            true,
+                            false,
+                            Some("Processamento cancelado pela AGT (resultCode=9).".to_string()),
+                        ),
+                        Some(other) => (
+                            "PROCESSING".to_string(),
+                            false,
+                            true,
+                            Some(format!("Código de resultado AGT não mapeado (resultCode={other}).")),
+                        ),
+                        None => {
+                            let err_msg = format_error_list(&parsed.error_list);
+                            (
+                                "PROCESSING".to_string(),
+                                false,
+                                true,
+                                Some(if err_msg.is_empty() {
+                                    "Resposta obterEstado sem resultCode.".to_string()
+                                } else {
+                                    err_msg
+                                }),
+                            )
+                        }
+                    };
+
+                    Ok(AgtStatusPollOutcome {
+                        status,
+                        result_code,
+                        accepted_count: valid_count,
+                        rejected_count: invalid_count,
+                        completed,
+                        retryable,
+                        document_statuses: doc_statuses,
+                        error_list: parsed.error_list,
+                        details,
+                    })
+                } else if status_code.is_server_error() || status_code.as_u16() == 429 {
+                    Ok(AgtStatusPollOutcome {
+                        status: "PROCESSING".to_string(),
+                        result_code: None,
+                        accepted_count: 0,
+                        rejected_count: 0,
+                        completed: false,
+                        retryable: true,
+                        document_statuses: vec![],
+                        error_list: parse_error_list_from_body(&body_text),
+                        details: Some(format!(
+                            "obterEstado temporariamente indisponível (HTTP {}): {}",
+                            status_code,
+                            truncate_snippet(&body_text)
+                        )),
+                    })
+                } else {
+                    let parsed_errors = parse_error_list_from_body(&body_text);
+                    let err_msg = format_error_list(&parsed_errors);
+                    Ok(AgtStatusPollOutcome {
+                        status: "PROCESSING".to_string(),
+                        result_code: None,
+                        accepted_count: 0,
+                        rejected_count: 0,
+                        completed: false,
+                        retryable: false,
+                        document_statuses: vec![],
+                        error_list: parsed_errors,
+                        details: Some(if err_msg.is_empty() {
+                            format!(
+                                "obterEstado devolveu HTTP {}: {}",
+                                status_code,
+                                truncate_snippet(&body_text)
+                            )
+                        } else {
+                            format!("obterEstado devolveu HTTP {}: {}", status_code, err_msg)
+                        }),
+                    })
+                }
+            }
+            Err(err) => Ok(AgtStatusPollOutcome {
+                status: "PROCESSING".to_string(),
+                result_code: None,
+                accepted_count: 0,
+                rejected_count: 0,
+                completed: false,
+                retryable: true,
+                document_statuses: vec![],
+                error_list: vec![],
+                details: Some(format!("Falha de rede ao consultar obterEstado: {err}")),
+            }),
+        }
+    }
+}
+
+pub fn aggregate_batch_status(
+    any_submitted: bool,
+    any_contingency: bool,
+    total_rejected: usize,
+) -> String {
+    if any_submitted && !any_contingency && total_rejected == 0 {
+        "SUBMITTED".to_string()
+    } else if any_contingency && !any_submitted && total_rejected == 0 {
+        "CONTINGENCY_QUEUED".to_string()
+    } else if !any_submitted && !any_contingency && total_rejected > 0 {
+        "REJECTED".to_string()
+    } else if any_submitted || any_contingency {
+        "PARTIAL".to_string()
+    } else {
+        "ACCEPTED".to_string()
+    }
+}
+
+fn normalize_country_code(country: Option<&str>) -> String {
+    let raw = country.unwrap_or("AO").trim().to_uppercase();
+    if raw.len() >= 2 && raw.is_ascii() {
+        raw[..2].to_string()
+    } else {
+        "AO".to_string()
+    }
+}
+
+fn normalize_tax_id(nif: &str) -> String {
+    let trimmed = nif.trim();
+    if trimmed.len() > 15 {
+        trimmed.chars().take(15).collect()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn parse_result_code(value: &serde_json::Value) -> Option<i32> {
+    value
+        .as_i64()
+        .and_then(|v| i32::try_from(v).ok())
+        .or_else(|| value.as_str().and_then(|s| s.trim().parse::<i32>().ok()))
+}
+
+fn parse_error_list_from_body(body: &str) -> Vec<AgtResponseErrorItem> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+        if let Some(arr) = value.get("errorList") {
+            if let Ok(items) = serde_json::from_value::<Vec<AgtResponseErrorItem>>(arr.clone()) {
+                return items;
             }
         }
+    }
+    vec![]
+}
+
+fn format_error_list(errors: &[AgtResponseErrorItem]) -> String {
+    errors
+        .iter()
+        .filter_map(|e| {
+            let code = e.id_error.as_deref().unwrap_or("");
+            let desc = e.description_error.as_deref().unwrap_or("");
+            let doc = e.document_no.as_deref().unwrap_or("");
+            match (code.is_empty(), desc.is_empty(), doc.is_empty()) {
+                (true, true, _) => None,
+                (false, false, false) => Some(format!("[{code}] ({doc}): {desc}")),
+                (false, false, true) => Some(format!("[{code}]: {desc}")),
+                (true, false, false) => Some(format!("({doc}): {desc}")),
+                (true, false, true) => Some(desc.to_string()),
+                (false, true, _) => Some(format!("[{code}]")),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn truncate_snippet(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= MAX_ERROR_BODY_LEN {
+        trimmed.to_string()
+    } else {
+        let truncated: String = trimmed.chars().take(MAX_ERROR_BODY_LEN).collect();
+        format!("{truncated}...")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uuid::Uuid;
+    use axum::{routing::post, Json, Router};
+    use rust_decimal::Decimal;
+    use tokio::net::TcpListener;
+    use tokio::sync::Mutex;
+
+    use crate::domain::entities::invoice_line::InvoiceLine;
+    use crate::infrastructure::crypto::rsa_signer::{generate_agt_keypair, RsaCryptoSigner};
+
+    fn test_signer() -> Arc<RsaCryptoSigner> {
+        let kp = generate_agt_keypair().expect("keypair");
+        Arc::new(RsaCryptoSigner::from_private_key_pem(&kp.private_key_pem, "1").expect("signer"))
+    }
+
+    fn test_tenant() -> Tenant {
+        Tenant {
+            id: Uuid::new_v4(),
+            slug: "test".to_string(),
+            company_name: "Kudiba Test Lda".to_string(),
+            trade_name: None,
+            nif: "5001234567".to_string(),
+            address_detail: None,
+            city: None,
+            province: None,
+            postal_code: None,
+            country: Some("AO".to_string()),
+            phone: None,
+            email: None,
+            website: None,
+            logo_data_url: None,
+            alvara_number: None,
+            commercial_registry: None,
+            share_capital: None,
+            currency: Some("AOA".to_string()),
+            tax_office_code: None,
+            agt_cert_number: Some("AGT-HML-001".to_string()),
+            invoice_footer_notes: None,
+            bank_accounts: vec![],
+            status: "ACTIVE".to_string(),
+            tax_regime_code: "REGIME_GERAL".to_string(),
+            electronic_invoicing_mode: "FE_ENABLED".to_string(),
+            fe_adhesion_date: None,
+            contingency_started_at: None,
+        }
+    }
+
+    fn test_invoice(tenant_id: Uuid, doc_no: &str) -> Invoice {
+        let invoice_id = Uuid::new_v4();
+        let line = InvoiceLine::new(
+            Uuid::new_v4(),
+            invoice_id,
+            1,
+            "PROD001".to_string(),
+            "Produto de teste".to_string(),
+            Decimal::from(2),
+            Decimal::from(250),
+            Decimal::ZERO,
+            Decimal::from(14),
+            None,
+            Decimal::from(570),
+        );
+
+        Invoice::new(
+            invoice_id,
+            tenant_id,
+            "5001234567".to_string(),
+            "Luanda".to_string(),
+            "Luanda".to_string(),
+            "AO".to_string(),
+            Uuid::new_v4(),
+            doc_no.to_string(),
+            1,
+            "FT".to_string(),
+            "Cliente Exemplo Lda".to_string(),
+            Some("5009876543".to_string()),
+            None,
+            None,
+            Some("AO".to_string()),
+            None,
+            vec!["TRANSFERENCIA".to_string()],
+            "AOA".to_string(),
+            Decimal::from(500),
+            Decimal::from(70),
+            Decimal::from(570),
+            Decimal::ZERO,
+            Decimal::ZERO,
+            "a".repeat(64),
+            "raw_rsa_sig".to_string(),
+            "ABCD".to_string(),
+            "1".to_string(),
+            false,
+            "REGIME_GERAL".to_string(),
+            Utc::now(),
+            Utc::now(),
+            vec![line],
+        )
+    }
 
     #[test]
-    fn inicializa_cliente_com_headers_corretos() {
-        let client = AgtClient::new(
-            "https://webservices.agt.minfin.gov.ao",
+    fn payload_registar_factura_usa_jws_rs256_e_campos_exatos_agt() {
+        let doc_signer = test_signer();
+        let sw_signer = test_signer();
+        let client = AgtClient::with_options(
+            "https://sifphml.minfin.gov.ao/sigt/fe/v1",
             Duration::from_secs(5),
             None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "AGT-HML-001",
+            "Kudiba ERP",
+            "1.0.0",
+            doc_signer.clone(),
+            Some(sw_signer.clone()),
         )
-        .expect("cliente AGT criado");
-        assert_eq!(client.base_url, "https://webservices.agt.minfin.gov.ao");
+        .expect("cliente AGT");
+
+        let tenant = test_tenant();
+        let inv = test_invoice(tenant.id, "FT KUD26/000001");
+        let submission_uuid = Uuid::new_v4();
+
+        let req = client
+            .build_registar_factura_request(&tenant, &[inv], submission_uuid)
+            .expect("pedido construído");
+
+        let json = serde_json::to_value(&req).expect("json");
+        assert_eq!(json["submissionUUID"], submission_uuid.to_string());
+        assert_eq!(json["numberOfEntries"], 1);
+        assert_eq!(json["documents"][0]["customerTaxID"], "5009876543");
+        assert_eq!(json["documents"][0]["lines"][0]["creditAmount"], 500.0);
+        assert_eq!(json["documents"][0]["lines"][0]["debitAmount"], 0.0);
+        assert_eq!(
+            json["documents"][0]["lines"][0]["taxes"][0]["taxContribution"],
+            70.0
+        );
+        assert_eq!(json["documents"][0]["documentTotals"]["netTotal"], 500.0);
+        assert_eq!(json["documents"][0]["documentTotals"]["taxPayable"], 70.0);
+        assert_eq!(json["documents"][0]["documentTotals"]["grossTotal"], 570.0);
+
+        let sw_jws = json["softwareInfo"]["jwsSoftwareSignature"]
+            .as_str()
+            .expect("jwsSoftwareSignature");
+        let verified_sw = sw_signer
+            .verify_jws_rs256(sw_jws)
+            .expect("jws software válido");
+        assert_eq!(verified_sw["productId"], "Kudiba ERP");
+        assert_eq!(verified_sw["softwareValidationNumber"], "AGT-HML-001");
+
+        let doc_jws = json["documents"][0]["jwsDocumentSignature"]
+            .as_str()
+            .expect("jwsDocumentSignature");
+        let verified_doc = doc_signer
+            .verify_jws_rs256(doc_jws)
+            .expect("jws documento válido");
+        assert_eq!(verified_doc["documentNo"], "FT KUD26/000001");
+        assert_eq!(verified_doc["taxRegistrationNumber"], "5001234567");
+        assert_eq!(verified_doc["customerTaxID"], "5009876543");
+        assert_eq!(verified_doc["documentTotals"]["grossTotal"], 570.0);
+    }
+
+    #[test]
+    fn rejeita_lote_acima_de_30_documentos_num_unico_pedido() {
+        let signer = test_signer();
+        let client = AgtClient::with_options(
+            "https://sifphml.minfin.gov.ao/sigt/fe/v1",
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "AGT-HML-001",
+            "Kudiba ERP",
+            "1.0.0",
+            signer,
+            None,
+        )
+        .expect("cliente AGT");
+
+        let tenant = test_tenant();
+        let invoices: Vec<Invoice> = (1..=31)
+            .map(|i| test_invoice(tenant.id, &format!("FT KUD26/{i:06}")))
+            .collect();
+
+        let err = client
+            .build_registar_factura_request(&tenant, &invoices, Uuid::new_v4())
+            .expect_err("deve rejeitar >30");
+        assert!(err.to_string().contains("30"));
     }
 
     #[tokio::test]
     async fn heartbeat_nao_afirma_conectividade_sem_endpoint_documentado() {
-        let client = AgtClient::new(
+        let signer = test_signer();
+        let client = AgtClient::with_options(
             "https://sifphml.minfin.gov.ao/sigt/fe/v1",
             Duration::from_secs(5),
+            None,
+            None,
+            "AGT-HML-001",
+            "Kudiba ERP",
+            "1.0.0",
+            signer,
             None,
         )
         .expect("cliente AGT");
@@ -513,100 +1339,231 @@ mod tests {
 
         assert!(!status.is_online);
         assert!(!status.contingency_active);
+        assert!(!status.credentials_configured);
         assert!(status.message.contains("não define um health-check"));
     }
 
     #[tokio::test]
     async fn sincronizacao_nao_simula_aceitacao_da_agt() {
-        let client = AgtClient::new(
+        let signer = test_signer();
+        let client = AgtClient::with_options(
             "https://sifphml.minfin.gov.ao/sigt/fe/v1",
             Duration::from_secs(5),
+            None,
+            None,
+            "AGT-HML-001",
+            "Kudiba ERP",
+            "1.0.0",
+            signer,
             None,
         )
         .expect("cliente AGT");
 
-        let result = client
-            .submit_invoice_batch(
-                &Tenant {
-                    id: Uuid::new_v4(),
-                    slug: "test".to_string(),
-                    company_name: "Test".to_string(),
-                    trade_name: None,
-                    nif: "5000000000".to_string(),
-                    address_detail: None,
-                    city: None,
-                    province: None,
-                    postal_code: None,
-                    country: Some("AO".to_string()),
-                    phone: None,
-                    email: None,
-                    website: None,
-                    logo_data_url: None,
-                    alvara_number: None,
-                    commercial_registry: None,
-                    share_capital: None,
-                    currency: Some("AOA".to_string()),
-                    tax_office_code: None,
-                    agt_cert_number: None,
-                    invoice_footer_notes: None,
-                    bank_accounts: vec![],
-                    status: "ACTIVE".to_string(),
-                    tax_regime_code: "REGIME_GERAL".to_string(),
-                    contingency_started_at: None,
-                },
-                &[],
-            )
-            .await;
-
+        let result = client.submit_invoice_batch(&test_tenant(), &[]).await;
         assert!(matches!(result, Err(AgtClientError::InvalidResponse(_))));
     }
 
     #[tokio::test]
-    async fn sincronizacao_com_credenciais_envia_pedido_e_ativa_contingencia_se_offline() {
+    async fn divide_em_lotes_de_30_e_consulta_obter_estado_contra_mock_http() {
+        let captured_batches = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let captured_poll = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+
+        let batches_clone = captured_batches.clone();
+        let poll_clone = captured_poll.clone();
+
+        let app = Router::new()
+            .route(
+                "/registarFactura",
+                post(move |Json(body): Json<serde_json::Value>| {
+                    let batches_clone = batches_clone.clone();
+                    async move {
+                        let mut guard = batches_clone.lock().await;
+                        guard.push(body);
+                        let req_id = format!("AGT-REQ-{}", guard.len());
+                        Json(serde_json::json!({
+                            "requestID": req_id,
+                            "errorList": []
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/obterEstado",
+                post(move |Json(body): Json<serde_json::Value>| {
+                    let poll_clone = poll_clone.clone();
+                    async move {
+                        poll_clone.lock().await.push(body.clone());
+                        Json(serde_json::json!({
+                            "statusResult": {
+                                "requestID": body["requestID"],
+                                "resultCode": 0,
+                                "documentStatusList": [
+                                    {
+                                        "documentNo": "FT KUD26/000001",
+                                        "documentStatus": "V",
+                                        "errorList": []
+                                    }
+                                ]
+                            },
+                            "errorList": []
+                        }))
+                    }
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_handle = tokio::spawn(async move {
+            axum::serve(listener, app).await.ok();
+        });
+
+        let signer = test_signer();
         let client = AgtClient::with_options(
-            "https://127.0.0.1:9", // Porta inalcançável
+            &format!("http://{addr}"),
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "AGT-HML-001",
+            "Kudiba ERP",
+            "1.0.0",
+            signer.clone(),
+            None,
+        )
+        .expect("cliente");
+
+        let tenant = test_tenant();
+        let invoices: Vec<Invoice> = (1..=35)
+            .map(|i| test_invoice(tenant.id, &format!("FT KUD26/{i:06}")))
+            .collect();
+
+        let result = client
+            .submit_invoice_batch(&tenant, &invoices)
+            .await
+            .expect("submissão");
+
+        assert_eq!(result.status, "SUBMITTED");
+        assert_eq!(result.total_documents, 35);
+        assert_eq!(result.accepted_count, 35);
+        assert_eq!(result.rejected_count, 0);
+        assert_eq!(result.batches.len(), 2);
+        assert_eq!(result.batches[0].total_documents, 30);
+        assert_eq!(result.batches[1].total_documents, 5);
+        assert_eq!(result.protocol_number, "AGT-REQ-1,AGT-REQ-2");
+
+        let sent = captured_batches.lock().await;
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["numberOfEntries"], 30);
+        assert_eq!(sent[1]["numberOfEntries"], 5);
+
+        let poll_outcome = client
+            .poll_submission_status(&tenant, "AGT-REQ-1")
+            .await
+            .expect("poll");
+        assert_eq!(poll_outcome.status, "VALIDATED");
+        assert_eq!(poll_outcome.result_code, Some(0));
+        assert!(poll_outcome.completed);
+        assert_eq!(poll_outcome.accepted_count, 1);
+        assert_eq!(poll_outcome.document_statuses.len(), 1);
+
+        let poll_reqs = captured_poll.lock().await;
+        assert_eq!(poll_reqs.len(), 1);
+        assert_eq!(poll_reqs[0]["requestID"], "AGT-REQ-1");
+        let poll_jws = poll_reqs[0]["jwsSignature"].as_str().expect("jwsSignature");
+        let verified_poll = signer.verify_jws_rs256(poll_jws).expect("jws poll válido");
+        assert_eq!(verified_poll["requestID"], "AGT-REQ-1");
+        assert_eq!(verified_poll["taxRegistrationNumber"], "5001234567");
+
+        server_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn ativa_contingencia_quando_endpoint_agt_esta_inalcancavel() {
+        let signer = test_signer();
+        let client = AgtClient::with_options(
+            "http://127.0.0.1:9",
             Duration::from_millis(200),
             None,
             Some("dGVzdDp0ZXN0".to_string()),
-            "FE/528/AGT/2026",
+            "AGT-HML-001",
+            "Kudiba ERP",
+            "1.0.0",
+            signer,
+            None,
         )
         .expect("cliente AGT");
 
-        let result = client
-            .submit_invoice_batch(
-                &Tenant {
-                    id: Uuid::new_v4(),
-                    slug: "test".to_string(),
-                    company_name: "Test".to_string(),
-                    trade_name: None,
-                    nif: "5000000000".to_string(),
-                    address_detail: None,
-                    city: None,
-                    province: None,
-                    postal_code: None,
-                    country: Some("AO".to_string()),
-                    phone: None,
-                    email: None,
-                    website: None,
-                    logo_data_url: None,
-                    alvara_number: None,
-                    commercial_registry: None,
-                    share_capital: None,
-                    currency: Some("AOA".to_string()),
-                    tax_office_code: None,
-                    agt_cert_number: None,
-                    invoice_footer_notes: None,
-                    bank_accounts: vec![],
-                    status: "ACTIVE".to_string(),
-                    tax_regime_code: "REGIME_GERAL".to_string(),
-                    contingency_started_at: None,
-                },
-                &[],
-            )
+        let tenant = test_tenant();
+        let inv = test_invoice(tenant.id, "FT KUD26/000001");
+        let outcome = client
+            .submit_invoice_chunk(&tenant, &[inv], Uuid::new_v4())
             .await
-            .expect("resultado da submissao");
+            .expect("resultado contingência");
 
-        assert_eq!(result.status, "ACCEPTED");
-        assert_eq!(result.total_documents, 0);
+        assert_eq!(outcome.status, "CONTINGENCY_QUEUED");
+        assert!(outcome.retryable);
+        assert!(outcome.request_id.is_none());
+    }
+
+    #[test]
+    fn chave_do_contribuinte_por_tenant_isola_assinatura_do_software() {
+        let software_signer = test_signer();
+        let tenant_a_signer = test_signer();
+        let tenant_b_signer = test_signer();
+        let client = AgtClient::with_options(
+            "https://sifphml.minfin.gov.ao/sigt/fe/v1",
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "AGT-HML-001",
+            "Kudiba ERP",
+            "1.0.0",
+            software_signer.clone(),
+            Some(software_signer.clone()),
+        )
+        .expect("cliente AGT");
+
+        let tenant = test_tenant();
+        let inv = test_invoice(tenant.id, "FT KUD26/000001");
+
+        let req = client
+            .build_registar_factura_request_with_signer(
+                &tenant,
+                &[inv],
+                Uuid::new_v4(),
+                Some(tenant_a_signer.as_ref()),
+            )
+            .expect("pedido construído");
+
+        assert!(software_signer
+            .verify_jws_rs256(&req.software_info.jws_software_signature)
+            .is_ok());
+        assert!(tenant_a_signer
+            .verify_jws_rs256(&req.software_info.jws_software_signature)
+            .is_err());
+
+        assert!(tenant_a_signer
+            .verify_jws_rs256(&req.documents[0].jws_document_signature)
+            .is_ok());
+        assert!(software_signer
+            .verify_jws_rs256(&req.documents[0].jws_document_signature)
+            .is_err());
+        assert!(tenant_b_signer
+            .verify_jws_rs256(&req.documents[0].jws_document_signature)
+            .is_err());
+
+        let poll_req = client
+            .build_obter_estado_request_with_signer(
+                &tenant,
+                "AGT-REQ-99",
+                Uuid::new_v4(),
+                Some(tenant_a_signer.as_ref()),
+            )
+            .expect("poll construído");
+        assert!(tenant_a_signer
+            .verify_jws_rs256(&poll_req.jws_signature)
+            .is_ok());
+        assert!(software_signer
+            .verify_jws_rs256(&poll_req.jws_signature)
+            .is_err());
     }
 }

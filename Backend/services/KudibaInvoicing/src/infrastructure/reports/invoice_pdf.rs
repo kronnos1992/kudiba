@@ -1868,6 +1868,8 @@ mod tests {
             bank_accounts: Vec::new(),
             status: "ACTIVE".to_string(),
             tax_regime_code: "GERAL".to_string(),
+            electronic_invoicing_mode: "SAFT_ONLY".to_string(),
+            fe_adhesion_date: None,
             contingency_started_at: None,
         };
 
@@ -2092,6 +2094,8 @@ mod tests {
             bank_accounts: vec![],
             status: "ACTIVE".to_string(),
             tax_regime_code: "GERAL".to_string(),
+            electronic_invoicing_mode: "SAFT_ONLY".to_string(),
+            fe_adhesion_date: None,
             contingency_started_at: None,
         };
 

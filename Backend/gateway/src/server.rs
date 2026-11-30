@@ -9,9 +9,10 @@ use axum::{
 };
 use chrono::Utc;
 use reqwest::Client;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
@@ -41,6 +42,7 @@ pub struct AppState {
     pub start_time: Instant,
     /// Memoização do relatório consolidado de saúde (`/health/services`)
     pub health_cache: Arc<Mutex<Option<(Instant, crate::health::SystemHealthResponse)>>>,
+    pub fe_mode_cache: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl AppState {
@@ -78,6 +80,7 @@ pub fn create_router(
         http_client,
         start_time: Instant::now(),
         health_cache: Arc::new(Mutex::new(None)),
+        fe_mode_cache: Arc::new(RwLock::new(HashMap::new())),
     };
 
     // =========================================================================

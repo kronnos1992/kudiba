@@ -367,6 +367,18 @@ mod tests {
                 "sem base de dados no teste".into(),
             ))
         }
+
+        async fn update_electronic_invoicing_mode(
+            &self,
+            _session: &mut dyn DbSession,
+            _id: Uuid,
+            _mode: &str,
+            _fe_adhesion_date: Option<chrono::DateTime<chrono::Utc>>,
+        ) -> Result<(), RepositoryError> {
+            Err(RepositoryError::Database(
+                "sem base de dados no teste".into(),
+            ))
+        }
     }
 
     struct NoDatabaseInvoiceRepository;

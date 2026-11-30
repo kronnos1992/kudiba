@@ -73,6 +73,7 @@ else
     PORT=9090 \
     GRPC_PORT=9091 \
     AGT_RSA_PRIVATE_KEY_PATH="${AGT_RSA_PRIVATE_KEY_PATH:-$ROOT_DIR/certs/agt/agt_private_key.pem}" \
+    AGT_SOFTWARE_PRIVATE_KEY_PATH="${AGT_SOFTWARE_PRIVATE_KEY_PATH:-$ROOT_DIR/certs/agt/agt_private_key.pem}" \
     RUST_LOG=info,kudiba_invoicing=debug \
     setsid nohup "$ROOT_DIR/Backend/target/debug/kudiba-invoicing" </dev/null > "$LOGS_DIR/kudiba-invoicing.log" 2>&1 &
     INVOICING_PID=$!

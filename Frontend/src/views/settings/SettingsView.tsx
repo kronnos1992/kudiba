@@ -43,6 +43,7 @@ import { toast } from '../../stores/toastStore';
 import { RolesManager } from './RolesManager';
 import { BackupManager } from './BackupManager';
 import { AuditAndActivitiesTab } from './AuditAndActivitiesTab';
+import { AgtTenantKeyCard } from './AgtTenantKeyCard';
 import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
 
 type SettingsTab = 'organization' | 'users' | 'certification' | 'series' | 'saft' | 'backups';
@@ -2147,85 +2148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       )}
 
       {/* TAB 3: CERTIFICAÇÃO AGT & CHAVES RSA */}
-      {activeTab === 'certification' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <GlassCard className="p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <Key className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Par de Chaves Criptográficas RSA-2048
-                </h3>
-              </div>
-              <StatusBadge status="ok" label="Assinatura Digital Ativa" />
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Conforme exigido pelo regime de certificação de programas de faturação em Angola, cada documento emitido (Facturas, Facturas-Recibo, Notas de Crédito) é assinado com chave privada RSA-2048 usando o algoritmo SHA1withRSA, gerando o hash de 172 caracteres.
-            </p>
-
-            <div className="space-y-3 font-mono text-xs">
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300">
-                <span className="font-bold block text-slate-900 dark:text-white mb-1">
-                  Chave Pública Registada:
-                </span>
-                <p className="break-all font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                  MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0f9kudiba2026rsa2048publickeyhash
-                  5412345678AO...wIDAQAB
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-                  <span className="text-slate-500 block text-[11px]">Versão da Chave:</span>
-                  <span className="font-bold text-slate-900 dark:text-white">Versão 1 (2026)</span>
-                </div>
-                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-                  <span className="text-slate-500 block text-[11px]">Algoritmo de Encadeamento:</span>
-                  <span className="font-bold text-emerald-600">SHA1withRSA</span>
-                </div>
-              </div>
-            </div>
-          </GlassCard>
-
-          <GlassCard className="p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-5 h-5 text-blue-600" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Regime de Contingência
-                </h3>
-              </div>
-              <StatusBadge status="ok" label="Dentro do Prazo Legal" />
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              O Decreto Presidencial n.º 71/25 estabelece que o sistema de faturação pode operar em modo de contingência offline por um período máximo contínuo de até 10 dias sem comunicação com os servidores centrais.
-            </p>
-
-            <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 text-xs space-y-2">
-              <div className="flex justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                  Prazo Máximo Legal:
-                </span>
-                <span className="font-bold font-mono">10 Dias</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                  Dias em Contingência Decorridos:
-                </span>
-                <span className="font-bold font-mono text-emerald-600">0 Dias (Online)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                  Estado do Canal:
-                </span>
-                <span className="font-bold font-mono text-emerald-600">OPERACIONAL</span>
-              </div>
-            </div>
-          </GlassCard>
-        </div>
-      )}
+      {activeTab === 'certification' && <AgtTenantKeyCard />}
 
       {/* TAB 4: SÉRIES FISCAIS */}
       {activeTab === 'series' && (

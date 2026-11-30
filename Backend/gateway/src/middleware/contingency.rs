@@ -13,13 +13,43 @@ use serde_json::Value;
 use crate::errors::ProblemDetail;
 use crate::server::AppState;
 
+const FE_MODE_HEADER: &str = "x-kudiba-fe-mode";
+const FE_MODE_SAFT_ONLY: &str = "SAFT_ONLY";
+const FE_MODE_ENABLED: &str = "FE_ENABLED";
+
+fn normalize_fe_mode(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "SAFT_ONLY" => Some(FE_MODE_SAFT_ONLY),
+        "FE_ENABLED" => Some(FE_MODE_ENABLED),
+        _ => None,
+    }
+}
+
+fn fe_mode_from_headers(headers: &axum::http::HeaderMap) -> Option<&'static str> {
+    headers
+        .get(FE_MODE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(normalize_fe_mode)
+}
+
+fn should_bypass_contingency_for_mode(fe_mode: Option<&str>) -> bool {
+    matches!(fe_mode, Some(FE_MODE_SAFT_ONLY))
+}
+
 fn is_sync_probe_path(method: &Method, path: &str) -> bool {
-    method == Method::POST && path == "/api/v1/fiscal/agt/sync"
+    method == Method::POST
+        && (path == "/api/v1/fiscal/agt/sync"
+            || (path.starts_with("/api/v1/fiscal/agt/submissions/")
+                && (path.ends_with("/retry") || path.ends_with("/poll"))))
+}
+
+fn is_agt_control_path(path: &str) -> bool {
+    path.starts_with("/api/v1/fiscal/agt/")
 }
 
 fn is_fiscal_issuance_path(method: &Method, path: &str) -> bool {
     method == Method::POST
-        && !is_sync_probe_path(method, path)
+        && !is_agt_control_path(path)
         && (path.starts_with("/api/v1/invoices")
             || path.starts_with("/api/v1/fiscal")
             || path.starts_with("/fiscal/invoices"))
@@ -58,7 +88,14 @@ fn payload_sections(value: &Value) -> impl Iterator<Item = &Value> {
 
 fn has_protocol_number(value: &Value) -> bool {
     payload_sections(value).any(|section| {
-        ["protocolNumber", "protocol_number"].iter().any(|name| {
+        [
+            "protocolNumber",
+            "protocol_number",
+            "requestId",
+            "requestID",
+        ]
+        .iter()
+        .any(|name| {
             section
                 .get(*name)
                 .and_then(Value::as_str)
@@ -129,33 +166,77 @@ pub async fn agt_contingency_middleware(
     let is_fiscal_issuance = is_fiscal_issuance_path(req.method(), &path);
 
     if is_fiscal_issuance {
-        let cache_key = tenant_id
-            .as_deref()
-            .map(|tenant| format!("fiscal:contingency:{tenant}:last_successful_sync"));
-        let last_sync_state = match cache_key {
-            None => Err(()),
-            Some(cache_key) => match state.get_redis_conn().await {
-                None => Err(()),
-                Some(mut redis_conn) => match redis_conn.get(&cache_key).await {
-                    Ok(raw) => Ok(raw),
-                    Err(error) => {
-                        tracing::warn!(tenant_id = %tenant_id.as_deref().unwrap_or(""), error = %error, "falha ao ler estado de contingência AGT");
-                        Err(())
+        let mut resolved_fe_mode: Option<String> = None;
+
+        if let Some(tenant) = tenant_id.as_deref() {
+            let mode_key = format!("fiscal:contingency:{tenant}:fe_mode");
+            if let Some(mut redis_conn) = state.get_redis_conn().await {
+                if let Ok(Some(raw_mode)) = redis_conn.get::<_, Option<String>>(&mode_key).await {
+                    if let Some(normalized) = normalize_fe_mode(&raw_mode) {
+                        resolved_fe_mode = Some(normalized.to_string());
+                        state
+                            .fe_mode_cache
+                            .write()
+                            .await
+                            .insert(tenant.to_string(), normalized.to_string());
                     }
+                }
+            }
+            if resolved_fe_mode.is_none() {
+                resolved_fe_mode = state.fe_mode_cache.read().await.get(tenant).cloned();
+            }
+        }
+
+        if !should_bypass_contingency_for_mode(resolved_fe_mode.as_deref()) {
+            let cache_key = tenant_id
+                .as_deref()
+                .map(|tenant| format!("fiscal:contingency:{tenant}:last_successful_sync"));
+            let last_sync_state = match cache_key {
+                None => Err(()),
+                Some(cache_key) => match state.get_redis_conn().await {
+                    None => Err(()),
+                    Some(mut redis_conn) => match redis_conn.get(&cache_key).await {
+                        Ok(raw) => Ok(raw),
+                        Err(error) => {
+                            tracing::warn!(tenant_id = %tenant_id.as_deref().unwrap_or(""), error = %error, "falha ao ler estado de contingência AGT");
+                            Err(())
+                        }
+                    },
                 },
-            },
-        };
-        let state_unavailable = last_sync_state.is_err();
-        if !issuance_allowed_by_state(last_sync_state, state.config.agt_contingency_max_days) {
-            return locked_response(
-                &path,
-                state.config.agt_contingency_max_days,
-                state_unavailable,
-            );
+            };
+            let state_unavailable = last_sync_state.is_err();
+            if !issuance_allowed_by_state(last_sync_state, state.config.agt_contingency_max_days) {
+                return locked_response(
+                    &path,
+                    state.config.agt_contingency_max_days,
+                    state_unavailable,
+                );
+            }
         }
     }
 
     let response = next.run(req).await;
+
+    if response.status().is_success() {
+        if let (Some(tenant), Some(fe_mode)) = (
+            tenant_id.as_deref(),
+            fe_mode_from_headers(response.headers()),
+        ) {
+            state
+                .fe_mode_cache
+                .write()
+                .await
+                .insert(tenant.to_string(), fe_mode.to_string());
+            if let Some(mut redis_conn) = state.get_redis_conn().await {
+                let mode_key = format!("fiscal:contingency:{tenant}:fe_mode");
+                let _ = redis_conn.set::<_, _, ()>(&mode_key, fe_mode).await;
+                if fe_mode == FE_MODE_SAFT_ONLY {
+                    let sync_key = format!("fiscal:contingency:{tenant}:last_successful_sync");
+                    let _ = redis_conn.del::<_, ()>(&sync_key).await;
+                }
+            }
+        }
+    }
 
     if !is_successful_sync_probe || !response.status().is_success() {
         return response;
@@ -211,6 +292,22 @@ mod tests {
         assert!(!is_fiscal_issuance_path(
             &Method::POST,
             "/api/v1/fiscal/agt/sync"
+        ));
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/agt/submissions/123/poll"
+        ));
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/agt/submissions/123/retry"
+        ));
+        assert!(is_sync_probe_path(
+            &Method::POST,
+            "/api/v1/fiscal/agt/submissions/123/poll"
+        ));
+        assert!(is_sync_probe_path(
+            &Method::POST,
+            "/api/v1/fiscal/agt/submissions/123/retry"
         ));
         assert!(is_fiscal_issuance_path(&Method::POST, "/api/v1/invoices"));
         assert!(!is_fiscal_issuance_path(&Method::GET, "/api/v1/invoices"));
@@ -268,5 +365,25 @@ mod tests {
         assert!(sync_response_proves_agt_communication(
             br#"{"data":{"protocol_number":"AGT-2"}}"#
         ));
+        assert!(sync_response_proves_agt_communication(
+            br#"{"requestId":"AGT-REQ-42","status":"SUBMITTED"}"#
+        ));
+    }
+
+    #[test]
+    fn saft_only_tenants_bypass_fe_contingency_lock() {
+        assert!(should_bypass_contingency_for_mode(Some(FE_MODE_SAFT_ONLY)));
+        assert!(!should_bypass_contingency_for_mode(Some(FE_MODE_ENABLED)));
+        assert!(!should_bypass_contingency_for_mode(None));
+
+        let mut headers = HeaderMap::new();
+        headers.insert(FE_MODE_HEADER, "saft_only".parse().unwrap());
+        assert_eq!(fe_mode_from_headers(&headers), Some(FE_MODE_SAFT_ONLY));
+
+        headers.insert(FE_MODE_HEADER, "FE_ENABLED".parse().unwrap());
+        assert_eq!(fe_mode_from_headers(&headers), Some(FE_MODE_ENABLED));
+
+        headers.insert(FE_MODE_HEADER, "unknown".parse().unwrap());
+        assert_eq!(fe_mode_from_headers(&headers), None);
     }
 }

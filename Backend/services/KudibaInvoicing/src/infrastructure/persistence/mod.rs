@@ -1,7 +1,9 @@
 //! Adaptadores de persistência transacional PostgreSQL (SQLx).
+pub mod agt_submission_repository;
 pub mod invoice_repository;
 pub mod pos_checkout_repository;
 pub mod series_repository;
 pub mod tax_regime_repository;
+pub mod tenant_agt_key_repository;
 pub mod tenant_repository;
 pub mod unit_of_work;

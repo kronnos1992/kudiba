@@ -255,7 +255,33 @@ pub fn router(state: AppState) -> Router {
         )
         // REST: Conector AGT (Heartbeat/Liveness e sincronização de lotes)
         .route("/api/v1/fiscal/agt/status", get(agt_status_handler))
+        .route(
+            "/api/v1/fiscal/agt/mode",
+            get(get_agt_mode_handler).put(update_agt_mode_handler),
+        )
         .route("/api/v1/fiscal/agt/sync", post(sync_agt_handler))
+        .route(
+            "/api/v1/fiscal/agt/submissions",
+            get(list_agt_submissions_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/submissions/{id}",
+            get(get_agt_submission_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/submissions/{id}/poll",
+            post(poll_agt_submission_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/submissions/{id}/retry",
+            post(retry_agt_submission_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/key",
+            get(get_agt_tenant_key_handler)
+                .put(upsert_agt_tenant_key_handler)
+                .delete(delete_agt_tenant_key_handler),
+        )
         // REST: Gestão de chaves criptográficas para certificação AGT
         .route("/api/v1/fiscal/keys/generate", post(generate_keys_handler))
         // REST: Parametrização cadastral e fiscal da empresa (Tenant)
@@ -3445,9 +3471,237 @@ async fn pos_fecho_z_thermal_handler(
     }
 }
 
-async fn agt_status_handler(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let status = state.agt_client.check_heartbeat().await;
-    Json(serde_json::to_value(status).unwrap_or_else(|_| json!({ "isOnline": false })))
+const AGT_ADMIN_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "GESTOR",
+    "CONTABILISTA",
+    "ACCOUNTANT",
+];
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListAgtSubmissionsQuery {
+    status: Option<String>,
+    limit: Option<i64>,
+}
+
+fn attach_fe_mode_header(mut response: Response, mode: &str) -> Response {
+    if let Ok(value) = HeaderValue::from_str(mode) {
+        response
+            .headers_mut()
+            .insert(header::HeaderName::from_static("x-kudiba-fe-mode"), value);
+    }
+    response
+}
+
+async fn agt_status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let mut status = state.agt_client.check_heartbeat().await;
+    let (queue_summary, tenant_config) = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => {
+            let summary = state.sync_agt.queue_summary(tenant_id).await.ok();
+            let config = state
+                .sync_agt
+                .get_electronic_invoicing_config(tenant_id)
+                .await
+                .ok();
+            (summary, config)
+        }
+        Err(_) => (None, None),
+    };
+
+    let fe_mode = tenant_config
+        .as_ref()
+        .map(|c| c.electronic_invoicing_mode.as_str())
+        .unwrap_or("SAFT_ONLY");
+    let fe_enabled = tenant_config.as_ref().is_some_and(|c| c.fe_enabled);
+
+    if fe_enabled {
+        if let Some(ref summary) = queue_summary {
+            status.contingency_active = summary.contingency_queued_count > 0;
+        }
+    } else {
+        status.contingency_active = false;
+        status.message =
+            "Organização em regime tradicional (SAF-T AO). Faturação Eletrónica AGT não ativada."
+                .to_string();
+    }
+
+    let mut payload = serde_json::to_value(status).unwrap_or_else(|_| json!({ "isOnline": false }));
+    if let Some(obj) = payload.as_object_mut() {
+        if let Some(summary) = queue_summary {
+            obj.insert(
+                "queueSummary".to_string(),
+                serde_json::to_value(summary).unwrap_or_else(|_| json!({})),
+            );
+        }
+        if let Some(ref config) = tenant_config {
+            obj.insert(
+                "tenantKeyConfigured".to_string(),
+                json!(config.tenant_key_configured),
+            );
+            obj.insert(
+                "electronicInvoicingMode".to_string(),
+                json!(config.electronic_invoicing_mode),
+            );
+            obj.insert("feEnabled".to_string(), json!(config.fe_enabled));
+            obj.insert("feAdhesionDate".to_string(), json!(config.fe_adhesion_date));
+        }
+    }
+    let response = (StatusCode::OK, Json(payload)).into_response();
+    attach_fe_mode_header(response, fe_mode)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateAgtModePayload {
+    #[serde(alias = "electronic_invoicing_mode", alias = "mode")]
+    electronic_invoicing_mode: String,
+    #[serde(default, alias = "fe_adhesion_date")]
+    fe_adhesion_date: Option<String>,
+}
+
+async fn get_agt_mode_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .sync_agt
+        .get_electronic_invoicing_config(tenant_id)
+        .await
+    {
+        Ok(config) => {
+            let mode = config.electronic_invoicing_mode.clone();
+            attach_fe_mode_header((StatusCode::OK, Json(config)).into_response(), &mode)
+        }
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_agt_mode_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<UpdateAgtModePayload>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let parsed_date = match payload
+        .fe_adhesion_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(raw) => match chrono::DateTime::parse_from_rfc3339(raw) {
+            Ok(dt) => Some(dt.with_timezone(&Utc)),
+            Err(_) => match chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+                Ok(date) => date
+                    .and_hms_opt(0, 0, 0)
+                    .map(|ndt| chrono::DateTime::<Utc>::from_naive_utc_and_offset(ndt, Utc)),
+                Err(_) => {
+                    return domain_error(DomainError::invalid(
+                        "Data de adesão inválida. Utilize o formato YYYY-MM-DD ou ISO-8601.",
+                    ));
+                }
+            },
+        },
+    };
+
+    match state
+        .sync_agt
+        .set_electronic_invoicing_mode(tenant_id, &payload.electronic_invoicing_mode, parsed_date)
+        .await
+    {
+        Ok(config) => {
+            let mode = config.electronic_invoicing_mode.clone();
+            attach_fe_mode_header((StatusCode::OK, Json(config)).into_response(), &mode)
+        }
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpsertAgtTenantKeyPayload {
+    #[serde(alias = "private_key_pem", alias = "privateKey")]
+    private_key_pem: String,
+    #[serde(default, alias = "key_version")]
+    key_version: Option<String>,
+}
+
+async fn get_agt_tenant_key_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.get_tenant_key_metadata(tenant_id).await {
+        Ok(Some(metadata)) => (StatusCode::OK, Json(metadata)).into_response(),
+        Ok(None) => (
+            StatusCode::OK,
+            Json(json!({
+                "tenantId": tenant_id,
+                "configured": false
+            })),
+        )
+            .into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn upsert_agt_tenant_key_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<UpsertAgtTenantKeyPayload>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let actor = headers
+        .get("X-Resolved-User-ID")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    match state
+        .sync_agt
+        .import_tenant_key(
+            tenant_id,
+            &payload.private_key_pem,
+            payload.key_version.as_deref(),
+            actor,
+        )
+        .await
+    {
+        Ok(metadata) => (StatusCode::OK, Json(metadata)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn delete_agt_tenant_key_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.delete_tenant_key(tenant_id).await {
+        Ok(removed) => (
+            StatusCode::OK,
+            Json(json!({ "tenantId": tenant_id, "removed": removed })),
+        )
+            .into_response(),
+        Err(err) => domain_error(err),
+    }
 }
 
 async fn sync_agt_handler(
@@ -3455,22 +3709,94 @@ async fn sync_agt_handler(
     headers: HeaderMap,
     Json(command): Json<SyncAgtCommand>,
 ) -> Response {
-    if let Err(response) = authorize_tenant(
-        &headers,
-        command.tenant_id,
-        &[
-            "ADMIN",
-            "ADMINISTRADOR",
-            "GESTOR",
-            "CONTABILISTA",
-            "ACCOUNTANT",
-        ],
-    ) {
+    if let Err(response) = authorize_tenant(&headers, command.tenant_id, AGT_ADMIN_ROLES) {
         return response.into_response();
     }
 
     match state.sync_agt.execute(command).await {
         Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_agt_submissions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ListAgtSubmissionsQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let limit = query.limit.unwrap_or(50);
+    let status_filter = query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    match state
+        .sync_agt
+        .list_submissions(tenant_id, status_filter, limit)
+        .await
+    {
+        Ok(submissions) => {
+            (StatusCode::OK, Json(json!({ "submissions": submissions }))).into_response()
+        }
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn get_agt_submission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.get_submission(tenant_id, id).await {
+        Ok(Some(submission)) => (StatusCode::OK, Json(submission)).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": format!("Submissão AGT '{id}' não encontrada.") })),
+        )
+            .into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn poll_agt_submission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.poll_submission(tenant_id, id).await {
+        Ok(submission) => (StatusCode::OK, Json(submission)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn retry_agt_submission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.retry_submission(tenant_id, id).await {
+        Ok(submission) => (StatusCode::OK, Json(submission)).into_response(),
         Err(err) => domain_error(err),
     }
 }
@@ -3982,7 +4308,8 @@ async fn load_tenant_by_id(
 ) -> Option<crate::domain::entities::tenant::Tenant> {
     let sql = "SELECT id, slug, company_name, trade_name, nif, address_detail, city, province, postal_code, country, \
                phone, email, website, logo_data_url, alvara_number, commercial_registry, share_capital, currency, tax_office_code, \
-               agt_cert_number, invoice_footer_notes, bank_accounts, status, tax_regime_code, contingency_started_at \
+               agt_cert_number, invoice_footer_notes, bank_accounts::text AS bank_accounts, status, tax_regime_code, \
+               electronic_invoicing_mode, fe_adhesion_date, contingency_started_at \
                FROM kudiba_core.tenants WHERE id = $1";
     let row = sqlx::query(sql)
         .bind(tenant_id)
@@ -4011,7 +4338,10 @@ async fn get_fiscal_tenant_handler(State(state): State<AppState>, headers: Heade
     };
 
     match load_tenant_by_id(&state.pool, tenant_id).await {
-        Some(tenant) => (StatusCode::OK, Json(tenant)).into_response(),
+        Some(tenant) => {
+            let mode = tenant.electronic_invoicing_mode.clone();
+            attach_fe_mode_header((StatusCode::OK, Json(tenant)).into_response(), &mode)
+        }
         None => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": "Tenant não encontrado na base fiscal." })),
@@ -4189,7 +4519,10 @@ async fn upsert_fiscal_tenant_handler(
 
     match res {
         Ok(_) => match load_tenant_by_id(&state.pool, tenant_id).await {
-            Some(tenant) => (StatusCode::OK, Json(tenant)).into_response(),
+            Some(tenant) => {
+                let mode = tenant.electronic_invoicing_mode.clone();
+                attach_fe_mode_header((StatusCode::OK, Json(tenant)).into_response(), &mode)
+            }
             None => (StatusCode::OK, Json(json!({ "status": "updated" }))).into_response(),
         },
         Err(err) => domain_error(DomainError::invalid(format!(

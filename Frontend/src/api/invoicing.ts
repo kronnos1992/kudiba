@@ -297,6 +297,121 @@ export interface PosZReportSummary {
   payments: PosPaymentBreakdown[];
 }
 
+export interface AgtQueueSummary {
+  pendingCount: number;
+  contingencyQueuedCount: number;
+  processingCount: number;
+  validatedCount: number;
+  rejectedCount: number;
+  lastSuccessfulSyncAt?: string | null;
+}
+
+export type ElectronicInvoicingMode = 'SAFT_ONLY' | 'FE_ENABLED';
+
+export interface TenantAgtModeConfig {
+  tenantId: string;
+  electronicInvoicingMode: ElectronicInvoicingMode;
+  feEnabled: boolean;
+  feAdhesionDate?: string | null;
+  tenantKeyConfigured: boolean;
+}
+
+export interface AgtStatusResponse {
+  isOnline: boolean;
+  endpoint: string;
+  latencyMs: number;
+  checkedAt: string;
+  contingencyActive: boolean;
+  credentialsConfigured: boolean;
+  tenantKeyConfigured?: boolean;
+  electronicInvoicingMode?: ElectronicInvoicingMode;
+  feEnabled?: boolean;
+  feAdhesionDate?: string | null;
+  message: string;
+  queueSummary?: AgtQueueSummary;
+}
+
+export interface AgtResponseErrorItem {
+  idError?: string | null;
+  descriptionError?: string | null;
+  documentNo?: string | null;
+}
+
+export interface AgtBatchSubmissionSummary {
+  submissionId: string;
+  submissionUuid: string;
+  requestId?: string | null;
+  status: string;
+  totalDocuments: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  errors?: AgtResponseErrorItem[];
+  details?: string | null;
+}
+
+export interface AgtSubmissionResult {
+  batchId: string;
+  protocolNumber: string;
+  status: string;
+  totalDocuments: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  processedAt: string;
+  details?: string | null;
+  batches?: AgtBatchSubmissionSummary[];
+}
+
+export interface AgtSubmissionRecord {
+  id: string;
+  tenantId: string;
+  submissionUuid: string;
+  requestId?: string | null;
+  fiscalYear: number;
+  fiscalMonth?: number | null;
+  status: string;
+  resultCode?: number | null;
+  totalDocuments: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  retryCount: number;
+  maxRetries: number;
+  nextRetryAt?: string | null;
+  lastError?: string | null;
+  errorList: AgtResponseErrorItem[];
+  submittedAt?: string | null;
+  lastPolledAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgtSubmissionItemRecord {
+  id: string;
+  submissionId: string;
+  tenantId: string;
+  invoiceId: string;
+  documentNumber: string;
+  status: string;
+  agtDocumentStatus?: string | null;
+  errorList: AgtResponseErrorItem[];
+  updatedAt: string;
+}
+
+export interface AgtSubmissionWithItems extends AgtSubmissionRecord {
+  items: AgtSubmissionItemRecord[];
+}
+
+export interface TenantAgtKeyMetadata {
+  tenantId: string;
+  configured: boolean;
+  publicKeyPem?: string;
+  keyFingerprintSha256?: string;
+  keyVersion?: string;
+  keySource?: string;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
 export const invoicingApi = {
   listInvoices: async (params?: {
     fiscalYear?: number;
@@ -642,6 +757,87 @@ export const invoicingApi = {
     const response = await apiClient.get<SystemAuditTrailResponse>('/api/v1/fiscal/system-audit-trail', {
       params,
     });
+    return response.data;
+  },
+
+  getAgtStatus: async (): Promise<AgtStatusResponse> => {
+    const response = await apiClient.get<AgtStatusResponse>('/api/v1/fiscal/agt/status');
+    return response.data;
+  },
+
+  getAgtMode: async (): Promise<TenantAgtModeConfig> => {
+    const response = await apiClient.get<TenantAgtModeConfig>('/api/v1/fiscal/agt/mode');
+    return response.data;
+  },
+
+  updateAgtMode: async (payload: {
+    electronicInvoicingMode: ElectronicInvoicingMode;
+    feAdhesionDate?: string | null;
+  }): Promise<TenantAgtModeConfig> => {
+    const response = await apiClient.put<TenantAgtModeConfig>('/api/v1/fiscal/agt/mode', payload);
+    return response.data;
+  },
+
+  syncAgt: async (payload: {
+    tenantId: string;
+    fiscalYear: number;
+    fiscalMonth?: number;
+    invoiceIds?: string[];
+    force?: boolean;
+  }): Promise<AgtSubmissionResult> => {
+    const response = await apiClient.post<AgtSubmissionResult>('/api/v1/fiscal/agt/sync', payload);
+    return response.data;
+  },
+
+  listAgtSubmissions: async (params?: {
+    status?: string;
+    limit?: number;
+  }): Promise<{ submissions: AgtSubmissionRecord[] }> => {
+    const response = await apiClient.get<{ submissions: AgtSubmissionRecord[] }>(
+      '/api/v1/fiscal/agt/submissions',
+      { params }
+    );
+    return response.data;
+  },
+
+  getAgtSubmission: async (id: string): Promise<AgtSubmissionWithItems> => {
+    const response = await apiClient.get<AgtSubmissionWithItems>(
+      `/api/v1/fiscal/agt/submissions/${id}`
+    );
+    return response.data;
+  },
+
+  pollAgtSubmission: async (id: string): Promise<AgtSubmissionWithItems> => {
+    const response = await apiClient.post<AgtSubmissionWithItems>(
+      `/api/v1/fiscal/agt/submissions/${id}/poll`
+    );
+    return response.data;
+  },
+
+  retryAgtSubmission: async (id: string): Promise<AgtSubmissionWithItems> => {
+    const response = await apiClient.post<AgtSubmissionWithItems>(
+      `/api/v1/fiscal/agt/submissions/${id}/retry`
+    );
+    return response.data;
+  },
+
+  getAgtTenantKey: async (): Promise<TenantAgtKeyMetadata> => {
+    const response = await apiClient.get<TenantAgtKeyMetadata>('/api/v1/fiscal/agt/key');
+    return response.data;
+  },
+
+  saveAgtTenantKey: async (payload: {
+    privateKeyPem: string;
+    keyVersion?: string;
+  }): Promise<TenantAgtKeyMetadata> => {
+    const response = await apiClient.put<TenantAgtKeyMetadata>('/api/v1/fiscal/agt/key', payload);
+    return response.data;
+  },
+
+  deleteAgtTenantKey: async (): Promise<{ tenantId: string; removed: boolean }> => {
+    const response = await apiClient.delete<{ tenantId: string; removed: boolean }>(
+      '/api/v1/fiscal/agt/key'
+    );
     return response.data;
   },
 };

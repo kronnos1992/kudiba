@@ -1,12 +1,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use base64::{
+    engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD as BASE64URL},
+    Engine as _,
+};
 use rsa::{
     pkcs1::DecodeRsaPrivateKey,
     pkcs1v15::{Pkcs1v15Sign, Signature, VerifyingKey},
     pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding},
     signature::Verifier,
+    traits::PublicKeyParts,
     RsaPrivateKey, RsaPublicKey,
 };
 use sha2::{Digest, Sha256};
@@ -91,6 +95,40 @@ impl RsaCryptoSigner {
         }
     }
 
+    pub fn from_optional_software_config(config: &Config) -> Result<Option<Self>, DomainError> {
+        let pem_from_file = if let Some(ref path) = config.agt_software_private_key_path {
+            match std::fs::read_to_string(path) {
+                Ok(content) if !content.trim().is_empty() => Some(content),
+                Ok(_) => {
+                    return Err(DomainError::Crypto(format!(
+                        "Ficheiro de chave privada RSA do software '{}' está vazio.",
+                        path
+                    )));
+                }
+                Err(err) => {
+                    return Err(DomainError::Crypto(format!(
+                        "Falha ao ler chave privada RSA do software '{}': {}",
+                        path, err
+                    )));
+                }
+            }
+        } else {
+            None
+        };
+
+        let raw_pem = pem_from_file
+            .as_deref()
+            .or(config.agt_software_private_key_pem.as_deref());
+
+        match raw_pem {
+            Some(pem) => Ok(Some(Self::from_private_key_pem(
+                pem.trim(),
+                &config.agt_key_version,
+            )?)),
+            None => Ok(None),
+        }
+    }
+
     /// Carrega o assinador a partir das variáveis de ambiente (compatibilidade)
     #[allow(dead_code)]
     pub fn from_env(key_version: &str) -> Result<Self, DomainError> {
@@ -172,6 +210,69 @@ impl RsaCryptoSigner {
             .is_ok()
     }
 
+    pub fn sign_jws_rs256(&self, payload: &serde_json::Value) -> Result<String, DomainError> {
+        let header_json = r#"{"alg":"RS256","typ":"JOSE"}"#;
+        let payload_bytes = serde_json::to_vec(payload).map_err(|err| {
+            DomainError::Crypto(format!("Falha ao serializar payload JWS: {err}"))
+        })?;
+
+        let header_b64 = BASE64URL.encode(header_json.as_bytes());
+        let payload_b64 = BASE64URL.encode(&payload_bytes);
+        let signing_input = format!("{header_b64}.{payload_b64}");
+
+        let digest = Zeroizing::new(Sha256::digest(signing_input.as_bytes()).to_vec());
+        let signature = self
+            .private_key
+            .sign(Pkcs1v15Sign::new::<Sha256>(), &digest)
+            .map_err(|err| DomainError::Crypto(format!("Falha ao assinar JWS RS256: {err}")))?;
+
+        let sig_b64 = BASE64URL.encode(signature.as_slice());
+        Ok(format!("{signing_input}.{sig_b64}"))
+    }
+
+    #[allow(dead_code)]
+    pub fn verify_jws_rs256(&self, token: &str) -> Result<serde_json::Value, DomainError> {
+        let mut parts = token.split('.');
+        let (Some(header_b64), Some(payload_b64), Some(sig_b64), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(DomainError::Crypto(
+                "Token JWS compacto inválido: esperadas 3 partes.".to_string(),
+            ));
+        };
+
+        let header_bytes = BASE64URL
+            .decode(header_b64)
+            .map_err(|_| DomainError::Crypto("Cabeçalho JWS Base64URL inválido.".to_string()))?;
+        let header: serde_json::Value = serde_json::from_slice(&header_bytes)
+            .map_err(|_| DomainError::Crypto("Cabeçalho JWS JSON inválido.".to_string()))?;
+        if header.get("alg").and_then(|v| v.as_str()) != Some("RS256") {
+            return Err(DomainError::Crypto(
+                "Algoritmo JWS inválido: esperado RS256.".to_string(),
+            ));
+        }
+
+        let sig_bytes = BASE64URL
+            .decode(sig_b64)
+            .map_err(|_| DomainError::Crypto("Assinatura JWS Base64URL inválida.".to_string()))?;
+        let signature = Signature::try_from(sig_bytes.as_slice())
+            .map_err(|_| DomainError::Crypto("Assinatura RSA JWS malformada.".to_string()))?;
+
+        let signing_input = format!("{header_b64}.{payload_b64}");
+        let verifying_key = VerifyingKey::<Sha256>::new(self.public_key());
+        verifying_key
+            .verify(signing_input.as_bytes(), &signature)
+            .map_err(|_| {
+                DomainError::Crypto("Verificação da assinatura JWS RS256 falhou.".to_string())
+            })?;
+
+        let payload_bytes = BASE64URL
+            .decode(payload_b64)
+            .map_err(|_| DomainError::Crypto("Payload JWS Base64URL inválido.".to_string()))?;
+        serde_json::from_slice(&payload_bytes)
+            .map_err(|_| DomainError::Crypto("Payload JWS JSON inválido.".to_string()))
+    }
+
     fn public_key(&self) -> RsaPublicKey {
         RsaPublicKey::from(self.private_key.as_ref())
     }
@@ -192,6 +293,10 @@ impl CryptoSigner for RsaCryptoSigner {
         signature_base64: &str,
     ) -> bool {
         self.verify_buffer(canonical_buffer, signature_base64)
+    }
+
+    fn sign_jws_rs256(&self, payload: &serde_json::Value) -> Result<String, DomainError> {
+        RsaCryptoSigner::sign_jws_rs256(self, payload)
     }
 
     fn public_key_pem(&self) -> String {
@@ -227,6 +332,69 @@ pub fn generate_agt_keypair() -> Result<AgtGeneratedKeypair, DomainError> {
         private_key_pem,
         public_key_pem,
         key_size_bits: RSA_KEY_BITS,
+    })
+}
+
+pub struct NormalizedTenantPrivateKey {
+    pub private_key_pem: Zeroizing<String>,
+    pub public_key_pem: String,
+    pub key_fingerprint_sha256: String,
+}
+
+pub fn normalize_and_validate_private_key_pem(
+    raw: &str,
+) -> Result<NormalizedTenantPrivateKey, DomainError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(DomainError::invalid(
+            "Chave privada RSA da AGT não pode estar vazia.",
+        ));
+    }
+
+    let private_key = if trimmed.contains("-----BEGIN") {
+        load_private_key(trimmed)?
+    } else {
+        let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+        let der = BASE64.decode(compact.as_bytes()).map_err(|_| {
+            DomainError::invalid(
+                "Chave privada RSA inválida: forneça PEM (PKCS#8/PKCS#1) ou Base64 DER válido.",
+            )
+        })?;
+        RsaPrivateKey::from_pkcs8_der(&der)
+            .or_else(|_| RsaPrivateKey::from_pkcs1_der(&der))
+            .map_err(|_| {
+                DomainError::invalid(
+                    "Chave privada RSA inválida: conteúdo DER não corresponde a PKCS#8 nem PKCS#1.",
+                )
+            })?
+    };
+
+    let key_bits = private_key.size() * 8;
+    if key_bits < RSA_KEY_BITS {
+        return Err(DomainError::invalid(format!(
+            "Chave RSA rejeitada: tamanho de {key_bits} bits é inferior ao mínimo legal de {RSA_KEY_BITS} bits."
+        )));
+    }
+
+    let private_key_pem = Zeroizing::new(
+        private_key
+            .to_pkcs8_pem(LineEnding::LF)
+            .map_err(|err| {
+                DomainError::Crypto(format!("Falha ao normalizar chave privada PKCS#8: {err}"))
+            })?
+            .to_string(),
+    );
+
+    let public_key = RsaPublicKey::from(&private_key);
+    let public_key_pem = public_key
+        .to_public_key_pem(LineEnding::LF)
+        .map_err(|err| DomainError::Crypto(format!("Falha ao derivar chave pública PEM: {err}")))?;
+    let key_fingerprint_sha256 = to_lowercase_hex(&Sha256::digest(public_key_pem.as_bytes()));
+
+    Ok(NormalizedTenantPrivateKey {
+        private_key_pem,
+        public_key_pem,
+        key_fingerprint_sha256,
     })
 }
 
@@ -328,6 +496,55 @@ mod tests {
         let signer = RsaCryptoSigner::from_private_key_pem(&keypair.private_key_pem, "1")
             .expect("carregamento da chave gerada");
         assert_eq!(signer.key_version(), "1");
+    }
+
+    #[test]
+    fn assina_e_verifica_jws_compacto_rs256() {
+        let signer = signer();
+        let payload = serde_json::json!({
+            "productId": "Kudiba ERP",
+            "productVersion": "1.0.0",
+            "softwareValidationNumber": "AGT-CERT-001",
+            "signatureVersion": 1
+        });
+
+        let token = signer.sign_jws_rs256(&payload).expect("jws gerado");
+        let segments: Vec<&str> = token.split('.').collect();
+        assert_eq!(segments.len(), 3);
+        assert!(!token.contains('='));
+        assert!(!token.contains('+'));
+        assert!(!token.contains('/'));
+
+        let decoded_header: serde_json::Value =
+            serde_json::from_slice(&BASE64URL.decode(segments[0]).unwrap()).unwrap();
+        assert_eq!(decoded_header["alg"], "RS256");
+        assert_eq!(decoded_header["typ"], "JOSE");
+
+        let verified = signer.verify_jws_rs256(&token).expect("jws verificado");
+        assert_eq!(verified, payload);
+
+        let tampered_payload = BASE64URL.encode(br#"{"productId":"Outro"}"#);
+        let tampered = format!("{}.{}.{}", segments[0], tampered_payload, segments[2]);
+        assert!(signer.verify_jws_rs256(&tampered).is_err());
+    }
+
+    #[test]
+    fn normaliza_chave_privada_pem_e_base64_der_do_portal_agt() {
+        let kp = generate_agt_keypair().expect("keypair");
+        let from_pem = normalize_and_validate_private_key_pem(&kp.private_key_pem).expect("pem");
+        assert_eq!(from_pem.key_fingerprint_sha256.len(), 64);
+
+        let raw_b64: String = kp
+            .private_key_pem
+            .lines()
+            .filter(|line| !line.starts_with("-----"))
+            .collect();
+        let from_b64 = normalize_and_validate_private_key_pem(&raw_b64).expect("raw base64");
+        assert_eq!(
+            from_pem.key_fingerprint_sha256,
+            from_b64.key_fingerprint_sha256
+        );
+        assert_eq!(from_pem.public_key_pem, from_b64.public_key_pem);
     }
 
     /// Gera um PEM PKCS#8 descartável apenas para os testes
