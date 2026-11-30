@@ -38,12 +38,13 @@ import { useTableSort } from '../../hooks/useTableSort';
 import { useAuthStore } from '../../stores/authStore';
 import { authApi, TenantMember, InviteMemberPayload, RoleCatalogItem } from '../../api/auth';
 import { TenantBankAccount } from '../../types/auth';
-import { invoicingApi } from '../../api/invoicing';
+import { ElectronicInvoicingMode, invoicingApi } from '../../api/invoicing';
 import { toast } from '../../stores/toastStore';
 import { RolesManager } from './RolesManager';
 import { BackupManager } from './BackupManager';
 import { AuditAndActivitiesTab } from './AuditAndActivitiesTab';
 import { AgtTenantKeyCard } from './AgtTenantKeyCard';
+import { ElectronicInvoicingModeFields } from '../../components/fiscal/ElectronicInvoicingModeFields';
 import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
 
 type SettingsTab = 'organization' | 'users' | 'certification' | 'series' | 'saft' | 'backups';
@@ -167,6 +168,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
     backup_retention_days: 30,
   });
   const [savingCompany, setSavingCompany] = useState(false);
+  const [electronicInvoicingMode, setElectronicInvoicingMode] =
+    useState<ElectronicInvoicingMode>('SAFT_ONLY');
+  const [feAdhesionDate, setFeAdhesionDate] = useState('');
+  const [agtPrivateKeyPem, setAgtPrivateKeyPem] = useState('');
+  const [agtKeyVersion, setAgtKeyVersion] = useState('1');
 
   // Branch Creation Modal State
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
@@ -211,6 +217,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
     queryFn: authApi.getTenantSettings,
     enabled: Boolean(activeTenant?.id),
   });
+
+  const { data: agtModeConfig } = useQuery({
+    queryKey: ['fiscal', 'agt', 'mode'],
+    queryFn: () => invoicingApi.getAgtMode(),
+    enabled: Boolean(activeTenant?.id),
+    retry: false,
+  });
+
+  const { data: agtTenantKey } = useQuery({
+    queryKey: ['fiscal', 'agt', 'tenant-key'],
+    queryFn: () => invoicingApi.getAgtTenantKey(),
+    enabled: Boolean(activeTenant?.id),
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (agtModeConfig) {
+      setElectronicInvoicingMode(agtModeConfig.electronicInvoicingMode);
+      const isoMatch = agtModeConfig.feAdhesionDate
+        ? /^(\d{4}-\d{2}-\d{2})/.exec(agtModeConfig.feAdhesionDate)
+        : null;
+      setFeAdhesionDate(isoMatch ? isoMatch[1] : '');
+    }
+  }, [agtModeConfig]);
+
+  useEffect(() => {
+    if (agtTenantKey?.keyVersion) {
+      setAgtKeyVersion(agtTenantKey.keyVersion);
+    }
+  }, [agtTenantKey?.keyVersion]);
 
   useEffect(() => {
     const src = tenantSettings || activeTenant;
@@ -406,6 +442,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       toast.warning('O endereço e a cidade da sede são obrigatórios para documentos oficiais e SAF-T (AO).');
       return;
     }
+    if (
+      electronicInvoicingMode === 'FE_ENABLED' &&
+      !agtTenantKey?.configured &&
+      !agtPrivateKeyPem.trim()
+    ) {
+      toast.warning(
+        'Para ativar a Faturação Eletrónica (AGT), cole ou carregue a chave privada RSA do contribuinte.'
+      );
+      return;
+    }
 
     setSavingCompany(true);
     try {
@@ -462,11 +508,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
         // Sincronização secundária silenciosa
       }
 
+      const trimmedPrivateKey = agtPrivateKeyPem.trim();
+      const currentSavedDate = agtModeConfig?.feAdhesionDate
+        ? (/^(\d{4}-\d{2}-\d{2})/.exec(agtModeConfig.feAdhesionDate)?.[1] ?? '')
+        : '';
+      const modeChanged =
+        (agtModeConfig?.electronicInvoicingMode ?? 'SAFT_ONLY') !== electronicInvoicingMode;
+      const dateChanged = currentSavedDate !== feAdhesionDate.trim();
+
+      if (trimmedPrivateKey) {
+        await invoicingApi.saveAgtTenantKey({
+          privateKeyPem: trimmedPrivateKey,
+          keyVersion: agtKeyVersion.trim() || '1',
+        });
+        setAgtPrivateKeyPem('');
+      }
+
+      if (modeChanged || dateChanged || trimmedPrivateKey) {
+        await invoicingApi.updateAgtMode({
+          electronicInvoicingMode,
+          feAdhesionDate:
+            electronicInvoicingMode === 'FE_ENABLED'
+              ? feAdhesionDate.trim() || new Date().toISOString().slice(0, 10)
+              : feAdhesionDate.trim() || null,
+        });
+      }
+
       updateActiveTenantSettings({
         ...saved,
         onboarding_completed: true,
       });
       queryClient.invalidateQueries({ queryKey: ['tenant_settings'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'agt'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'tenant'] });
       toast.success('Parâmetros oficiais da empresa atualizados e sincronizados nos documentos!');
     } catch (err: any) {
       toast.error(
@@ -1109,9 +1183,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                   3. Parâmetros Fiscais &amp; Menções nos Documentos
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Regime de IVA, Repartição Fiscal de domicílio, retenção na fonte padrão e rodapé legal
+                  Tipo de faturação (SAF-T AO vs. Faturação Eletrónica AGT), chave do contribuinte, regime de IVA, repartição fiscal e rodapé legal
                 </p>
               </div>
+
+              <ElectronicInvoicingModeFields
+                mode={electronicInvoicingMode}
+                onModeChange={setElectronicInvoicingMode}
+                adhesionDate={feAdhesionDate}
+                onAdhesionDateChange={setFeAdhesionDate}
+                privateKeyPem={agtPrivateKeyPem}
+                onPrivateKeyPemChange={setAgtPrivateKeyPem}
+                keyVersion={agtKeyVersion}
+                onKeyVersionChange={setAgtKeyVersion}
+                keyConfigured={Boolean(agtTenantKey?.configured)}
+                configuredKeyVersion={agtTenantKey?.keyVersion}
+                configuredFingerprint={agtTenantKey?.keyFingerprintSha256}
+                configuredUpdatedAt={agtTenantKey?.updatedAt}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div>

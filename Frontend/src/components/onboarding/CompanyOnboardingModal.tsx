@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
   MapPin,
@@ -20,9 +21,10 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { authApi } from '../../api/auth';
-import { invoicingApi } from '../../api/invoicing';
+import { ElectronicInvoicingMode, TenantAgtKeyMetadata, invoicingApi } from '../../api/invoicing';
 import { TenantBankAccount } from '../../types/auth';
 import { toast } from '../../stores/toastStore';
+import { ElectronicInvoicingModeFields } from '../fiscal/ElectronicInvoicingModeFields';
 import { TermsAndPoliciesModal } from '../legal/TermsAndPoliciesModal';
 
 const ANGOLA_PROVINCES = [
@@ -77,6 +79,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
 }) => {
   const { activeTenant, updateActiveTenantSettings } = useAuthStore();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -107,6 +110,15 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
   const [invoiceFooterNotes, setInvoiceFooterNotes] = useState(
     'Os bens ou serviços foram colocados à disposição do adquirente na data e local do presente documento.'
   );
+  const [electronicInvoicingMode, setElectronicInvoicingMode] =
+    useState<ElectronicInvoicingMode>('SAFT_ONLY');
+  const [initialElectronicInvoicingMode, setInitialElectronicInvoicingMode] =
+    useState<ElectronicInvoicingMode>('SAFT_ONLY');
+  const [feAdhesionDate, setFeAdhesionDate] = useState('');
+  const [initialFeAdhesionDate, setInitialFeAdhesionDate] = useState('');
+  const [agtPrivateKeyPem, setAgtPrivateKeyPem] = useState('');
+  const [agtKeyVersion, setAgtKeyVersion] = useState('1');
+  const [agtKeyMeta, setAgtKeyMeta] = useState<TenantAgtKeyMetadata | null>(null);
 
   const [bankAccounts, setBankAccounts] = useState<TenantBankAccount[]>([
     {
@@ -153,6 +165,33 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
     if (activeTenant.bank_accounts && activeTenant.bank_accounts.length > 0) {
       setBankAccounts(activeTenant.bank_accounts);
     }
+
+    let active = true;
+    setAgtPrivateKeyPem('');
+    Promise.all([
+      invoicingApi.getAgtMode().catch(() => null),
+      invoicingApi.getAgtTenantKey().catch(() => null),
+    ]).then(([modeData, keyData]) => {
+      if (!active) return;
+      if (modeData) {
+        const isoDate = modeData.feAdhesionDate
+          ? (/^(\d{4}-\d{2}-\d{2})/.exec(modeData.feAdhesionDate)?.[1] ?? '')
+          : '';
+        setElectronicInvoicingMode(modeData.electronicInvoicingMode);
+        setInitialElectronicInvoicingMode(modeData.electronicInvoicingMode);
+        setFeAdhesionDate(isoDate);
+        setInitialFeAdhesionDate(isoDate);
+      }
+      if (keyData) {
+        setAgtKeyMeta(keyData);
+        if (keyData.keyVersion) {
+          setAgtKeyVersion(keyData.keyVersion);
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen, activeTenant]);
 
   if (!isOpen || !activeTenant) return null;
@@ -223,6 +262,18 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
         return false;
       }
     }
+    if (step === 3) {
+      if (
+        electronicInvoicingMode === 'FE_ENABLED' &&
+        !agtKeyMeta?.configured &&
+        !agtPrivateKeyPem.trim()
+      ) {
+        toast.warning(
+          'Para ativar a Faturação Eletrónica (AGT), cole ou carregue a chave privada RSA do contribuinte.'
+        );
+        return false;
+      }
+    }
     return true;
   };
 
@@ -281,10 +332,33 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
         // Sincronização secundária silenciosa caso o motor fiscal esteja em arranque
       }
 
+      const trimmedPrivateKey = agtPrivateKeyPem.trim();
+      if (trimmedPrivateKey) {
+        await invoicingApi.saveAgtTenantKey({
+          privateKeyPem: trimmedPrivateKey,
+          keyVersion: agtKeyVersion.trim() || '1',
+        });
+        setAgtPrivateKeyPem('');
+      }
+
+      const modeChanged = initialElectronicInvoicingMode !== electronicInvoicingMode;
+      const dateChanged = initialFeAdhesionDate !== feAdhesionDate.trim();
+      if (modeChanged || dateChanged || trimmedPrivateKey) {
+        await invoicingApi.updateAgtMode({
+          electronicInvoicingMode,
+          feAdhesionDate:
+            electronicInvoicingMode === 'FE_ENABLED'
+              ? feAdhesionDate.trim() || new Date().toISOString().slice(0, 10)
+              : feAdhesionDate.trim() || null,
+        });
+      }
+
       updateActiveTenantSettings({
         ...saved,
         onboarding_completed: true,
       });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'agt'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'tenant'] });
 
       toast.success('Parametrização oficial da empresa concluída com sucesso!');
       onClose();
@@ -721,9 +795,24 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
                   3. Enquadramento Fiscal &amp; Regras de Faturação
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Parametrize o regime de IVA aplicável ao sujeito passivo, a repartição fiscal e as menções obrigatórias do Decreto Presidencial n.º 71/25.
+                  Parametrize o tipo de faturação (SAF-T AO ou Faturação Eletrónica AGT), o regime de IVA aplicável ao sujeito passivo, a repartição fiscal e as menções obrigatórias do Decreto Presidencial n.º 71/25.
                 </p>
               </div>
+
+              <ElectronicInvoicingModeFields
+                mode={electronicInvoicingMode}
+                onModeChange={setElectronicInvoicingMode}
+                adhesionDate={feAdhesionDate}
+                onAdhesionDateChange={setFeAdhesionDate}
+                privateKeyPem={agtPrivateKeyPem}
+                onPrivateKeyPemChange={setAgtPrivateKeyPem}
+                keyVersion={agtKeyVersion}
+                onKeyVersionChange={setAgtKeyVersion}
+                keyConfigured={Boolean(agtKeyMeta?.configured)}
+                configuredKeyVersion={agtKeyMeta?.keyVersion}
+                configuredFingerprint={agtKeyMeta?.keyFingerprintSha256}
+                configuredUpdatedAt={agtKeyMeta?.updatedAt}
+              />
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {[

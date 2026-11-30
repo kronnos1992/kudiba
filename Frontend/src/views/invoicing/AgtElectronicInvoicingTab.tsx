@@ -242,10 +242,10 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
             </div>
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
               <span className="font-bold text-slate-900 dark:text-white block">
-                2. Importar Chave &amp; Ativar FE
+                2. Parametrizar Empresa &amp; Importar Chave
               </span>
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                Em <strong>Definições → Certificação AGT</strong>, importe a chave cifrada e ative o regime <strong>Faturação Eletrónica</strong> com a data de adesão.
+                Na <strong>Parametrização da Empresa</strong> (<strong>Configurações → 3. Parâmetros Fiscais</strong>), selecione <strong>Faturação Eletrónica — AGT</strong>, defina a data de adesão e importe a chave privada cifrada.
               </p>
             </div>
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
@@ -276,7 +276,7 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 <Settings className="w-4 h-4" />
-                Configurar Adesão em Definições
+                Parametrizar Faturação Eletrónica da Empresa
               </button>
             )}
           </div>
