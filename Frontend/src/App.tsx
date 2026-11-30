@@ -8,6 +8,7 @@ import { SessionIdleWatcher } from './components/session/SessionIdleWatcher';
 import { ModuleKey } from './components/layout/Sidebar';
 import { CompanyOnboardingModal } from './components/onboarding/CompanyOnboardingModal';
 
+const LandingPageView = lazy(() => import('./views/landing/LandingPageView').then((module) => ({ default: module.LandingPageView })));
 const LoginView = lazy(() => import('./views/auth/LoginView').then((module) => ({ default: module.LoginView })));
 const DashboardView = lazy(() => import('./views/dashboard/DashboardView').then((module) => ({ default: module.DashboardView })));
 const PosView = lazy(() => import('./views/pos/PosView').then((module) => ({ default: module.PosView })));
@@ -29,6 +30,14 @@ const ModuleLoading: React.FC = () => (
 const isCashierOnly = (roles?: string[]): boolean =>
   Boolean(roles && roles.length > 0 && roles.every((r) => r.toUpperCase() === 'OPERADOR_CAIXA'));
 
+const resolvePublicViewMode = (): 'landing' | 'login' => {
+  if (typeof window === 'undefined') return 'landing';
+  const hash = window.location.hash;
+  const path = window.location.pathname;
+  if (hash === '#login' || path === '/login' || path === '/login/') return 'login';
+  return 'landing';
+};
+
 export const App: React.FC = () => {
   const { isAuthenticated, activeTenant, updateActiveTenantSettings, user } = useAuthStore();
   const { themeMode } = useUiStore();
@@ -41,6 +50,19 @@ export const App: React.FC = () => {
   );
   const [onboardingModalOpen, setOnboardingModalOpen] = useState(false);
   const [dismissedOnboardingForTenant, setDismissedOnboardingForTenant] = useState<string | null>(null);
+  const [publicViewMode, setPublicViewMode] = useState<'landing' | 'login'>(resolvePublicViewMode);
+
+  useEffect(() => {
+    const syncPublicViewMode = () => {
+      setPublicViewMode(resolvePublicViewMode());
+    };
+    window.addEventListener('hashchange', syncPublicViewMode);
+    window.addEventListener('popstate', syncPublicViewMode);
+    return () => {
+      window.removeEventListener('hashchange', syncPublicViewMode);
+      window.removeEventListener('popstate', syncPublicViewMode);
+    };
+  }, []);
 
   useEffect(() => {
     setActiveModule(isCashier ? 'pos' : 'dashboard');
@@ -87,10 +109,28 @@ export const App: React.FC = () => {
     };
   }, [isAuthenticated, activeTenant?.id, isCashier]);
 
+  const handleOpenLogin = () => {
+    setPublicViewMode('login');
+    const basePath = window.location.pathname.replace(/\/login\/?$/, '') || '/';
+    window.history.pushState(null, '', `${basePath}#login`);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleBackToLanding = () => {
+    setPublicViewMode('landing');
+    const targetPath = window.location.pathname.replace(/\/login\/?$/, '') || '/';
+    window.history.pushState(null, '', targetPath);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   if (!isAuthenticated) {
     return (
       <Suspense fallback={<ModuleLoading />}>
-        <LoginView />
+        {publicViewMode === 'landing' ? (
+          <LandingPageView onOpenLogin={handleOpenLogin} />
+        ) : (
+          <LoginView onBackToLanding={handleBackToLanding} />
+        )}
       </Suspense>
     );
   }
