@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'kudiba-app-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v2`;
+const CACHE_NAME = `${CACHE_PREFIX}v3`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -43,17 +43,44 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
-        const shellUrl = new URL('index.html', self.registration.scope).toString();
-        const cachedShell = await caches.match(shellUrl);
-        if (cachedShell) return cachedShell;
-        return Response.error();
-      })
+      fetch(request)
+        .then((response) => {
+          if (response.ok && response.type === 'basic') {
+            const shellUrl = new URL('index.html', self.registration.scope).toString();
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(shellUrl, clone));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const shellUrl = new URL('index.html', self.registration.scope).toString();
+          const cachedShell = await caches.match(shellUrl);
+          if (cachedShell) return cachedShell;
+          return Response.error();
+        })
     );
     return;
   }
 
-  if (!['script', 'style', 'image', 'font', 'manifest'].includes(request.destination)) return;
+  if (request.destination === 'manifest') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok && response.type === 'basic') {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cached = await caches.match(request);
+          return cached || Response.error();
+        })
+    );
+    return;
+  }
+
+  if (!['script', 'style', 'image', 'font'].includes(request.destination)) return;
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
@@ -65,7 +92,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(() => cached || Response.error());
 
       return cached || networkFetch;
     })

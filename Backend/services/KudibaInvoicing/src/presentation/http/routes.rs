@@ -4704,11 +4704,14 @@ fn problem_detail(
 }
 
 const COMMERCIAL_ROLES: &[&str] = &[
+    "SYSADMIN",
+    "SUPER_ADMIN",
     "ADMIN",
     "ADMINISTRADOR",
     "GESTOR",
     "CONTABILISTA",
     "ACCOUNTANT",
+    "AUDITOR",
     "OPERADOR_FACTURACAO",
     "BILLING_OPERATOR",
     "VENDEDOR",

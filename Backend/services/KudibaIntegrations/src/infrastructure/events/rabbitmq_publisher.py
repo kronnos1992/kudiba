@@ -39,12 +39,17 @@ class RabbitMqEventPublisher(EventPublisher):
             return False
 
     async def publish(self, routing_key: str, payload: Dict[str, Any]) -> None:
-        if not await self._ensure_connection() or not self._exchange:
+        if not self.rabbitmq_url or aio_pika is None:
             logger.info(
                 f"Mocking event publication [{self.exchange_name}/{routing_key}]: "
                 f"{payload.get('event_type')}"
             )
             return
+
+        if not await self._ensure_connection() or not self._exchange:
+            raise RuntimeError(
+                f"RabbitMQ indisponível ao publicar evento de integração [{routing_key}]."
+            )
         try:
             body = json.dumps(payload, default=str).encode("utf-8")
             message = aio_pika.Message(
@@ -57,7 +62,11 @@ class RabbitMqEventPublisher(EventPublisher):
                 f"Event published to '{self.exchange_name}' with key '{routing_key}'."
             )
         except Exception as exc:
+            self._connection = None
+            self._channel = None
+            self._exchange = None
             logger.error(f"Failed to publish integration event: {exc}")
+            raise
 
     async def close(self) -> None:
         if self._connection and not self._connection.is_closed:

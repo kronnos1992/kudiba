@@ -67,6 +67,11 @@ export const SchedulerView: React.FC = () => {
     mutationFn: (id: string) => schedulerApi.runJobNow(id),
     onSuccess: (run) => {
       invalidateAll();
+      queryClient.invalidateQueries({ queryKey: ['contracts_dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['contracts_list'] });
+      queryClient.invalidateQueries({ queryKey: ['contracts_billings'] });
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
       toast.success(`${run.job_name}: ${run.summary}`);
     },
     onError: () => toast.error('Erro ao executar tarefa agendada.'),

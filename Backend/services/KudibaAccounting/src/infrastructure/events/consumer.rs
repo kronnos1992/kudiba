@@ -743,7 +743,16 @@ impl AccountingEventConsumer {
                             let exchange = ShortString::from("fiscal.events");
                             let queue = ShortString::from("accounting.general_ledger");
 
-                            let _ = channel
+                            if let Err(err) = channel
+                                .basic_qos(20, lapin::options::BasicQosOptions::default())
+                                .await
+                            {
+                                tracing::warn!(error = %err, "Falha ao configurar QoS AMQP na contabilidade");
+                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                                continue;
+                            }
+
+                            if let Err(err) = channel
                                 .exchange_declare(
                                     exchange.clone(),
                                     ExchangeKind::Topic,
@@ -753,11 +762,16 @@ impl AccountingEventConsumer {
                                     },
                                     FieldTable::default(),
                                 )
-                                .await;
+                                .await
+                            {
+                                tracing::warn!(error = %err, "Falha ao declarar exchange 'fiscal.events'");
+                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                                continue;
+                            }
 
                             Self::declare_dlq(&channel).await;
 
-                            let _ = channel
+                            if let Err(err) = channel
                                 .queue_declare(
                                     queue.clone(),
                                     QueueDeclareOptions {
@@ -766,47 +780,41 @@ impl AccountingEventConsumer {
                                     },
                                     FieldTable::default(),
                                 )
-                                .await;
+                                .await
+                            {
+                                tracing::warn!(error = %err, "Falha ao declarar fila '{}'", queue);
+                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                                continue;
+                            }
 
-                            let _ = channel
-                                .queue_bind(
-                                    queue.clone(),
-                                    exchange.clone(),
-                                    ShortString::from("fiscal.event.#"),
-                                    QueueBindOptions::default(),
-                                    FieldTable::default(),
-                                )
-                                .await;
-
-                            let _ = channel
-                                .queue_bind(
-                                    queue.clone(),
-                                    exchange.clone(),
-                                    ShortString::from("inventory.event.#"),
-                                    QueueBindOptions::default(),
-                                    FieldTable::default(),
-                                )
-                                .await;
-
-                            let _ = channel
-                                .queue_bind(
-                                    queue.clone(),
-                                    exchange.clone(),
-                                    ShortString::from("treasury.event.#"),
-                                    QueueBindOptions::default(),
-                                    FieldTable::default(),
-                                )
-                                .await;
-
-                            let _ = channel
-                                .queue_bind(
-                                    queue.clone(),
-                                    exchange.clone(),
-                                    ShortString::from("payroll.event.#"),
-                                    QueueBindOptions::default(),
-                                    FieldTable::default(),
-                                )
-                                .await;
+                            let bindings = [
+                                "fiscal.event.fiscal.document.issued",
+                                "fiscal.event.invoice.issued",
+                                "inventory.event.#",
+                                "treasury.event.#",
+                                "payroll.event.period.closed",
+                            ];
+                            let mut bind_ok = true;
+                            for routing_key in bindings {
+                                if let Err(err) = channel
+                                    .queue_bind(
+                                        queue.clone(),
+                                        exchange.clone(),
+                                        ShortString::from(routing_key),
+                                        QueueBindOptions::default(),
+                                        FieldTable::default(),
+                                    )
+                                    .await
+                                {
+                                    tracing::warn!(error = %err, routing_key = routing_key, "Falha ao associar fila '{}'", queue);
+                                    bind_ok = false;
+                                    break;
+                                }
+                            }
+                            if !bind_ok {
+                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                                continue;
+                            }
 
                             match channel
                                 .basic_consume(
@@ -1000,6 +1008,7 @@ impl AccountingEventConsumer {
 
         let properties = BasicProperties::default()
             .with_content_type(ShortString::from("application/json"))
+            .with_delivery_mode(2)
             .with_headers(headers);
 
         channel
@@ -1010,6 +1019,7 @@ impl AccountingEventConsumer {
                 data,
                 properties,
             )
+            .await?
             .await?;
 
         Ok(())

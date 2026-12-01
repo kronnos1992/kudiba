@@ -208,8 +208,8 @@ services:
   accounting:
     image: ${DOCKERHUB_USERNAME:-kudiba}/kudiba-accounting:${IMAGE_TAG:-latest}
     build:
-      context: ./Backend/services/KudibaAccounting
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: ./Backend/services/KudibaAccounting/Dockerfile
     container_name: kudiba-accounting
     restart: unless-stopped
     environment:
@@ -218,6 +218,8 @@ services:
       - DATABASE_URL=postgres://kudiba_accounting_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_accounting
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - DB_MAX_CONNECTIONS=20
+      - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be exported for gateway signature verification}
+      - ENFORCE_GATEWAY_SIGNATURE=1
       - RABBITMQ_URL=amqp://${RABBITMQ_DEFAULT_USER:-kudiba}:${RABBITMQ_DEFAULT_PASS:-kudiba_rabbit_pass}@rabbitmq:5672/%2f
     depends_on:
       postgres:
@@ -358,7 +360,7 @@ services:
     image: redis:7.4-alpine
     container_name: kudiba-gateway-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "volatile-lru"]
     ports:
       - "6379:6379"
     volumes:
@@ -427,10 +429,8 @@ services:
 
   # ============================================================================
   # 4. MESSAGE BROKER & FILAS DE TAREFAS (RABBITMQ COM MANAGEMENT UI)
-  # Profile: "full", "messaging"
   # ============================================================================
   rabbitmq:
-    profiles: ["full", "messaging"]
     image: rabbitmq:3.13-management-alpine
     container_name: kudiba-rabbitmq
     restart: unless-stopped

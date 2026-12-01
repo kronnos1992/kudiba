@@ -153,15 +153,26 @@ pub async fn auth_middleware(
         }
     }
 
-    // 2b. Verificar se a sessão foi revogada por alteração de papéis:
-    // qualquer token emitido antes do instante de revogação do utilizador/tenant é rejeitado.
+    // 2b. Verificar se a sessão foi revogada por alteração de papéis ou alteração/redefinição de palavra-passe:
+    // qualquer token emitido antes do instante de revogação do utilizador ou utilizador/tenant é rejeitado.
     if let Some(iat) = claims.iat {
         let revoked_before = match state.get_redis_conn().await {
             Some(mut redis_conn) => {
-                let key = format!("jwt:revoked-before:{}:{}", claims.sub, claims.tenant_id);
-                match redis_conn.get::<_, Option<String>>(key).await {
-                    Ok(value) => value.and_then(|raw| raw.parse::<u64>().ok()),
-                    Err(_) => {
+                let tenant_key = format!("jwt:revoked-before:{}:{}", claims.sub, claims.tenant_id);
+                let user_key = format!("jwt:revoked-before-user:{}", claims.sub);
+                let tenant_val = redis_conn.get::<_, Option<String>>(tenant_key).await;
+                let user_val = redis_conn.get::<_, Option<String>>(user_key).await;
+                match (tenant_val, user_val) {
+                    (Ok(tv), Ok(uv)) => {
+                        let t_ts = tv.and_then(|raw| raw.parse::<u64>().ok());
+                        let u_ts = uv.and_then(|raw| raw.parse::<u64>().ok());
+                        match (t_ts, u_ts) {
+                            (Some(a), Some(b)) => Some(a.max(b)),
+                            (Some(a), None) | (None, Some(a)) => Some(a),
+                            (None, None) => None,
+                        }
+                    }
+                    _ => {
                         return ProblemDetail::new(
                             "https://api.kudiba.ao/errors/auth-state-unavailable",
                             "Serviço de Autenticação Indisponível",
@@ -193,7 +204,7 @@ pub async fn auth_middleware(
                     "https://api.kudiba.ao/errors/token-revoked",
                     "Sessão Encerrada",
                     StatusCode::UNAUTHORIZED,
-                    "As permissões desta sessão foram alteradas e o token foi revogado por segurança.",
+                    "A sessão foi revogada por alteração de palavra-passe ou permissões. Inicie sessão novamente.",
                     path,
                     "AUTH_TOKEN_REVOKED",
                 )

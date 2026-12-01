@@ -52,6 +52,13 @@ impl MultiChannelInventoryEventPublisher {
         })?;
 
         channel
+            .confirm_select(lapin::options::ConfirmSelectOptions::default())
+            .await
+            .map_err(|e| {
+                InventoryError::DatabaseError(format!("AMQP confirm_select error: {}", e))
+            })?;
+
+        channel
             .exchange_declare(
                 ShortString::from("fiscal.events"),
                 ExchangeKind::Topic,
@@ -126,7 +133,7 @@ impl InventoryEventPublisher for MultiChannelInventoryEventPublisher {
                 .with_content_type(ShortString::from("application/json"))
                 .with_delivery_mode(2);
 
-            let confirm = channel
+            let publish_res = channel
                 .basic_publish(
                     ShortString::from("fiscal.events"),
                     ShortString::from(routing_key),
@@ -134,12 +141,26 @@ impl InventoryEventPublisher for MultiChannelInventoryEventPublisher {
                     &payload_bytes,
                     props,
                 )
-                .await
-                .map_err(|e| {
-                    InventoryError::DatabaseError(format!("Erro ao publicar AMQP: {}", e))
-                })?;
+                .await;
 
-            let _ = confirm.await;
+            match publish_res {
+                Ok(confirm) => {
+                    if let Err(e) = confirm.await {
+                        *self.channel.lock().await = None;
+                        return Err(InventoryError::DatabaseError(format!(
+                            "Erro de confirmação AMQP: {}",
+                            e
+                        )));
+                    }
+                }
+                Err(e) => {
+                    *self.channel.lock().await = None;
+                    return Err(InventoryError::DatabaseError(format!(
+                        "Erro ao publicar AMQP: {}",
+                        e
+                    )));
+                }
+            }
         }
 
         Ok(())

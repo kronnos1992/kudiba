@@ -237,10 +237,16 @@ export const PurchasesView: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['purchases_orders'] });
     queryClient.invalidateQueries({ queryKey: ['purchases_receipts'] });
     queryClient.invalidateQueries({ queryKey: ['purchases_invoices'] });
+    queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
+    queryClient.invalidateQueries({ queryKey: ['pos_stock_balances'] });
     queryClient.invalidateQueries({ queryKey: ['inventory_stock'] });
     queryClient.invalidateQueries({ queryKey: ['inventory_movements'] });
     queryClient.invalidateQueries({ queryKey: ['inventory_products'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard_inventory_summary'] });
     queryClient.invalidateQueries({ queryKey: ['treasury_payables'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_suppliers'] });
+    queryClient.invalidateQueries({ queryKey: ['mobile_purchase_reqs'] });
+    queryClient.invalidateQueries({ queryKey: ['mobile_purchase_orders'] });
   };
 
   const createReqMutation = useMutation({

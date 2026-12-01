@@ -106,6 +106,7 @@ export const Header: React.FC = () => {
       });
       toast.success('Palavra-passe alterada. Inicie sessão novamente.');
       resetPasswordForm();
+      queryClient.clear();
       logout();
     } catch (error: any) {
       toast.error(
@@ -280,6 +281,7 @@ export const Header: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setIsUserMenuOpen(false);
+                    queryClient.clear();
                     logout();
                   }}
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors text-left cursor-pointer"

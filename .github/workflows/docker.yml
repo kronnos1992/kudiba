@@ -82,7 +82,7 @@ jobs:
             dockerfile: ./Backend/services/KudibaTreasury/Dockerfile
           - service: accounting
             image: kudiba-accounting
-            context: ./Backend/services/KudibaAccounting
+            context: .
             dockerfile: ./Backend/services/KudibaAccounting/Dockerfile
           - service: payroll
             image: kudiba-payroll

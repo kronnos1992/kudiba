@@ -172,6 +172,11 @@ export const CrmView: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['crm_activities'] });
     queryClient.invalidateQueries({ queryKey: ['invoices'] });
     queryClient.invalidateQueries({ queryKey: ['proformas'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
+    queryClient.invalidateQueries({ queryKey: ['mobile_crm_dash'] });
   };
 
   const createOppMutation = useMutation({

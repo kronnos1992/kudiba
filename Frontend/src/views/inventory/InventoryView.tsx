@@ -314,6 +314,7 @@ export const InventoryView: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory_products'] });
       queryClient.invalidateQueries({ queryKey: ['pos_products'] });
+      queryClient.invalidateQueries({ queryKey: ['mobile_products'] });
       setShowProductModal(false);
       setEditingProduct(null);
       resetProductForm();
@@ -332,6 +333,7 @@ export const InventoryView: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory_products'] });
       queryClient.invalidateQueries({ queryKey: ['pos_products'] });
+      queryClient.invalidateQueries({ queryKey: ['mobile_products'] });
       setShowProductModal(false);
       setEditingProduct(null);
       resetProductForm();
@@ -350,6 +352,7 @@ export const InventoryView: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory_products'] });
       queryClient.invalidateQueries({ queryKey: ['pos_products'] });
+      queryClient.invalidateQueries({ queryKey: ['mobile_products'] });
       setPriceModalProduct(null);
     },
   });
@@ -369,7 +372,8 @@ export const InventoryView: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['inventory_movements'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_products'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
-      queryClient.invalidateQueries({ queryKey: ['inventory_dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['pos_stock_balances'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_inventory_summary'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_batches'] });
       setShowPurchaseModal(false);
       setPurchaseForm({
@@ -515,7 +519,8 @@ export const InventoryView: React.FC = () => {
 
       queryClient.invalidateQueries({ queryKey: ['inventory_movements'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
-      queryClient.invalidateQueries({ queryKey: ['inventory_dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['pos_stock_balances'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_inventory_summary'] });
 
       setShowTransferModal(false);
       setTransferForm({

@@ -232,7 +232,7 @@ async fn shutdown_signal() {
 }
 
 async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
-    sqlx::raw_sql(
+    if let Err(err) = sqlx::raw_sql(
         r#"
         CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
         CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -247,7 +247,19 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             RETURN NULL;
         END;
         $$ LANGUAGE plpgsql STABLE;
+        "#,
+    )
+    .execute(pool)
+    .await
+    {
+        tracing::warn!(
+            "ensure_schema: preâmbulo (extensões/função RLS) ignorado para role aplicacional: {}",
+            err
+        );
+    }
 
+    sqlx::raw_sql(
+        r#"
         CREATE TABLE IF NOT EXISTS kudiba_core.tenants (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             slug VARCHAR(64) UNIQUE NOT NULL,
@@ -1000,6 +1012,58 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        CREATE INDEX IF NOT EXISTS idx_commercial_contracts_tenant_status
+            ON kudiba_core.commercial_contracts(tenant_id, status, next_billing_date);
+        CREATE INDEX IF NOT EXISTS idx_commercial_contracts_end_date
+            ON kudiba_core.commercial_contracts(tenant_id, end_date) WHERE end_date IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_commercial_contract_billings_contract
+            ON kudiba_core.commercial_contract_billings(tenant_id, contract_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_crm_salespeople_tenant
+            ON kudiba_core.crm_salespeople(tenant_id, is_active, name);
+        CREATE INDEX IF NOT EXISTS idx_crm_contacts_tenant
+            ON kudiba_core.crm_contacts(tenant_id, stage, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_crm_opportunities_tenant
+            ON kudiba_core.crm_opportunities(tenant_id, stage, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_crm_activities_tenant
+            ON kudiba_core.crm_activities(tenant_id, status, due_at);
+        CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_tenant_next
+            ON kudiba_core.scheduled_jobs(tenant_id, is_enabled, next_run_at);
+        CREATE INDEX IF NOT EXISTS idx_scheduled_job_runs_tenant
+            ON kudiba_core.scheduled_job_runs(tenant_id, started_at DESC);
+
+        DO $$
+        DECLARE
+            tbl text;
+            tables text[] := ARRAY[
+                'commercial_contracts',
+                'commercial_contract_billings',
+                'crm_salespeople',
+                'crm_contacts',
+                'crm_opportunities',
+                'crm_activities',
+                'scheduled_jobs',
+                'scheduled_job_runs'
+            ];
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'get_current_tenant_id') THEN
+                FOREACH tbl IN ARRAY tables LOOP
+                    BEGIN
+                        EXECUTE format('ALTER TABLE kudiba_core.%I ENABLE ROW LEVEL SECURITY', tbl);
+                        EXECUTE format('ALTER TABLE kudiba_core.%I FORCE ROW LEVEL SECURITY', tbl);
+                        EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON kudiba_core.%I', tbl);
+                        EXECUTE format(
+                            'CREATE POLICY tenant_isolation_policy ON kudiba_core.%I FOR ALL '
+                            'USING (tenant_id = get_current_tenant_id()) '
+                            'WITH CHECK (tenant_id = get_current_tenant_id())',
+                            tbl
+                        );
+                    EXCEPTION WHEN insufficient_privilege THEN
+                        NULL;
+                    END;
+                END LOOP;
+            END IF;
+        END $$;
 
         INSERT INTO kudiba_core.tenants (
             id, slug, company_name, trade_name, nif, address_detail, city, province, country,

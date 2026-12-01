@@ -244,13 +244,25 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
-    sqlx::raw_sql(
+    if let Err(err) = sqlx::raw_sql(
         r#"
         ALTER TYPE kudiba_inventory.stock_movement_kind ADD VALUE IF NOT EXISTS 'OUT_CONSUMPTION';
         ALTER TYPE kudiba_inventory.stock_movement_kind ADD VALUE IF NOT EXISTS 'OUT_CONSIGNMENT';
         ALTER TYPE kudiba_inventory.stock_movement_kind ADD VALUE IF NOT EXISTS 'IN_RETURN';
         ALTER TYPE kudiba_inventory.stock_movement_kind ADD VALUE IF NOT EXISTS 'OUT_RETURN';
+        "#,
+    )
+    .execute(pool)
+    .await
+    {
+        tracing::warn!(
+            "ensure_schema: ALTER TYPE stock_movement_kind ignorado para role aplicacional: {}",
+            err
+        );
+    }
 
+    sqlx::raw_sql(
+        r#"
         CREATE TABLE IF NOT EXISTS kudiba_inventory.purchase_requisitions (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             tenant_id UUID NOT NULL,
@@ -467,6 +479,43 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         CREATE INDEX IF NOT EXISTS idx_goods_receipts_tenant ON kudiba_inventory.goods_receipts(tenant_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_supplier_invoices_tenant ON kudiba_inventory.supplier_invoices(tenant_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_internal_logistics_tenant ON kudiba_inventory.internal_logistics_documents(tenant_id, doc_type, created_at DESC);
+
+        DO $$
+        DECLARE
+            tbl text;
+            tables text[] := ARRAY[
+                'purchase_requisitions',
+                'purchase_requisition_items',
+                'purchase_quotes',
+                'purchase_quote_items',
+                'purchase_orders',
+                'purchase_order_items',
+                'goods_receipts',
+                'goods_receipt_items',
+                'supplier_invoices',
+                'supplier_invoice_items',
+                'internal_logistics_documents',
+                'internal_logistics_document_items'
+            ];
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'get_current_tenant_id') THEN
+                FOREACH tbl IN ARRAY tables LOOP
+                    BEGIN
+                        EXECUTE format('ALTER TABLE kudiba_inventory.%I ENABLE ROW LEVEL SECURITY', tbl);
+                        EXECUTE format('ALTER TABLE kudiba_inventory.%I FORCE ROW LEVEL SECURITY', tbl);
+                        EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON kudiba_inventory.%I', tbl);
+                        EXECUTE format(
+                            'CREATE POLICY tenant_isolation_policy ON kudiba_inventory.%I FOR ALL '
+                            'USING (tenant_id = get_current_tenant_id()) '
+                            'WITH CHECK (tenant_id = get_current_tenant_id())',
+                            tbl
+                        );
+                    EXCEPTION WHEN insufficient_privilege THEN
+                        NULL;
+                    END;
+                END LOOP;
+            END IF;
+        END $$;
         "#,
     )
     .execute(pool)

@@ -394,6 +394,10 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
       queryClient.invalidateQueries({ queryKey: ['fiscal_audit_trail'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_products'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
       setSelectedInvoice(data.invoice);
       setActiveTab('invoices');
       setPaymentAmount('');
@@ -497,6 +501,10 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
       queryClient.invalidateQueries({ queryKey: ['proformas'] });
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['series'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
       setProformaToConvert(null);
       setSelectedProforma(null);
       setActiveTab('invoices');
@@ -533,6 +541,10 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['fiscal_audit_trail'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
       setCancelModalInvoice(null);
       setCancelReason('');
     },

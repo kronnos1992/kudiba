@@ -1,7 +1,9 @@
 use axum::{
-    extract::{Path, Query, State},
+    body::{to_bytes, Body},
+    extract::{Path, Query, Request, State},
     http::{header, HeaderMap, StatusCode},
-    response::IntoResponse,
+    middleware::Next,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -1037,6 +1039,7 @@ fn extract_actor_name(headers: &HeaderMap) -> String {
     headers
         .get("X-Resolved-User-Name")
         .or_else(|| headers.get("X-Resolved-Email"))
+        .or_else(|| headers.get("X-Resolved-User-ID"))
         .and_then(|h| h.to_str().ok())
         .map(|s| s.to_string())
         .unwrap_or_else(|| "Contabilista / Administrador".to_string())
@@ -1236,6 +1239,62 @@ async fn fixed_assets_depreciation_map_handler(
     Ok(Json(map))
 }
 
+const MAX_SIGNATURE_BODY_BYTES: usize = 10 * 1024 * 1024;
+
+pub async fn gateway_signature_middleware(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path().to_string();
+    if !state.config.enforce_gateway_signature || matches!(path.as_str(), "/health" | "/ready") {
+        return next.run(request).await;
+    }
+
+    let query = request.uri().query().unwrap_or("").to_string();
+    let (parts, body) = request.into_parts();
+    let body_bytes = match to_bytes(body, MAX_SIGNATURE_BODY_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(ProblemDetail::new(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "Payload Excessivo",
+                    "O corpo da requisição excede o limite permitido para validação da assinatura.",
+                    "REQUEST_BODY_LIMIT_EXCEEDED",
+                )),
+            )
+                .into_response();
+        }
+    };
+
+    if kudiba_gateway_signature::verify_signature(
+        &parts.headers,
+        &state.config.internal_gateway_secret,
+        parts.method.as_str(),
+        &path,
+        &query,
+        &body_bytes,
+    )
+    .is_err()
+    {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(ProblemDetail::new(
+                StatusCode::UNAUTHORIZED,
+                "Serviço Não Autenticado",
+                "A assinatura HMAC interna é obrigatória e deve ser válida.",
+                "INTERNAL_SIGNATURE_INVALID",
+            )),
+        )
+            .into_response();
+    }
+
+    next.run(Request::from_parts(parts, Body::from(body_bytes)))
+        .await
+}
+
 async fn tenant_scope_middleware(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -1369,6 +1428,10 @@ pub fn create_router(state: AppState) -> Router {
             "/api/v1/accounting/fixed-assets/{id}/maintenances",
             get(list_fixed_asset_maintenances_handler).post(create_fixed_asset_maintenance_handler),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            gateway_signature_middleware,
+        ))
         .layer(axum::middleware::from_fn(tenant_scope_middleware))
         .with_state(state)
 }

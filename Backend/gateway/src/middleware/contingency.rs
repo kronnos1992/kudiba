@@ -47,9 +47,28 @@ fn is_agt_control_path(path: &str) -> bool {
     path.starts_with("/api/v1/fiscal/agt/")
 }
 
+fn is_non_issuance_fiscal_path(path: &str) -> bool {
+    if is_agt_control_path(path) {
+        return true;
+    }
+    if path.starts_with("/api/v1/fiscal/crm/") {
+        return !path.ends_with("/to-invoice");
+    }
+    if path.starts_with("/api/v1/fiscal/contracts") {
+        return !(path.ends_with("/bill") || path.ends_with("/run-due"));
+    }
+    if path.starts_with("/api/v1/fiscal/scheduler/") {
+        return true;
+    }
+    if path == "/api/v1/fiscal/proformas" {
+        return true;
+    }
+    false
+}
+
 fn is_fiscal_issuance_path(method: &Method, path: &str) -> bool {
     method == Method::POST
-        && !is_agt_control_path(path)
+        && !is_non_issuance_fiscal_path(path)
         && (path.starts_with("/api/v1/invoices")
             || path.starts_with("/api/v1/fiscal")
             || path.starts_with("/fiscal/invoices"))
@@ -385,5 +404,55 @@ mod tests {
 
         headers.insert(FE_MODE_HEADER, "unknown".parse().unwrap());
         assert_eq!(fe_mode_from_headers(&headers), None);
+    }
+
+    #[test]
+    fn non_issuance_fiscal_endpoints_are_not_blocked_by_contingency() {
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/crm/contacts"
+        ));
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/crm/opportunities"
+        ));
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/crm/opportunities/123/to-proforma"
+        ));
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/contracts"
+        ));
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/scheduler/jobs"
+        ));
+        assert!(!is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/proformas"
+        ));
+
+        assert!(is_fiscal_issuance_path(&Method::POST, "/api/v1/invoices"));
+        assert!(is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/invoices"
+        ));
+        assert!(is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/crm/opportunities/123/to-invoice"
+        ));
+        assert!(is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/contracts/123/bill"
+        ));
+        assert!(is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/contracts/run-due"
+        ));
+        assert!(is_fiscal_issuance_path(
+            &Method::POST,
+            "/api/v1/fiscal/proformas/123/convert"
+        ));
     }
 }

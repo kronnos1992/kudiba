@@ -78,6 +78,7 @@ export const MobileHubView: React.FC = () => {
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['mobile_purchase_reqs'] });
       queryClient.invalidateQueries({ queryKey: ['purchases_requisitions'] });
+      queryClient.invalidateQueries({ queryKey: ['purchases_summary'] });
       toast.success(vars.status === 'APPROVED' ? 'Requisição aprovada!' : 'Requisição rejeitada.');
     },
     onError: () => toast.error('Erro ao processar aprovação.'),
@@ -89,6 +90,7 @@ export const MobileHubView: React.FC = () => {
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ['mobile_purchase_orders'] });
       queryClient.invalidateQueries({ queryKey: ['purchases_orders'] });
+      queryClient.invalidateQueries({ queryKey: ['purchases_summary'] });
       toast.success(
         vars.status === 'APPROVED' ? 'Ordem de compra aprovada!' : 'Ordem de compra cancelada.'
       );
@@ -121,7 +123,9 @@ export const MobileHubView: React.FC = () => {
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['crm_opportunities'] });
+      queryClient.invalidateQueries({ queryKey: ['crm_dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['mobile_crm_dash'] });
+      queryClient.invalidateQueries({ queryKey: ['proformas'] });
       setQuickDeal({
         customer_name: '',
         customer_nif: '',

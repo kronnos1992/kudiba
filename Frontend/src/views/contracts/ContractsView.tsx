@@ -126,6 +126,11 @@ export const ContractsView: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['contracts_list'] });
     queryClient.invalidateQueries({ queryKey: ['contracts_billings'] });
     queryClient.invalidateQueries({ queryKey: ['invoices'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
+    queryClient.invalidateQueries({ queryKey: ['mobile_contracts_dash'] });
   };
 
   const createMutation = useMutation({

@@ -363,7 +363,16 @@ impl TreasuryEventConsumer {
                 Ok(conn) => {
                     tracing::info!("Ligação AMQP de tesouraria estabelecida");
                     if let Ok(channel) = conn.create_channel().await {
-                        let _ = channel
+                        if let Err(err) = channel
+                            .basic_qos(20, lapin::options::BasicQosOptions::default())
+                            .await
+                        {
+                            tracing::warn!(error = %err, "Falha ao configurar QoS AMQP na tesouraria");
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                            continue;
+                        }
+
+                        if let Err(err) = channel
                             .exchange_declare(
                                 exchange_name.clone(),
                                 ExchangeKind::Topic,
@@ -373,11 +382,16 @@ impl TreasuryEventConsumer {
                                 },
                                 FieldTable::default(),
                             )
-                            .await;
+                            .await
+                        {
+                            tracing::warn!(error = %err, "Falha ao declarar exchange 'fiscal.events'");
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                            continue;
+                        }
 
                         Self::declare_dlq(&channel).await;
 
-                        let _ = channel
+                        if let Err(err) = channel
                             .queue_declare(
                                 queue_name.clone(),
                                 QueueDeclareOptions {
@@ -386,9 +400,14 @@ impl TreasuryEventConsumer {
                                 },
                                 FieldTable::default(),
                             )
-                            .await;
+                            .await
+                        {
+                            tracing::warn!(error = %err, "Falha ao declarar fila '{}'", queue_name);
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                            continue;
+                        }
 
-                        let _ = channel
+                        if let Err(err) = channel
                             .queue_bind(
                                 queue_name.clone(),
                                 exchange_name.clone(),
@@ -396,9 +415,14 @@ impl TreasuryEventConsumer {
                                 QueueBindOptions::default(),
                                 FieldTable::default(),
                             )
-                            .await;
+                            .await
+                        {
+                            tracing::warn!(error = %err, "Falha ao associar fila '{}' a '{}'", queue_name, routing_key);
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                            continue;
+                        }
 
-                        let _ = channel
+                        if let Err(err) = channel
                             .queue_bind(
                                 queue_name.clone(),
                                 exchange_name.clone(),
@@ -406,7 +430,12 @@ impl TreasuryEventConsumer {
                                 QueueBindOptions::default(),
                                 FieldTable::default(),
                             )
-                            .await;
+                            .await
+                        {
+                            tracing::warn!(error = %err, "Falha ao associar fila '{}' a faturas de fornecedor", queue_name);
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                            continue;
+                        }
 
                         let mut consumer = match channel
                             .basic_consume(
@@ -681,6 +710,7 @@ impl TreasuryEventConsumer {
 
         let properties = BasicProperties::default()
             .with_content_type(ShortString::from("application/json"))
+            .with_delivery_mode(2)
             .with_headers(headers);
 
         channel
@@ -691,6 +721,7 @@ impl TreasuryEventConsumer {
                 data,
                 properties,
             )
+            .await?
             .await?;
 
         Ok(())

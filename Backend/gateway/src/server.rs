@@ -37,7 +37,7 @@ use crate::proxy::{
 pub struct AppState {
     pub config: Arc<Config>,
     pub redis_client: redis::Client,
-    pub redis_conn: Option<redis::aio::ConnectionManager>,
+    pub redis_conn: Arc<RwLock<Option<redis::aio::ConnectionManager>>>,
     pub http_client: Client,
     pub start_time: Instant,
     /// Memoização do relatório consolidado de saúde (`/health/services`)
@@ -47,13 +47,19 @@ pub struct AppState {
 
 impl AppState {
     pub async fn get_redis_conn(&self) -> Option<redis::aio::ConnectionManager> {
-        if let Some(conn) = &self.redis_conn {
-            Some(conn.clone())
-        } else {
-            // Tenta inicializar sob demanda caso tenha falhado no startup
-            redis::aio::ConnectionManager::new(self.redis_client.clone())
-                .await
-                .ok()
+        if let Some(conn) = self.redis_conn.read().await.as_ref() {
+            return Some(conn.clone());
+        }
+        let mut guard = self.redis_conn.write().await;
+        if let Some(conn) = guard.as_ref() {
+            return Some(conn.clone());
+        }
+        match redis::aio::ConnectionManager::new(self.redis_client.clone()).await {
+            Ok(conn) => {
+                *guard = Some(conn.clone());
+                Some(conn)
+            }
+            Err(_) => None,
         }
     }
 }
@@ -76,7 +82,7 @@ pub fn create_router(
     let state = AppState {
         config: Arc::new(config),
         redis_client,
-        redis_conn,
+        redis_conn: Arc::new(RwLock::new(redis_conn)),
         http_client,
         start_time: Instant::now(),
         health_cache: Arc::new(Mutex::new(None)),

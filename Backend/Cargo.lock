@@ -1928,6 +1928,7 @@ dependencies = [
  "chrono",
  "dotenvy",
  "futures-util",
+ "kudiba-gateway-signature",
  "lapin",
  "regex",
  "rust_decimal",

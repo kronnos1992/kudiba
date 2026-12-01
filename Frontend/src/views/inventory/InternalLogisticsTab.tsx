@@ -74,8 +74,11 @@ export const InternalLogisticsTab: React.FC<InternalLogisticsTabProps> = ({
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['inventory_logistics_docs'] });
+    queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
+    queryClient.invalidateQueries({ queryKey: ['pos_stock_balances'] });
     queryClient.invalidateQueries({ queryKey: ['inventory_stock'] });
     queryClient.invalidateQueries({ queryKey: ['inventory_movements'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard_inventory_summary'] });
   };
 
   const createMutation = useMutation({

@@ -525,6 +525,35 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         CREATE INDEX IF NOT EXISTS idx_fixed_assets_tenant ON kudiba_accounting.fixed_assets(tenant_id, status, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_fixed_asset_depreciations_period ON kudiba_accounting.fixed_asset_depreciations(tenant_id, period_key, asset_id);
         CREATE INDEX IF NOT EXISTS idx_fixed_asset_maintenances_asset ON kudiba_accounting.fixed_asset_maintenances(tenant_id, asset_id, maintenance_date DESC);
+
+        DO $$
+        DECLARE
+            tbl text;
+            tables text[] := ARRAY[
+                'fixed_asset_categories',
+                'fixed_assets',
+                'fixed_asset_depreciations',
+                'fixed_asset_maintenances'
+            ];
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'get_current_tenant_id') THEN
+                FOREACH tbl IN ARRAY tables LOOP
+                    BEGIN
+                        EXECUTE format('ALTER TABLE kudiba_accounting.%I ENABLE ROW LEVEL SECURITY', tbl);
+                        EXECUTE format('ALTER TABLE kudiba_accounting.%I FORCE ROW LEVEL SECURITY', tbl);
+                        EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON kudiba_accounting.%I', tbl);
+                        EXECUTE format(
+                            'CREATE POLICY tenant_isolation_policy ON kudiba_accounting.%I FOR ALL '
+                            'USING (tenant_id = get_current_tenant_id()) '
+                            'WITH CHECK (tenant_id = get_current_tenant_id())',
+                            tbl
+                        );
+                    EXCEPTION WHEN insufficient_privilege THEN
+                        NULL;
+                    END;
+                END LOOP;
+            END IF;
+        END $$;
         "#,
     )
     .execute(pool)

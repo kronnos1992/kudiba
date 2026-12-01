@@ -376,7 +376,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
       queryClient.invalidateQueries({ queryKey: ['treasury_receipts'] });
       queryClient.invalidateQueries({ queryKey: ['treasury_bank_accounts'] });
       queryClient.invalidateQueries({ queryKey: ['treasury_receivables'] });
-      queryClient.invalidateQueries({ queryKey: ['treasury_dashboard_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_treasury_summary'] });
       setShowReceiptModal(false);
       toast.success('Recibo de quitação RC emitido com sucesso.');
     },

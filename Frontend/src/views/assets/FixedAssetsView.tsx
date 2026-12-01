@@ -130,7 +130,7 @@ export const FixedAssetsView: React.FC = () => {
   });
 
   const costCentersQuery = useQuery({
-    queryKey: ['accounting_cost_centers', activeTenant?.id],
+    queryKey: ['accounting_cost_centers_list', activeTenant?.id],
     queryFn: accountingApi.listCostCenters,
     enabled: Boolean(activeTenant?.id),
     retry: false,
@@ -147,6 +147,9 @@ export const FixedAssetsView: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['fixed_assets_categories'] });
     queryClient.invalidateQueries({ queryKey: ['fixed_assets_list'] });
     queryClient.invalidateQueries({ queryKey: ['fixed_assets_depreciations'] });
+    queryClient.invalidateQueries({ queryKey: ['accounting_entries'] });
+    queryClient.invalidateQueries({ queryKey: ['accounting_trial_balance'] });
+    queryClient.invalidateQueries({ queryKey: ['fiscal_map_depreciations'] });
   };
 
   const seedMutation = useMutation({
