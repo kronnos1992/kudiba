@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { Sparkles, ArrowRight, LayoutDashboard, Smartphone, Receipt, Briefcase, Clock } from 'lucide-react';
+import { Sparkles, ArrowRight, LayoutDashboard, Smartphone, Receipt, Briefcase, Settings } from 'lucide-react';
 import { useAuthStore } from './stores/authStore';
 import { useUiStore } from './stores/uiStore';
 import { authApi } from './api/auth';
@@ -13,16 +13,12 @@ const LoginView = lazy(() => import('./views/auth/LoginView').then((module) => (
 const DashboardView = lazy(() => import('./views/dashboard/DashboardView').then((module) => ({ default: module.DashboardView })));
 const PosView = lazy(() => import('./views/pos/PosView').then((module) => ({ default: module.PosView })));
 const InvoicingView = lazy(() => import('./views/invoicing/InvoicingView').then((module) => ({ default: module.InvoicingView })));
-const ContractsView = lazy(() => import('./views/contracts/ContractsView').then((module) => ({ default: module.ContractsView })));
 const CrmView = lazy(() => import('./views/crm/CrmView').then((module) => ({ default: module.CrmView })));
 const InventoryView = lazy(() => import('./views/inventory/InventoryView').then((module) => ({ default: module.InventoryView })));
 const PurchasesView = lazy(() => import('./views/purchases/PurchasesView').then((module) => ({ default: module.PurchasesView })));
 const TreasuryView = lazy(() => import('./views/treasury/TreasuryView').then((module) => ({ default: module.TreasuryView })));
 const PayrollView = lazy(() => import('./views/payroll/PayrollView').then((module) => ({ default: module.PayrollView })));
 const AccountingView = lazy(() => import('./views/accounting/AccountingView').then((module) => ({ default: module.AccountingView })));
-const FixedAssetsView = lazy(() => import('./views/assets/FixedAssetsView').then((module) => ({ default: module.FixedAssetsView })));
-const FiscalMapsView = lazy(() => import('./views/fiscal/FiscalMapsView').then((module) => ({ default: module.FiscalMapsView })));
-const SchedulerView = lazy(() => import('./views/scheduler/SchedulerView').then((module) => ({ default: module.SchedulerView })));
 const MobileHubView = lazy(() => import('./views/mobile/MobileHubView').then((module) => ({ default: module.MobileHubView })));
 const IntegrationsView = lazy(() => import('./views/integrations/IntegrationsView').then((module) => ({ default: module.IntegrationsView })));
 const SettingsView = lazy(() => import('./views/settings/SettingsView').then((module) => ({ default: module.SettingsView })));
@@ -166,8 +162,6 @@ export const App: React.FC = () => {
         return <PosView />;
       case 'invoicing':
         return <InvoicingView onNavigate={(mod) => setActiveModule(mod as ModuleKey)} />;
-      case 'contracts':
-        return <ContractsView />;
       case 'crm':
         return <CrmView />;
       case 'inventory':
@@ -180,12 +174,6 @@ export const App: React.FC = () => {
         return <PayrollView />;
       case 'accounting':
         return <AccountingView />;
-      case 'fixed_assets':
-        return <FixedAssetsView />;
-      case 'fiscal_maps':
-        return <FiscalMapsView />;
-      case 'scheduler':
-        return <SchedulerView />;
       case 'mobile':
         return <MobileHubView />;
       case 'integrations':
@@ -239,7 +227,7 @@ export const App: React.FC = () => {
             { key: 'mobile' as ModuleKey, label: 'Mobile', icon: Smartphone },
             { key: 'pos' as ModuleKey, label: 'POS', icon: Receipt },
             { key: 'crm' as ModuleKey, label: 'CRM', icon: Briefcase },
-            { key: 'scheduler' as ModuleKey, label: 'Auto', icon: Clock },
+            { key: 'settings' as ModuleKey, label: 'Config', icon: Settings },
           ].map((item) => {
             const Icon = item.icon;
             const active = activeModule === item.key;

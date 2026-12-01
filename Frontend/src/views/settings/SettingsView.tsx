@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
+  Clock,
   Users,
   Key,
   FileText,
@@ -47,7 +48,18 @@ import { AgtTenantKeyCard } from './AgtTenantKeyCard';
 import { ElectronicInvoicingModeFields } from '../../components/fiscal/ElectronicInvoicingModeFields';
 import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
 
-type SettingsTab = 'organization' | 'users' | 'certification' | 'series' | 'saft' | 'backups';
+const SchedulerView = lazy(() =>
+  import('../scheduler/SchedulerView').then((m) => ({ default: m.SchedulerView }))
+);
+
+type SettingsTab =
+  | 'organization'
+  | 'users'
+  | 'certification'
+  | 'series'
+  | 'saft'
+  | 'backups'
+  | 'scheduler';
 
 interface SettingsViewProps {
   onOpenOnboarding?: () => void;
@@ -790,6 +802,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
           >
             <Archive className="w-4 h-4" />
             Cópias de Segurança
+          </button>
+
+          <button
+            onClick={() => setActiveTab('scheduler')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'scheduler'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            Automações &amp; Agendamentos
           </button>
         </nav>
       </div>
@@ -2732,6 +2756,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
 
       {/* TAB 6: CÓPIAS DE SEGURANÇA */}
       {activeTab === 'backups' && <BackupManager />}
+
+      {activeTab === 'scheduler' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm text-slate-500">
+              A carregar automações e agendamentos...
+            </div>
+          }
+        >
+          <SchedulerView />
+        </Suspense>
+      )}
 
       {/* MODAL: NOVA SÉRIE FISCAL */}
       {isSeriesModalOpen && (

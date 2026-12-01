@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FileText,
+  FileSignature,
   PlusCircle,
   Eye,
   Printer,
@@ -44,7 +45,11 @@ import { inventoryApi, StockBalance } from '../../api/inventory';
 import { exportProformaPdf } from './proformaPdfExporter';
 import { AgtElectronicInvoicingTab } from './AgtElectronicInvoicingTab';
 
-type ActiveTab = 'invoices' | 'proformas' | 'new_invoice' | 'series' | 'saft' | 'agt';
+const ContractsView = lazy(() =>
+  import('../contracts/ContractsView').then((m) => ({ default: m.ContractsView }))
+);
+
+type ActiveTab = 'invoices' | 'proformas' | 'contracts' | 'new_invoice' | 'series' | 'saft' | 'agt';
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
@@ -1028,6 +1033,18 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
           </button>
 
           <button
+            onClick={() => setActiveTab('contracts')}
+            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === 'contracts'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <FileSignature className="w-4 h-4" />
+            <span>Contratos &amp; Recorrência</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('series')}
             className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
               activeTab === 'series'
@@ -1485,6 +1502,18 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
             </div>
           )}
         </GlassCard>
+      )}
+
+      {activeTab === 'contracts' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm text-slate-500">
+              A carregar contratos comerciais...
+            </div>
+          }
+        >
+          <ContractsView />
+        </Suspense>
       )}
 
       {/* ABA 2: EMISSÃO DE NOVO DOCUMENTO FISCAL */}

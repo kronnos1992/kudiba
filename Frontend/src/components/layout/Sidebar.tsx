@@ -1,25 +1,24 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Receipt,
   FileText,
-  FileSignature,
   Briefcase,
   Boxes,
   ShoppingCart,
+  ShoppingBag,
   Wallet,
   Users,
   Scale,
-  HardDrive,
-  FileSpreadsheet,
-  Clock,
   Smartphone,
   Settings,
+  SlidersHorizontal,
   Network,
   Building2,
   X,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -28,16 +27,12 @@ export type ModuleKey =
   | 'dashboard'
   | 'pos'
   | 'invoicing'
-  | 'contracts'
   | 'crm'
   | 'inventory'
   | 'purchases'
   | 'treasury'
   | 'payroll'
   | 'accounting'
-  | 'fixed_assets'
-  | 'fiscal_maps'
-  | 'scheduler'
   | 'mobile'
   | 'integrations'
   | 'settings'
@@ -48,39 +43,94 @@ interface SidebarProps {
   onSelectModule: (module: ModuleKey) => void;
 }
 
+interface NavItem {
+  key: ModuleKey;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+interface NavGroup {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  items: NavItem[];
+}
+
+type NavSection =
+  | { kind: 'item'; item: NavItem }
+  | { kind: 'group'; group: NavGroup };
+
 const LICENSE_PARENT_MODULE: Partial<Record<ModuleKey, string>> = {
   invoicing: 'invoicing',
-  contracts: 'invoicing',
   crm: 'invoicing',
   inventory: 'inventory',
   purchases: 'inventory',
   treasury: 'treasury',
   payroll: 'payroll',
   accounting: 'accounting',
-  fixed_assets: 'accounting',
-  fiscal_maps: 'invoicing',
-  scheduler: 'invoicing',
   integrations: 'integrations',
 };
 
-const NAV_ITEMS: Array<{ key: ModuleKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { key: 'dashboard', label: 'Dashboard Executivo', icon: LayoutDashboard },
-  { key: 'pos', label: 'POS / Caixa Rápido', icon: Receipt },
-  { key: 'invoicing', label: 'Facturação', icon: FileText },
-  { key: 'contracts', label: 'Contratos', icon: FileSignature },
-  { key: 'crm', label: 'CRM & Vendas', icon: Briefcase },
-  { key: 'inventory', label: 'Gestão de Stock', icon: Boxes },
-  { key: 'purchases', label: 'Compras', icon: ShoppingCart },
-  { key: 'treasury', label: 'Tesouraria & Caixa', icon: Wallet },
-  { key: 'payroll', label: 'Recursos Humanos', icon: Users },
-  { key: 'accounting', label: 'Contabilidade', icon: Scale },
-  { key: 'fixed_assets', label: 'Imobilizado', icon: HardDrive },
-  { key: 'fiscal_maps', label: 'Mapas Fiscais AGT', icon: FileSpreadsheet },
-  { key: 'scheduler', label: 'Automações', icon: Clock },
-  { key: 'mobile', label: 'Modo Mobile / PWA', icon: Smartphone },
-  { key: 'integrations', label: 'Integrações & ETL', icon: Network },
-  { key: 'settings', label: 'Configurações & SAF-T', icon: Settings },
-  { key: 'clients', label: 'Clientes & Licenças', icon: Building2 },
+const NAV_SECTIONS: NavSection[] = [
+  {
+    kind: 'item',
+    item: { key: 'dashboard', label: 'Dashboard Executivo', icon: LayoutDashboard },
+  },
+  {
+    kind: 'group',
+    group: {
+      id: 'commercial',
+      label: 'Comercial & Vendas',
+      icon: ShoppingBag,
+      items: [
+        { key: 'pos', label: 'POS / Caixa Rápido', icon: Receipt },
+        { key: 'invoicing', label: 'Facturação', icon: FileText },
+        { key: 'crm', label: 'CRM & Vendas', icon: Briefcase },
+      ],
+    },
+  },
+  {
+    kind: 'group',
+    group: {
+      id: 'supply_chain',
+      label: 'Compras & Logística',
+      icon: Boxes,
+      items: [
+        { key: 'inventory', label: 'Gestão de Stock', icon: Boxes },
+        { key: 'purchases', label: 'Compras', icon: ShoppingCart },
+      ],
+    },
+  },
+  {
+    kind: 'group',
+    group: {
+      id: 'finance_fiscal',
+      label: 'Financeiro',
+      icon: Scale,
+      items: [
+        { key: 'treasury', label: 'Tesouraria & Caixa', icon: Wallet },
+        { key: 'accounting', label: 'Contabilidade', icon: Scale },
+      ],
+    },
+  },
+  {
+    kind: 'item',
+    item: { key: 'payroll', label: 'Recursos Humanos', icon: Users },
+  },
+  {
+    kind: 'group',
+    group: {
+      id: 'platform',
+      label: 'Sistema & Plataforma',
+      icon: SlidersHorizontal,
+      items: [
+        { key: 'integrations', label: 'Integrações & ETL', icon: Network },
+        { key: 'settings', label: 'Configurações & SAF-T', icon: Settings },
+        { key: 'mobile', label: 'Modo Mobile / PWA', icon: Smartphone },
+        { key: 'clients', label: 'Clientes & Licenças', icon: Building2 },
+      ],
+    },
+  },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }) => {
@@ -98,7 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
   const isCashierOnly =
     roles.length > 0 && roles.every((r) => r.toUpperCase() === 'OPERADOR_CAIXA');
 
-  const visibleItems = NAV_ITEMS.filter((item) => {
+  const isItemVisible = (item: NavItem): boolean => {
     if (isCashierOnly) {
       return item.key === 'pos';
     }
@@ -113,12 +163,225 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
       return true;
     }
     return subscribedModules.includes(licenseKey);
+  };
+
+  const visibleSections = useMemo<NavSection[]>(() => {
+    const result: NavSection[] = [];
+    for (const section of NAV_SECTIONS) {
+      if (section.kind === 'item') {
+        if (isItemVisible(section.item)) {
+          result.push(section);
+        }
+      } else {
+        const items = section.group.items.filter(isItemVisible);
+        if (items.length === 1 && isCashierOnly) {
+          result.push({ kind: 'item', item: items[0] });
+        } else if (items.length > 0) {
+          result.push({
+            kind: 'group',
+            group: { ...section.group, items },
+          });
+        }
+      }
+    }
+    return result;
+  }, [isCashierOnly, isSuperadmin, subscribedModules]);
+
+  const activeGroupId = useMemo(() => {
+    for (const section of visibleSections) {
+      if (
+        section.kind === 'group' &&
+        section.group.items.some((item) => item.key === activeModule)
+      ) {
+        return section.group.id;
+      }
+    }
+    return null;
+  }, [visibleSections, activeModule]);
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    commercial: true,
+    supply_chain: false,
+    finance_fiscal: false,
+    platform: false,
   });
+
+  useEffect(() => {
+    if (activeGroupId) {
+      setOpenGroups((prev) => (prev[activeGroupId] ? prev : { ...prev, [activeGroupId]: true }));
+    }
+  }, [activeGroupId]);
+
+  const toggleGroup = (groupId: string) => {
+    setOpenGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
 
   const handleSelect = (key: ModuleKey) => {
     onSelectModule(key);
     setMobileSidebarOpen(false);
   };
+
+  const renderExpandedNav = () => (
+    <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+      {visibleSections.map((section) => {
+        if (section.kind === 'item') {
+          const { item } = section;
+          const Icon = item.icon;
+          const isActive = activeModule === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => handleSelect(item.key)}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 text-left ${
+                isActive
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 font-bold shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Icon
+                className={`w-4 h-4 shrink-0 ${
+                  isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                }`}
+              />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        }
+
+        const { group } = section;
+        const GroupIcon = group.icon;
+        const isOpen = Boolean(openGroups[group.id]);
+        const hasActiveChild = group.items.some((item) => item.key === activeModule);
+
+        return (
+          <div key={group.id} className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => toggleGroup(group.id)}
+              aria-expanded={isOpen}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 text-left ${
+                hasActiveChild && !isOpen
+                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <GroupIcon
+                  className={`w-4 h-4 shrink-0 ${
+                    hasActiveChild
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                />
+                <span className="truncate">{group.label}</span>
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                  isOpen ? 'rotate-180 text-emerald-600 dark:text-emerald-400' : ''
+                }`}
+              />
+            </button>
+
+            {isOpen && (
+              <div className="ml-5 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-0.5 py-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeModule === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => handleSelect(item.key)}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-150 text-left ${
+                        isActive
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 font-bold shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isActive
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const renderCollapsedNav = () => (
+    <nav className="flex-1 p-2.5 space-y-1.5 overflow-y-auto">
+      {visibleSections.map((section, idx) => {
+        if (section.kind === 'item') {
+          const { item } = section;
+          const Icon = item.icon;
+          const isActive = activeModule === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => handleSelect(item.key)}
+              title={item.label}
+              className={`w-full flex items-center justify-center p-2.5 rounded-xl transition-all duration-150 ${
+                isActive
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Icon
+                className={`w-4 h-4 shrink-0 ${
+                  isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                }`}
+              />
+            </button>
+          );
+        }
+
+        const { group } = section;
+        return (
+          <div
+            key={group.id}
+            className={`space-y-1 ${
+              idx > 0 ? 'pt-1.5 border-t border-slate-200/80 dark:border-slate-800' : ''
+            }`}
+          >
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeModule === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleSelect(item.key)}
+                  title={`${group.label} · ${item.label}`}
+                  className={`w-full flex items-center justify-center p-2.5 rounded-xl transition-all duration-150 ${
+                    isActive
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </nav>
+  );
 
   return (
     <>
@@ -159,30 +422,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {visibleItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeModule === item.key;
-            return (
-              <button
-                key={item.key}
-                onClick={() => handleSelect(item.key)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 text-left ${
-                  isActive
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {renderExpandedNav()}
       </aside>
 
       {/* Sidebar Desktop (>= lg) */}
@@ -211,33 +451,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
           )}
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {visibleItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeModule === item.key;
-            return (
-              <button
-                key={item.key}
-                onClick={() => handleSelect(item.key)}
-                title={sidebarCollapsed ? item.label : undefined}
-                className={`w-full flex items-center rounded-xl text-sm font-semibold transition-all duration-150 ${
-                  sidebarCollapsed ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2.5 text-left'
-                } ${
-                  isActive
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-400 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                />
-                {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-              </button>
-            );
-          })}
-        </nav>
+        {sidebarCollapsed ? renderCollapsedNav() : renderExpandedNav()}
 
         <div className="p-3 border-t border-slate-200 dark:border-slate-800">
           <button
