@@ -3,13 +3,17 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
+use crate::application::commands::commercial_contracts::CommercialContractService;
 use crate::application::commands::coordinate_checkout::CoordinateCheckoutUseCase;
 use crate::application::commands::create_fiscal_series::CreateFiscalSeriesUseCase;
+use crate::application::commands::crm::CrmService;
 use crate::application::commands::issue_invoice::IssueInvoiceUseCase;
 use crate::application::commands::resolve_tax_regime::ResolveTaxRegimeUseCase;
+use crate::application::commands::scheduler::SchedulerService;
 use crate::application::commands::sign_direct::SignDirectUseCase;
 use crate::application::commands::sync_agt::SyncAgtUseCase;
 use crate::application::queries::export_saft::ExportSaftUseCase;
+use crate::application::queries::fiscal_maps::FiscalMapsService;
 use crate::application::queries::fiscal_reports::FiscalReportsUseCase;
 use crate::application::queries::get_invoice::GetInvoiceUseCase;
 use crate::application::queries::tax_regime::{
@@ -74,6 +78,10 @@ pub struct AppState {
     pub pos_checkout_worker:
         Arc<crate::infrastructure::pos_checkout::worker::PosCheckoutEventWorker>,
     pub saft_jobs: Arc<crate::infrastructure::saft::SaftJobRegistry>,
+    pub commercial_contracts: Arc<CommercialContractService>,
+    pub crm: Arc<CrmService>,
+    pub scheduler: Arc<SchedulerService>,
+    pub fiscal_maps: Arc<FiscalMapsService>,
 }
 
 impl AppState {
@@ -149,6 +157,16 @@ impl AppState {
                 issue_invoice.clone(),
             ),
         );
+        let commercial_contracts = Arc::new(CommercialContractService::new(
+            pool.clone(),
+            issue_invoice.clone(),
+        ));
+        let crm = Arc::new(CrmService::new(pool.clone(), issue_invoice.clone()));
+        let scheduler = Arc::new(SchedulerService::new(
+            pool.clone(),
+            commercial_contracts.clone(),
+        ));
+        let fiscal_maps = Arc::new(FiscalMapsService::new(pool.clone()));
 
         Ok(Self {
             pool: pool.clone(),
@@ -262,6 +280,10 @@ impl AppState {
                 ),
             ),
             saft_jobs: Arc::new(crate::infrastructure::saft::SaftJobRegistry::new()),
+            commercial_contracts,
+            crm,
+            scheduler,
+            fiscal_maps,
             agt_client,
             signer,
             config,

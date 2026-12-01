@@ -64,6 +64,26 @@ pub enum AccountingEvent {
         total_irt: Decimal,
         employee_count: usize,
     },
+    SupplierInvoicePosted {
+        event_id: Uuid,
+        tenant_id: Uuid,
+        doc_ref: String,
+        supplier_name: String,
+        issue_date: NaiveDate,
+        expense_account_code: String,
+        subtotal: Decimal,
+        vat_deductible: Decimal,
+        withholding_amount: Decimal,
+        net_payable: Decimal,
+    },
+    InternalConsumptionPosted {
+        event_id: Uuid,
+        tenant_id: Uuid,
+        doc_ref: String,
+        movement_date: NaiveDate,
+        expense_account_code: String,
+        total_cost: Decimal,
+    },
 }
 
 impl AccountingEvent {
@@ -72,7 +92,9 @@ impl AccountingEvent {
             AccountingEvent::InvoiceIssued { tenant_id, .. }
             | AccountingEvent::StockDispatch { tenant_id, .. }
             | AccountingEvent::TreasuryReceipt { tenant_id, .. }
-            | AccountingEvent::PayrollPeriodClosed { tenant_id, .. } => *tenant_id,
+            | AccountingEvent::PayrollPeriodClosed { tenant_id, .. }
+            | AccountingEvent::SupplierInvoicePosted { tenant_id, .. }
+            | AccountingEvent::InternalConsumptionPosted { tenant_id, .. } => *tenant_id,
         }
     }
 }
@@ -221,6 +243,86 @@ impl AccountingEventConsumer {
                     doc_ref,
                     movement_date,
                     cmp_total_cost,
+                })
+            }
+            "inventory.supplier_invoice_posted" => {
+                let doc_ref = payload
+                    .get("internalNumber")
+                    .or_else(|| payload.get("supplierInvoiceNumber"))
+                    .and_then(|s| s.as_str())?
+                    .to_string();
+                let supplier_name = payload
+                    .get("supplierName")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("Fornecedor")
+                    .to_string();
+                let issue_date = payload
+                    .get("issueDate")
+                    .and_then(|s| s.as_str())
+                    .map(parse_date_str)
+                    .unwrap_or_else(|| chrono::Utc::now().date_naive());
+                let expense_account_code = payload
+                    .get("expenseAccountCode")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("21.1")
+                    .to_string();
+                let subtotal = payload
+                    .get("subtotal")
+                    .map(parse_dec_val)
+                    .unwrap_or(Decimal::ZERO);
+                let vat_deductible = payload
+                    .get("vatDeductible")
+                    .map(parse_dec_val)
+                    .unwrap_or(Decimal::ZERO);
+                let withholding_amount = payload
+                    .get("withholdingAmount")
+                    .map(parse_dec_val)
+                    .unwrap_or(Decimal::ZERO);
+                let net_payable = payload
+                    .get("netPayable")
+                    .map(parse_dec_val)
+                    .unwrap_or(subtotal + vat_deductible - withholding_amount);
+
+                Some(AccountingEvent::SupplierInvoicePosted {
+                    event_id,
+                    tenant_id,
+                    doc_ref,
+                    supplier_name,
+                    issue_date,
+                    expense_account_code,
+                    subtotal,
+                    vat_deductible,
+                    withholding_amount,
+                    net_payable,
+                })
+            }
+            "inventory.internal_consumption_posted" => {
+                let doc_ref = payload
+                    .get("documentRef")
+                    .and_then(|s| s.as_str())?
+                    .to_string();
+                let movement_date = payload
+                    .get("movementDate")
+                    .and_then(|s| s.as_str())
+                    .map(parse_date_str)
+                    .unwrap_or_else(|| chrono::Utc::now().date_naive());
+                let expense_account_code = payload
+                    .get("expenseAccountCode")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("71.1")
+                    .to_string();
+                let total_cost = payload
+                    .get("totalCost")
+                    .map(parse_dec_val)
+                    .unwrap_or(Decimal::ZERO);
+
+                Some(AccountingEvent::InternalConsumptionPosted {
+                    event_id,
+                    tenant_id,
+                    doc_ref,
+                    movement_date,
+                    expense_account_code,
+                    total_cost,
                 })
             }
             "treasury.receipt.issued" | "receipt.issued" => {
@@ -539,6 +641,80 @@ impl AccountingEventConsumer {
                         }
                         None => {
                             tracing::debug!(event_id = %event_id, "Evento de folha salarial já processado anteriormente");
+                        }
+                    }
+                }
+            }
+            AccountingEvent::SupplierInvoicePosted {
+                event_id,
+                tenant_id,
+                doc_ref,
+                supplier_name,
+                issue_date,
+                expense_account_code,
+                subtotal,
+                vat_deductible,
+                withholding_amount,
+                net_payable,
+            } => {
+                if let Some(ref cmd) = self.stock_cmd {
+                    match cmd
+                        .execute_supplier_invoice(
+                            event_id,
+                            tenant_id,
+                            &doc_ref,
+                            &supplier_name,
+                            issue_date,
+                            &expense_account_code,
+                            subtotal,
+                            vat_deductible,
+                            withholding_amount,
+                            net_payable,
+                        )
+                        .await?
+                    {
+                        Some(entry) => {
+                            tracing::info!(
+                                entry_number = entry.entry_number,
+                                doc_ref = %doc_ref,
+                                "Lançamento de compra gerado automaticamente no diário CP"
+                            );
+                        }
+                        None => {
+                            tracing::debug!(event_id = %event_id, "Evento de fatura de fornecedor já processado");
+                        }
+                    }
+                }
+            }
+            AccountingEvent::InternalConsumptionPosted {
+                event_id,
+                tenant_id,
+                doc_ref,
+                movement_date,
+                expense_account_code,
+                total_cost,
+            } => {
+                if let Some(ref cmd) = self.stock_cmd {
+                    match cmd
+                        .execute_internal_consumption(
+                            event_id,
+                            tenant_id,
+                            &doc_ref,
+                            movement_date,
+                            &expense_account_code,
+                            total_cost,
+                        )
+                        .await?
+                    {
+                        Some(entry) => {
+                            tracing::info!(
+                                entry_number = entry.entry_number,
+                                doc_ref = %doc_ref,
+                                "Lançamento de consumo interno gerado automaticamente no diário OD"
+                            );
+                        }
+                        None => {
+                            tracing::debug!(event_id = %event_id, "Evento de consumo interno já processado");
                         }
                     }
                 }

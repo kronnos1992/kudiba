@@ -121,6 +121,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         agt_sync_worker.run_loop(agt_worker_shutdown_rx).await;
     });
 
+    let (contracts_worker_shutdown_tx, mut contracts_worker_shutdown_rx) =
+        tokio::sync::watch::channel(false);
+    let contracts_service = app_state.commercial_contracts.clone();
+    let scheduler_service = app_state.scheduler.clone();
+    tokio::spawn(async move {
+        let interval_secs: u64 = std::env::var("SCHEDULER_POLL_INTERVAL_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(300);
+        let mut ticker =
+            tokio::time::interval(std::time::Duration::from_secs(interval_secs.max(60)));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = ticker.tick() => {
+                    contracts_service.run_background_cycle().await;
+                    scheduler_service.run_due_jobs_all_tenants().await;
+                }
+                _ = contracts_worker_shutdown_rx.changed() => {
+                    if *contracts_worker_shutdown_rx.borrow() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
     // =========================================================================
     // ETAPA 4: SERVIDOR gRPC (CONTRATO kudiba.fiscal.v1)
     // =========================================================================
@@ -170,6 +197,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = outbox_shutdown_tx.send(true);
     let _ = pos_checkout_shutdown_tx.send(true);
     let _ = agt_worker_shutdown_tx.send(true);
+    let _ = contracts_worker_shutdown_tx.send(true);
     tracing::info!("KudibaInvoicing encerrado com sucesso.");
     Ok(())
 }
@@ -792,6 +820,185 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             updated_by VARCHAR(100),
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.commercial_contracts (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            contract_number VARCHAR(64) NOT NULL,
+            title VARCHAR(255) NOT NULL,
+            contract_type VARCHAR(24) NOT NULL DEFAULT 'CUSTOMER',
+            category VARCHAR(32) NOT NULL DEFAULT 'RETAINER',
+            counterparty_name VARCHAR(255) NOT NULL,
+            counterparty_nif VARCHAR(64),
+            counterparty_email VARCHAR(255),
+            counterparty_phone VARCHAR(64),
+            counterparty_address TEXT,
+            billing_cycle VARCHAR(24) NOT NULL DEFAULT 'MONTHLY',
+            currency VARCHAR(3) NOT NULL DEFAULT 'AOA',
+            amount_net NUMERIC(18, 2) NOT NULL CHECK (amount_net > 0),
+            tax_rate NUMERIC(5, 2) NOT NULL DEFAULT 14.00 CHECK (tax_rate >= 0 AND tax_rate <= 100),
+            tax_exemption_code VARCHAR(16),
+            is_service BOOLEAN NOT NULL DEFAULT TRUE,
+            apply_withholding BOOLEAN NOT NULL DEFAULT FALSE,
+            withholding_rate NUMERIC(5, 2) NOT NULL DEFAULT 6.50,
+            apply_stamp_duty BOOLEAN NOT NULL DEFAULT FALSE,
+            stamp_duty_rate NUMERIC(5, 2),
+            series_code VARCHAR(32) NOT NULL DEFAULT 'A',
+            document_type VARCHAR(10) NOT NULL DEFAULT 'FT',
+            auto_bill BOOLEAN NOT NULL DEFAULT TRUE,
+            auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
+            renewal_notice_days INTEGER NOT NULL DEFAULT 30 CHECK (renewal_notice_days >= 0),
+            start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            end_date DATE,
+            next_billing_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            last_billed_at TIMESTAMPTZ,
+            status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+            description TEXT,
+            notes TEXT,
+            created_by VARCHAR(160),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CONSTRAINT uq_tenant_commercial_contract_number UNIQUE (tenant_id, contract_number)
+        );
+        CREATE INDEX IF NOT EXISTS idx_commercial_contracts_tenant_status
+            ON kudiba_core.commercial_contracts(tenant_id, status, next_billing_date);
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.commercial_contract_billings (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            contract_id UUID NOT NULL REFERENCES kudiba_core.commercial_contracts(id) ON DELETE CASCADE,
+            period_key VARCHAR(32) NOT NULL,
+            billing_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            invoice_id UUID REFERENCES kudiba_core.invoices(id) ON DELETE SET NULL,
+            invoice_number VARCHAR(64),
+            gross_total NUMERIC(18, 2) NOT NULL DEFAULT 0,
+            status VARCHAR(24) NOT NULL DEFAULT 'ISSUED',
+            error_message TEXT,
+            billed_by VARCHAR(160),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CONSTRAINT uq_tenant_contract_period UNIQUE (tenant_id, contract_id, period_key)
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_salespeople (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            name VARCHAR(160) NOT NULL,
+            email VARCHAR(255),
+            phone VARCHAR(64),
+            commission_rate_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00,
+            monthly_target NUMERIC(18, 2) NOT NULL DEFAULT 0,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_contacts (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            contact_code VARCHAR(64) NOT NULL,
+            full_name VARCHAR(200) NOT NULL,
+            company_name VARCHAR(255),
+            nif VARCHAR(64),
+            email VARCHAR(255),
+            phone VARCHAR(64),
+            address TEXT,
+            city VARCHAR(128),
+            source VARCHAR(32) NOT NULL DEFAULT 'DIRECT',
+            stage VARCHAR(32) NOT NULL DEFAULT 'NEW',
+            salesperson_id UUID REFERENCES kudiba_core.crm_salespeople(id) ON DELETE SET NULL,
+            notes TEXT,
+            created_by VARCHAR(160),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CONSTRAINT uq_tenant_crm_contact_code UNIQUE (tenant_id, contact_code)
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_opportunities (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            opportunity_code VARCHAR(64) NOT NULL,
+            title VARCHAR(255) NOT NULL,
+            contact_id UUID REFERENCES kudiba_core.crm_contacts(id) ON DELETE SET NULL,
+            customer_name VARCHAR(255) NOT NULL,
+            customer_nif VARCHAR(64),
+            customer_address TEXT,
+            customer_city VARCHAR(128),
+            salesperson_id UUID REFERENCES kudiba_core.crm_salespeople(id) ON DELETE SET NULL,
+            stage VARCHAR(32) NOT NULL DEFAULT 'LEAD',
+            probability_pct INTEGER NOT NULL DEFAULT 20,
+            expected_value NUMERIC(18, 2) NOT NULL DEFAULT 0,
+            currency VARCHAR(3) NOT NULL DEFAULT 'AOA',
+            expected_close_date DATE,
+            commission_rate_pct NUMERIC(5, 2) NOT NULL DEFAULT 0,
+            commission_amount NUMERIC(18, 2) NOT NULL DEFAULT 0,
+            proforma_id UUID REFERENCES kudiba_core.proformas(id) ON DELETE SET NULL,
+            proforma_number VARCHAR(64),
+            invoice_id UUID REFERENCES kudiba_core.invoices(id) ON DELETE SET NULL,
+            invoice_number VARCHAR(64),
+            lost_reason TEXT,
+            items JSONB NOT NULL DEFAULT '[]'::jsonb,
+            notes TEXT,
+            created_by VARCHAR(160),
+            closed_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CONSTRAINT uq_tenant_crm_opportunity_code UNIQUE (tenant_id, opportunity_code)
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_activities (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            contact_id UUID REFERENCES kudiba_core.crm_contacts(id) ON DELETE CASCADE,
+            opportunity_id UUID REFERENCES kudiba_core.crm_opportunities(id) ON DELETE CASCADE,
+            activity_type VARCHAR(32) NOT NULL DEFAULT 'CALL',
+            subject VARCHAR(255) NOT NULL,
+            description TEXT,
+            due_at TIMESTAMPTZ,
+            completed_at TIMESTAMPTZ,
+            status VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+            assigned_to VARCHAR(160),
+            created_by VARCHAR(160),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.scheduled_jobs (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            job_code VARCHAR(64) NOT NULL,
+            name VARCHAR(200) NOT NULL,
+            job_type VARCHAR(48) NOT NULL,
+            schedule_preset VARCHAR(32) NOT NULL DEFAULT 'DAILY_08:00',
+            channel VARCHAR(24) NOT NULL DEFAULT 'EMAIL',
+            recipients TEXT,
+            config JSONB NOT NULL DEFAULT '{}'::jsonb,
+            is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            last_run_at TIMESTAMPTZ,
+            last_status VARCHAR(24),
+            last_summary TEXT,
+            next_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            created_by VARCHAR(160),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CONSTRAINT uq_tenant_scheduled_job_code UNIQUE (tenant_id, job_code)
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.scheduled_job_runs (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            job_id UUID NOT NULL REFERENCES kudiba_core.scheduled_jobs(id) ON DELETE CASCADE,
+            job_code VARCHAR(64) NOT NULL,
+            job_name VARCHAR(200) NOT NULL,
+            job_type VARCHAR(48) NOT NULL,
+            trigger_source VARCHAR(24) NOT NULL DEFAULT 'MANUAL',
+            status VARCHAR(24) NOT NULL DEFAULT 'SUCCESS',
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            items_processed INTEGER NOT NULL DEFAULT 0,
+            summary TEXT NOT NULL,
+            details JSONB NOT NULL DEFAULT '{}'::jsonb,
+            executed_by VARCHAR(160),
+            started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
         INSERT INTO kudiba_core.tenants (

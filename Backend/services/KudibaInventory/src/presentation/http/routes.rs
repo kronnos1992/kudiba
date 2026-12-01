@@ -252,6 +252,15 @@ fn map_domain_error(err: InventoryError) -> (StatusCode, Json<ProblemDetail>) {
                 "VALIDATION_ERROR",
             )),
         ),
+        InventoryError::NotFound(msg) => (
+            StatusCode::NOT_FOUND,
+            Json(ProblemDetail::new(
+                StatusCode::NOT_FOUND,
+                "Registo Não Encontrado",
+                &msg,
+                "NOT_FOUND",
+            )),
+        ),
         InventoryError::DatabaseError(err) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ProblemDetail::new(
@@ -1288,6 +1297,305 @@ async fn dashboard_summary_handler(
     Ok(Json(summary))
 }
 
+#[derive(Debug, Deserialize)]
+struct LogisticsListQuery {
+    doc_type: Option<String>,
+}
+
+async fn purchases_summary_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let summary = state
+        .purchase_service
+        .get_summary(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(summary))
+}
+
+async fn list_purchase_requisitions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .purchase_service
+        .list_requisitions(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_purchase_requisition_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<crate::application::commands::purchases::CreatePurchaseRequisitionRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let (_, actor_name, _) = extract_actor_info(&headers);
+    let created = state
+        .purchase_service
+        .create_requisition(tenant_id, &actor_name, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn update_purchase_requisition_status_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<crate::application::commands::purchases::UpdateStatusRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let (_, actor_name, _) = extract_actor_info(&headers);
+    state
+        .purchase_service
+        .update_requisition_status(tenant_id, id, &req.status, &actor_name)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_purchase_quotes_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .purchase_service
+        .list_quotes(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_purchase_quote_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<crate::application::commands::purchases::CreatePurchaseQuoteRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let (_, actor_name, _) = extract_actor_info(&headers);
+    let created = state
+        .purchase_service
+        .create_quote(tenant_id, &actor_name, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn select_purchase_quote_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    state
+        .purchase_service
+        .select_quote(tenant_id, id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_purchase_orders_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .purchase_service
+        .list_orders(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_purchase_order_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<crate::application::commands::purchases::CreatePurchaseOrderRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let (_, actor_name, _) = extract_actor_info(&headers);
+    let created = state
+        .purchase_service
+        .create_order(tenant_id, &actor_name, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn update_purchase_order_status_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<crate::application::commands::purchases::UpdateStatusRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    state
+        .purchase_service
+        .update_order_status(tenant_id, id, &req.status)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_goods_receipts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .purchase_service
+        .list_receipts(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_goods_receipt_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<crate::application::commands::purchases::CreateGoodsReceiptRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let actor_id = extract_user_id(&headers);
+    let (_, actor_name, _) = extract_actor_info(&headers);
+    let created = state
+        .purchase_service
+        .create_goods_receipt(tenant_id, actor_id, &actor_name, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn list_supplier_invoices_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .purchase_service
+        .list_supplier_invoices(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_supplier_invoice_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<crate::application::commands::purchases::CreateSupplierInvoiceRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let (_, actor_name, _) = extract_actor_info(&headers);
+    let created = state
+        .purchase_service
+        .create_supplier_invoice(tenant_id, &actor_name, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn post_supplier_invoice_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let posted = state
+        .purchase_service
+        .post_supplier_invoice(tenant_id, id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(posted))
+}
+
+async fn list_logistics_documents_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<LogisticsListQuery>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .logistics_service
+        .list_documents(tenant_id, query.doc_type.as_deref())
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_logistics_document_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<
+        crate::application::commands::internal_logistics::CreateInternalLogisticsDocumentRequest,
+    >,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let actor_id = extract_user_id(&headers);
+    let (_, actor_name, _) = extract_actor_info(&headers);
+    let created = state
+        .logistics_service
+        .create_document(tenant_id, actor_id, &actor_name, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn post_logistics_document_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let actor_id = extract_user_id(&headers);
+    let posted = state
+        .logistics_service
+        .post_document(tenant_id, id, actor_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(posted))
+}
+
+async fn cancel_logistics_document_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    state
+        .logistics_service
+        .cancel_document(tenant_id, id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct VatSuppliersAnnexQuery {
+    fiscal_year: i32,
+    fiscal_month: Option<u32>,
+}
+
+async fn vat_suppliers_annex_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<VatSuppliersAnnexQuery>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let report = state
+        .purchase_service
+        .get_vat_suppliers_annex(tenant_id, q.fiscal_year, q.fiscal_month)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(report))
+}
+
 async fn tenant_scope_middleware(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -1402,6 +1710,62 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/api/v1/inventory/system-audit-trail",
             get(system_audit_trail_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/summary",
+            get(purchases_summary_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/requisitions",
+            get(list_purchase_requisitions_handler).post(create_purchase_requisition_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/requisitions/{id}/status",
+            post(update_purchase_requisition_status_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/quotes",
+            get(list_purchase_quotes_handler).post(create_purchase_quote_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/quotes/{id}/select",
+            post(select_purchase_quote_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/orders",
+            get(list_purchase_orders_handler).post(create_purchase_order_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/orders/{id}/status",
+            post(update_purchase_order_status_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/receipts",
+            get(list_goods_receipts_handler).post(create_goods_receipt_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/invoices",
+            get(list_supplier_invoices_handler).post(create_supplier_invoice_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/invoices/{id}/post",
+            post(post_supplier_invoice_handler),
+        )
+        .route(
+            "/api/v1/inventory/purchases/reports/vat-suppliers-annex",
+            get(vat_suppliers_annex_handler),
+        )
+        .route(
+            "/api/v1/inventory/logistics/documents",
+            get(list_logistics_documents_handler).post(create_logistics_document_handler),
+        )
+        .route(
+            "/api/v1/inventory/logistics/documents/{id}/post",
+            post(post_logistics_document_handler),
+        )
+        .route(
+            "/api/v1/inventory/logistics/documents/{id}/cancel",
+            post(cancel_logistics_document_handler),
         )
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

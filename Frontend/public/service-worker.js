@@ -1,11 +1,15 @@
 const CACHE_PREFIX = 'kudiba-app-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      const appShell = new URL('index.html', self.registration.scope).toString();
-      return cache.add(appShell);
+      const base = self.registration.scope;
+      return cache.addAll([
+        new URL('index.html', base).toString(),
+        new URL('manifest.webmanifest', base).toString(),
+        new URL('favicon-192x192.png', base).toString(),
+      ]);
     })
   );
   self.skipWaiting();
@@ -49,18 +53,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (!['script', 'style', 'image', 'font'].includes(request.destination)) return;
+  if (!['script', 'style', 'image', 'font', 'manifest'].includes(request.destination)) return;
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(request);
-      if (cached) return cached;
+      const networkFetch = fetch(request)
+        .then((response) => {
+          if (response.ok && response.type === 'basic') {
+            cache.put(request, response.clone());
+          }
+          return response;
+        })
+        .catch(() => cached);
 
-      const response = await fetch(request);
-      if (response.ok && response.type === 'basic') {
-        await cache.put(request, response.clone());
-      }
-      return response;
+      return cached || networkFetch;
     })
   );
 });

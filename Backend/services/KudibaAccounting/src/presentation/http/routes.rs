@@ -1023,6 +1023,219 @@ pub async fn system_audit_trail_handler(
     })))
 }
 
+#[derive(Debug, Deserialize)]
+struct FixedAssetListQuery {
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FixedAssetDepreciationsQuery {
+    period_key: Option<String>,
+}
+
+fn extract_actor_name(headers: &HeaderMap) -> String {
+    headers
+        .get("X-Resolved-User-Name")
+        .or_else(|| headers.get("X-Resolved-Email"))
+        .and_then(|h| h.to_str().ok())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "Contabilista / Administrador".to_string())
+}
+
+async fn fixed_assets_dashboard_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let dto = state
+        .fixed_assets
+        .get_dashboard(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(dto))
+}
+
+async fn list_fixed_asset_categories_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .fixed_assets
+        .list_categories(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_fixed_asset_category_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<
+        crate::application::commands::fixed_asset_commands::CreateFixedAssetCategoryRequest,
+    >,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let created = state
+        .fixed_assets
+        .create_category(tenant_id, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn seed_fixed_asset_categories_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .fixed_assets
+        .seed_angola_categories(tenant_id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn list_fixed_assets_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<FixedAssetListQuery>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .fixed_assets
+        .list_assets(tenant_id, query.status.as_deref())
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_fixed_asset_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<crate::application::commands::fixed_asset_commands::CreateFixedAssetRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let actor = extract_actor_name(&headers);
+    let created = state
+        .fixed_assets
+        .create_asset(tenant_id, &actor, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn update_fixed_asset_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<crate::application::commands::fixed_asset_commands::UpdateFixedAssetRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    state
+        .fixed_assets
+        .update_asset(tenant_id, id, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn depreciate_fixed_assets_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<crate::application::commands::fixed_asset_commands::DepreciatePeriodRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let actor = extract_actor_name(&headers);
+    let result = state
+        .fixed_assets
+        .depreciate_period(tenant_id, &actor, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(result))
+}
+
+async fn list_fixed_asset_depreciations_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<FixedAssetDepreciationsQuery>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .fixed_assets
+        .list_depreciations(tenant_id, query.period_key.as_deref())
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn dispose_fixed_asset_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<crate::application::commands::fixed_asset_commands::DisposeFixedAssetRequest>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let entry_id = state
+        .fixed_assets
+        .dispose_asset(tenant_id, id, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(serde_json::json!({ "journal_entry_id": entry_id })))
+}
+
+async fn list_fixed_asset_maintenances_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let list = state
+        .fixed_assets
+        .list_maintenances(tenant_id, id)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(list))
+}
+
+async fn create_fixed_asset_maintenance_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<
+        crate::application::commands::fixed_asset_commands::CreateFixedAssetMaintenanceRequest,
+    >,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let actor = extract_actor_name(&headers);
+    let created = state
+        .fixed_assets
+        .create_maintenance(tenant_id, id, &actor, req)
+        .await
+        .map_err(map_domain_error)?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+#[derive(Debug, Deserialize)]
+struct DepreciationMapQuery {
+    fiscal_year: i32,
+}
+
+async fn fixed_assets_depreciation_map_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DepreciationMapQuery>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
+    let tenant_id = extract_tenant_id(&headers)?;
+    let map = state
+        .fixed_assets
+        .get_depreciation_map(tenant_id, q.fiscal_year)
+        .await
+        .map_err(map_domain_error)?;
+    Ok(Json(map))
+}
+
 async fn tenant_scope_middleware(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -1115,6 +1328,46 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/api/v1/accounting/system-audit-trail",
             get(system_audit_trail_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/dashboard",
+            get(fixed_assets_dashboard_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/categories",
+            get(list_fixed_asset_categories_handler).post(create_fixed_asset_category_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/categories/seed-angola",
+            post(seed_fixed_asset_categories_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets",
+            get(list_fixed_assets_handler).post(create_fixed_asset_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/{id}",
+            axum::routing::put(update_fixed_asset_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/depreciate-period",
+            post(depreciate_fixed_assets_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/depreciations",
+            get(list_fixed_asset_depreciations_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/depreciation-map",
+            get(fixed_assets_depreciation_map_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/{id}/dispose",
+            post(dispose_fixed_asset_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/{id}/maintenances",
+            get(list_fixed_asset_maintenances_handler).post(create_fixed_asset_maintenance_handler),
         )
         .layer(axum::middleware::from_fn(tenant_scope_middleware))
         .with_state(state)

@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Package,
   Boxes,
+  FileText,
   ArrowRightLeft,
   CalendarDays,
   Users,
@@ -48,8 +49,9 @@ import { WarehousesTab } from './WarehousesTab';
 import { MovementsTab } from './MovementsTab';
 import { BatchesTab } from './BatchesTab';
 import { EntitiesTab } from './EntitiesTab';
+import { InternalLogisticsTab } from './InternalLogisticsTab';
 
-type InventoryTab = 'products' | 'warehouses' | 'movements' | 'batches' | 'entities';
+type InventoryTab = 'products' | 'warehouses' | 'movements' | 'logistics' | 'batches' | 'entities';
 
 export const InventoryView: React.FC = () => {
   const { activeTenant, activeBranch } = useAuthStore();
@@ -1138,6 +1140,18 @@ export const InventoryView: React.FC = () => {
         </button>
 
         <button
+          onClick={() => setActiveTab('logistics')}
+          className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors ${
+            activeTab === 'logistics'
+              ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-semibold'
+              : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+          }`}
+        >
+          <FileText className="w-4 h-4 shrink-0" />
+          <span>Documentos Internos</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('entities')}
           className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'entities'
@@ -1554,6 +1568,15 @@ export const InventoryView: React.FC = () => {
 
       {activeTab === 'batches' && (
         <BatchesTab products={products} onCreateBatch={() => setShowBatchModal(true)} />
+      )}
+
+      {activeTab === 'logistics' && (
+        <InternalLogisticsTab
+          tenantId={activeTenant?.id}
+          products={products}
+          warehouses={warehouses}
+          entities={entities}
+        />
       )}
 
       {activeTab === 'entities' && (

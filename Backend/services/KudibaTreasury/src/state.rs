@@ -114,6 +114,7 @@ impl AppState {
         let event_consumer = Arc::new(TreasuryEventConsumer::new(
             Some(config.rabbitmq_url.clone()),
             register_receivable_cmd,
+            payable_cmd.clone(),
         ));
 
         Self {

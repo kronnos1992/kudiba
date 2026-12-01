@@ -3,10 +3,17 @@ import {
   LayoutDashboard,
   Receipt,
   FileText,
+  FileSignature,
+  Briefcase,
   Boxes,
+  ShoppingCart,
   Wallet,
   Users,
   Scale,
+  HardDrive,
+  FileSpreadsheet,
+  Clock,
+  Smartphone,
   Settings,
   Network,
   Building2,
@@ -21,10 +28,17 @@ export type ModuleKey =
   | 'dashboard'
   | 'pos'
   | 'invoicing'
+  | 'contracts'
+  | 'crm'
   | 'inventory'
+  | 'purchases'
   | 'treasury'
   | 'payroll'
   | 'accounting'
+  | 'fixed_assets'
+  | 'fiscal_maps'
+  | 'scheduler'
+  | 'mobile'
   | 'integrations'
   | 'settings'
   | 'clients';
@@ -34,23 +48,36 @@ interface SidebarProps {
   onSelectModule: (module: ModuleKey) => void;
 }
 
-const BILLABLE_MODULES: ModuleKey[] = [
-  'invoicing',
-  'inventory',
-  'treasury',
-  'payroll',
-  'accounting',
-  'integrations',
-];
+const LICENSE_PARENT_MODULE: Partial<Record<ModuleKey, string>> = {
+  invoicing: 'invoicing',
+  contracts: 'invoicing',
+  crm: 'invoicing',
+  inventory: 'inventory',
+  purchases: 'inventory',
+  treasury: 'treasury',
+  payroll: 'payroll',
+  accounting: 'accounting',
+  fixed_assets: 'accounting',
+  fiscal_maps: 'invoicing',
+  scheduler: 'invoicing',
+  integrations: 'integrations',
+};
 
 const NAV_ITEMS: Array<{ key: ModuleKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { key: 'dashboard', label: 'Dashboard Executivo', icon: LayoutDashboard },
   { key: 'pos', label: 'POS / Caixa Rápido', icon: Receipt },
   { key: 'invoicing', label: 'Facturação', icon: FileText },
+  { key: 'contracts', label: 'Contratos', icon: FileSignature },
+  { key: 'crm', label: 'CRM & Vendas', icon: Briefcase },
   { key: 'inventory', label: 'Gestão de Stock', icon: Boxes },
+  { key: 'purchases', label: 'Compras', icon: ShoppingCart },
   { key: 'treasury', label: 'Tesouraria & Caixa', icon: Wallet },
   { key: 'payroll', label: 'Recursos Humanos', icon: Users },
   { key: 'accounting', label: 'Contabilidade', icon: Scale },
+  { key: 'fixed_assets', label: 'Imobilizado', icon: HardDrive },
+  { key: 'fiscal_maps', label: 'Mapas Fiscais AGT', icon: FileSpreadsheet },
+  { key: 'scheduler', label: 'Automações', icon: Clock },
+  { key: 'mobile', label: 'Modo Mobile / PWA', icon: Smartphone },
   { key: 'integrations', label: 'Integrações & ETL', icon: Network },
   { key: 'settings', label: 'Configurações & SAF-T', icon: Settings },
   { key: 'clients', label: 'Clientes & Licenças', icon: Building2 },
@@ -78,13 +105,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
     if (item.key === 'clients') {
       return isSuperadmin;
     }
-    if (!BILLABLE_MODULES.includes(item.key)) {
+    const licenseKey = LICENSE_PARENT_MODULE[item.key];
+    if (!licenseKey) {
       return true;
     }
     if (isSuperadmin || !subscribedModules) {
       return true;
     }
-    return subscribedModules.includes(item.key);
+    return subscribedModules.includes(licenseKey);
   });
 
   const handleSelect = (key: ModuleKey) => {

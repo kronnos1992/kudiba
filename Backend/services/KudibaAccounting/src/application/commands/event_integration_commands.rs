@@ -214,6 +214,173 @@ impl ProcessStockDispatchCommand {
 
         Ok(Some(entry))
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_supplier_invoice(
+        &self,
+        event_id: Uuid,
+        tenant_id: Uuid,
+        doc_ref: &str,
+        supplier_name: &str,
+        issue_date: NaiveDate,
+        expense_account_code: &str,
+        subtotal: Decimal,
+        vat_deductible: Decimal,
+        withholding_amount: Decimal,
+        net_payable: Decimal,
+    ) -> Result<Option<JournalEntry>, DomainError> {
+        if self
+            .entry_repo
+            .is_event_processed(tenant_id, event_id)
+            .await?
+        {
+            return Ok(None);
+        }
+
+        let year_code = issue_date
+            .format("%Y")
+            .to_string()
+            .parse::<i32>()
+            .unwrap_or(2026);
+        let fiscal_year = match self.year_repo.find_by_year(tenant_id, year_code).await? {
+            Some(y) => y,
+            None => {
+                let new_y = FiscalYear::new(tenant_id, year_code)?;
+                self.year_repo.save(&new_y).await?;
+                new_y
+            }
+        };
+
+        let journal = match self.journal_repo.find_by_code(tenant_id, "CP").await? {
+            Some(j) => j,
+            None => {
+                let new_j = Journal::new(
+                    tenant_id,
+                    "CP".to_string(),
+                    "Diário de Compras".to_string(),
+                    JournalType::Purchases,
+                )?;
+                self.journal_repo.save(&new_j).await?;
+                new_j
+            }
+        };
+
+        let period = issue_date
+            .format("%m")
+            .to_string()
+            .parse::<i32>()
+            .unwrap_or(1);
+        let next_num = self
+            .journal_repo
+            .next_entry_number(tenant_id, &journal.code, year_code)
+            .await?;
+
+        let entry = AccountingRulesService::create_supplier_invoice_entry(
+            tenant_id,
+            fiscal_year.id,
+            journal.id,
+            next_num,
+            issue_date,
+            period,
+            doc_ref,
+            supplier_name,
+            expense_account_code,
+            subtotal,
+            vat_deductible,
+            withholding_amount,
+            net_payable,
+        )?;
+
+        self.entry_repo
+            .save_with_event(
+                &entry,
+                Some(event_id),
+                Some("inventory.supplier_invoice_posted"),
+                Some(doc_ref),
+            )
+            .await?;
+
+        Ok(Some(entry))
+    }
+
+    pub async fn execute_internal_consumption(
+        &self,
+        event_id: Uuid,
+        tenant_id: Uuid,
+        doc_ref: &str,
+        movement_date: NaiveDate,
+        expense_account_code: &str,
+        total_cost: Decimal,
+    ) -> Result<Option<JournalEntry>, DomainError> {
+        if self
+            .entry_repo
+            .is_event_processed(tenant_id, event_id)
+            .await?
+        {
+            return Ok(None);
+        }
+
+        let year_code = movement_date
+            .format("%Y")
+            .to_string()
+            .parse::<i32>()
+            .unwrap_or(2026);
+        let fiscal_year = match self.year_repo.find_by_year(tenant_id, year_code).await? {
+            Some(y) => y,
+            None => {
+                let new_y = FiscalYear::new(tenant_id, year_code)?;
+                self.year_repo.save(&new_y).await?;
+                new_y
+            }
+        };
+
+        let journal = match self.journal_repo.find_by_code(tenant_id, "OD").await? {
+            Some(j) => j,
+            None => {
+                let new_j = Journal::new(
+                    tenant_id,
+                    "OD".to_string(),
+                    "Operações Diversas".to_string(),
+                    JournalType::Operations,
+                )?;
+                self.journal_repo.save(&new_j).await?;
+                new_j
+            }
+        };
+
+        let period = movement_date
+            .format("%m")
+            .to_string()
+            .parse::<i32>()
+            .unwrap_or(1);
+        let next_num = self
+            .journal_repo
+            .next_entry_number(tenant_id, &journal.code, year_code)
+            .await?;
+
+        let entry = AccountingRulesService::create_internal_consumption_entry(
+            tenant_id,
+            fiscal_year.id,
+            journal.id,
+            next_num,
+            movement_date,
+            period,
+            doc_ref,
+            expense_account_code,
+            total_cost,
+        )?;
+
+        self.entry_repo
+            .save_with_event(
+                &entry,
+                Some(event_id),
+                Some("inventory.internal_consumption_posted"),
+                Some(doc_ref),
+            )
+            .await?;
+
+        Ok(Some(entry))
+    }
 }
 
 pub struct ProcessTreasuryReceiptCommand {

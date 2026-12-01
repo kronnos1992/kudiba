@@ -29,6 +29,16 @@ impl InventoryEventPublisher for MockInventoryEventPublisher {
         ));
         Ok(())
     }
+
+    async fn publish_domain_event(
+        &self,
+        _tenant_id: Uuid,
+        _routing_key: &str,
+        _event_type: &str,
+        _data: serde_json::Value,
+    ) -> Result<(), InventoryError> {
+        Ok(())
+    }
 }
 
 #[test]

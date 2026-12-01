@@ -126,10 +126,14 @@ impl StockRepository for PostgresStockRepository {
             crate::domain::entities::StockMovementType::InPurchase => "IN_PURCHASE",
             crate::domain::entities::StockMovementType::InTransfer => "IN_TRANSFER",
             crate::domain::entities::StockMovementType::InAdjustment => "IN_ADJUSTMENT",
+            crate::domain::entities::StockMovementType::InReturn => "IN_RETURN",
             crate::domain::entities::StockMovementType::OutSale => "OUT_SALE",
             crate::domain::entities::StockMovementType::OutTransfer => "OUT_TRANSFER",
             crate::domain::entities::StockMovementType::OutWaste => "OUT_WASTE",
             crate::domain::entities::StockMovementType::OutAdjustment => "OUT_ADJUSTMENT",
+            crate::domain::entities::StockMovementType::OutConsumption => "OUT_CONSUMPTION",
+            crate::domain::entities::StockMovementType::OutConsignment => "OUT_CONSIGNMENT",
+            crate::domain::entities::StockMovementType::OutReturn => "OUT_RETURN",
         };
 
         sqlx::query(
@@ -246,10 +250,14 @@ impl StockRepository for PostgresStockRepository {
             StockMovementType::InPurchase => "IN_PURCHASE",
             StockMovementType::InTransfer => "IN_TRANSFER",
             StockMovementType::InAdjustment => "IN_ADJUSTMENT",
+            StockMovementType::InReturn => "IN_RETURN",
             StockMovementType::OutSale => "OUT_SALE",
             StockMovementType::OutTransfer => "OUT_TRANSFER",
             StockMovementType::OutWaste => "OUT_WASTE",
             StockMovementType::OutAdjustment => "OUT_ADJUSTMENT",
+            StockMovementType::OutConsumption => "OUT_CONSUMPTION",
+            StockMovementType::OutConsignment => "OUT_CONSIGNMENT",
+            StockMovementType::OutReturn => "OUT_RETURN",
         };
 
         let exists: bool = sqlx::query_scalar(

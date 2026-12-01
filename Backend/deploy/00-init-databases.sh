@@ -72,6 +72,15 @@ fi
 if [ -f "$SQL_DIR/32-pos-checkout-schema.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_invoicing" -f "$SQL_DIR/32-pos-checkout-schema.sql"
 fi
+if [ -f "$SQL_DIR/38-commercial-contracts.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_invoicing" -f "$SQL_DIR/38-commercial-contracts.sql"
+fi
+if [ -f "$SQL_DIR/39-crm-contacts-opportunities.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_invoicing" -f "$SQL_DIR/39-crm-contacts-opportunities.sql"
+fi
+if [ -f "$SQL_DIR/40-scheduler-automations.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_invoicing" -f "$SQL_DIR/40-scheduler-automations.sql"
+fi
 
 # 3. Inicialização do schema de identidade e RBAC no banco 'kudiba_auth'
 echo "Aplicando schema de autenticação no banco 'kudiba_auth'..."
@@ -85,6 +94,9 @@ if [ -f $SQL_DIR/24-purchase-uom-conversion.sql ]; then
 fi
 if [ -f $SQL_DIR/29-stock-movement-supplier.sql ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_inventory" -f $SQL_DIR/29-stock-movement-supplier.sql
+fi
+if [ -f $SQL_DIR/35-purchases-and-internal-logistics.sql ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_inventory" -f $SQL_DIR/35-purchases-and-internal-logistics.sql
 fi
 
 # 5. Inicialização do schema de tesouraria no banco 'kudiba_treasury'
@@ -103,6 +115,9 @@ fi
 if [ -f "$SQL_DIR/34-pos-hardware.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_treasury" -f "$SQL_DIR/34-pos-hardware.sql"
 fi
+if [ -f "$SQL_DIR/37-treasury-payable-idempotency.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_treasury" -f "$SQL_DIR/37-treasury-payable-idempotency.sql"
+fi
 
 # 6. Inicialização do schema de contabilidade no banco 'kudiba_accounting'
 echo "Aplicando schema de contabilidade no banco 'kudiba_accounting'..."
@@ -120,6 +135,9 @@ if [ -f $SQL_DIR/22-cost-centers-analytical-accounting.sql ]; then
 fi
 if [ -f $SQL_DIR/25-accounting-chart-templates.sql ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_accounting" -f $SQL_DIR/25-accounting-chart-templates.sql
+fi
+if [ -f $SQL_DIR/36-fixed-assets-imobilizado.sql ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_accounting" -f $SQL_DIR/36-fixed-assets-imobilizado.sql
 fi
 
 # 7. Inicialização do schema de recursos humanos e payroll no banco 'kudiba_payroll'
@@ -271,8 +289,20 @@ fi
 if [ -f "$SQL_DIR/32-pos-checkout-schema.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/32-pos-checkout-schema.sql"
 fi
+if [ -f "$SQL_DIR/38-commercial-contracts.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/38-commercial-contracts.sql"
+fi
+if [ -f "$SQL_DIR/39-crm-contacts-opportunities.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/39-crm-contacts-opportunities.sql"
+fi
+if [ -f "$SQL_DIR/40-scheduler-automations.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/40-scheduler-automations.sql"
+fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/02-auth-schema.sql
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/04-inventory-schema.sql
+if [ -f $SQL_DIR/35-purchases-and-internal-logistics.sql ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/35-purchases-and-internal-logistics.sql
+fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/05-treasury-schema.sql
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/18-treasury-cash-flow-payables.sql
 if [ -f $SQL_DIR/31-treasury-receivable-payments.sql ]; then
@@ -281,10 +311,19 @@ fi
 if [ -f "$SQL_DIR/33-treasury-cash-movement-idempotency.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/33-treasury-cash-movement-idempotency.sql"
 fi
+if [ -f "$SQL_DIR/37-treasury-payable-idempotency.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/37-treasury-payable-idempotency.sql"
+fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/19-seed-treasury-cashflow.sql
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/06-accounting-schema.sql
+if [ -f $SQL_DIR/22-cost-centers-analytical-accounting.sql ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/22-cost-centers-analytical-accounting.sql
+fi
 if [ -f $SQL_DIR/25-accounting-chart-templates.sql ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/25-accounting-chart-templates.sql
+fi
+if [ -f $SQL_DIR/36-fixed-assets-imobilizado.sql ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/36-fixed-assets-imobilizado.sql
 fi
 if [ -f $SQL_DIR/26-tenant-accounting-profile.sql ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/26-tenant-accounting-profile.sql

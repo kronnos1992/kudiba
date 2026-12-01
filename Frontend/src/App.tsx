@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { Sparkles, ArrowRight } from 'lucide-react';
+import { Sparkles, ArrowRight, LayoutDashboard, Smartphone, Receipt, Briefcase, Clock } from 'lucide-react';
 import { useAuthStore } from './stores/authStore';
 import { useUiStore } from './stores/uiStore';
 import { authApi } from './api/auth';
@@ -13,10 +13,17 @@ const LoginView = lazy(() => import('./views/auth/LoginView').then((module) => (
 const DashboardView = lazy(() => import('./views/dashboard/DashboardView').then((module) => ({ default: module.DashboardView })));
 const PosView = lazy(() => import('./views/pos/PosView').then((module) => ({ default: module.PosView })));
 const InvoicingView = lazy(() => import('./views/invoicing/InvoicingView').then((module) => ({ default: module.InvoicingView })));
+const ContractsView = lazy(() => import('./views/contracts/ContractsView').then((module) => ({ default: module.ContractsView })));
+const CrmView = lazy(() => import('./views/crm/CrmView').then((module) => ({ default: module.CrmView })));
 const InventoryView = lazy(() => import('./views/inventory/InventoryView').then((module) => ({ default: module.InventoryView })));
+const PurchasesView = lazy(() => import('./views/purchases/PurchasesView').then((module) => ({ default: module.PurchasesView })));
 const TreasuryView = lazy(() => import('./views/treasury/TreasuryView').then((module) => ({ default: module.TreasuryView })));
 const PayrollView = lazy(() => import('./views/payroll/PayrollView').then((module) => ({ default: module.PayrollView })));
 const AccountingView = lazy(() => import('./views/accounting/AccountingView').then((module) => ({ default: module.AccountingView })));
+const FixedAssetsView = lazy(() => import('./views/assets/FixedAssetsView').then((module) => ({ default: module.FixedAssetsView })));
+const FiscalMapsView = lazy(() => import('./views/fiscal/FiscalMapsView').then((module) => ({ default: module.FiscalMapsView })));
+const SchedulerView = lazy(() => import('./views/scheduler/SchedulerView').then((module) => ({ default: module.SchedulerView })));
+const MobileHubView = lazy(() => import('./views/mobile/MobileHubView').then((module) => ({ default: module.MobileHubView })));
 const IntegrationsView = lazy(() => import('./views/integrations/IntegrationsView').then((module) => ({ default: module.IntegrationsView })));
 const SettingsView = lazy(() => import('./views/settings/SettingsView').then((module) => ({ default: module.SettingsView })));
 const ClientesView = lazy(() => import('./views/backoffice/ClientesView').then((module) => ({ default: module.ClientesView })));
@@ -65,7 +72,18 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    setActiveModule(isCashier ? 'pos' : 'dashboard');
+    if (isCashier) {
+      setActiveModule('pos');
+      return;
+    }
+    const hash = window.location.hash.replace('#', '');
+    if (hash === 'mobile') {
+      setActiveModule('mobile');
+    } else if (hash === 'pos') {
+      setActiveModule('pos');
+    } else {
+      setActiveModule('dashboard');
+    }
   }, [user?.id, isCashier]);
 
   useEffect(() => {
@@ -148,14 +166,28 @@ export const App: React.FC = () => {
         return <PosView />;
       case 'invoicing':
         return <InvoicingView onNavigate={(mod) => setActiveModule(mod as ModuleKey)} />;
+      case 'contracts':
+        return <ContractsView />;
+      case 'crm':
+        return <CrmView />;
       case 'inventory':
         return <InventoryView />;
+      case 'purchases':
+        return <PurchasesView />;
       case 'treasury':
         return <TreasuryView onNavigate={(mod) => setActiveModule(mod as ModuleKey)} />;
       case 'payroll':
         return <PayrollView />;
       case 'accounting':
         return <AccountingView />;
+      case 'fixed_assets':
+        return <FixedAssetsView />;
+      case 'fiscal_maps':
+        return <FiscalMapsView />;
+      case 'scheduler':
+        return <SchedulerView />;
+      case 'mobile':
+        return <MobileHubView />;
       case 'integrations':
         return <IntegrationsView />;
       case 'settings':
@@ -196,6 +228,39 @@ export const App: React.FC = () => {
       )}
 
       <Suspense fallback={<ModuleLoading />}>{renderActiveModule()}</Suspense>
+
+      {!isCashier && (
+        <nav
+          aria-label="Navegação Mobile PWA"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1"
+        >
+          {[
+            { key: 'dashboard' as ModuleKey, label: 'Início', icon: LayoutDashboard },
+            { key: 'mobile' as ModuleKey, label: 'Mobile', icon: Smartphone },
+            { key: 'pos' as ModuleKey, label: 'POS', icon: Receipt },
+            { key: 'crm' as ModuleKey, label: 'CRM', icon: Briefcase },
+            { key: 'scheduler' as ModuleKey, label: 'Auto', icon: Clock },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = activeModule === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveModule(item.key)}
+                className={`flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                  active
+                    ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <SessionIdleWatcher />
 

@@ -71,6 +71,9 @@ pub enum InventoryError {
 
     #[error("Parâmetro inválido: {0}")]
     ValidationError(String),
+
+    #[error("Registo não encontrado: {0}")]
+    NotFound(String),
 }
 
 impl From<RepositoryError> for InventoryError {

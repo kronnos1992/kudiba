@@ -221,9 +221,13 @@ impl From<StockMovementRow> for StockMovement {
             "IN_PURCHASE" => StockMovementType::InPurchase,
             "IN_TRANSFER" => StockMovementType::InTransfer,
             "IN_ADJUSTMENT" => StockMovementType::InAdjustment,
+            "IN_RETURN" => StockMovementType::InReturn,
             "OUT_SALE" => StockMovementType::OutSale,
             "OUT_TRANSFER" => StockMovementType::OutTransfer,
             "OUT_WASTE" => StockMovementType::OutWaste,
+            "OUT_CONSUMPTION" => StockMovementType::OutConsumption,
+            "OUT_CONSIGNMENT" => StockMovementType::OutConsignment,
+            "OUT_RETURN" => StockMovementType::OutReturn,
             _ => StockMovementType::OutAdjustment,
         };
 
