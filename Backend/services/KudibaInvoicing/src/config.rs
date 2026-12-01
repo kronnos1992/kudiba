@@ -76,6 +76,7 @@ pub struct Config {
     pub agt_worker_batch_size: i64,
     /// URL base do webservice de Facturação Electrónica da AGT
     pub agt_platform_url: String,
+    pub agt_callback_token: Option<String>,
     /// Intervalo de polling da transactional outbox (em milissegundos)
     pub outbox_poll_interval_ms: u64,
     /// Dimensão máxima do lote de eventos a despachar por ciclo
@@ -165,6 +166,10 @@ impl Config {
                 .unwrap_or(20),
             agt_platform_url: env::var("AGT_PLATFORM_URL")
                 .unwrap_or_else(|_| "https://sifphml.minfin.gov.ao/sigt/fe/v1".to_string()),
+            agt_callback_token: env::var("AGT_CALLBACK_TOKEN")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             outbox_poll_interval_ms: env::var("OUTBOX_POLL_INTERVAL_MS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())

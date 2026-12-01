@@ -108,6 +108,14 @@ pub struct AgtStatusPollOutcome {
     pub details: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ParsedAgtStatusCallback {
+    pub request_id: Option<String>,
+    pub submission_uuid: Option<Uuid>,
+    pub tax_registration_number: Option<String>,
+    pub outcome: AgtStatusPollOutcome,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgtRegistarFacturaRequest {
@@ -246,25 +254,40 @@ pub struct AgtRegistarFacturaResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AgtStatusResultBlock {
-    #[serde(rename = "requestID", alias = "requestId")]
-    #[allow(dead_code)]
+    #[serde(rename = "requestID", alias = "requestId", alias = "request_id")]
     pub request_id: Option<String>,
+    #[serde(alias = "result_code")]
     pub result_code: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, alias = "document_status_list")]
     pub document_status_list: Vec<AgtDocumentStatusItem>,
+    #[serde(default, alias = "error_list")]
+    pub error_list: Vec<AgtResponseErrorItem>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AgtObterEstadoResponse {
+    #[serde(alias = "status_result")]
     pub status_result: Option<AgtStatusResultBlock>,
-    #[serde(rename = "requestID", alias = "requestId")]
-    #[allow(dead_code)]
+    #[serde(rename = "requestID", alias = "requestId", alias = "request_id")]
     pub request_id: Option<String>,
+    #[serde(
+        rename = "submissionUUID",
+        alias = "submissionUuid",
+        alias = "submission_uuid"
+    )]
+    pub submission_uuid: Option<String>,
+    #[serde(alias = "tax_registration_number", alias = "nif", alias = "issuerNif")]
+    pub tax_registration_number: Option<String>,
+    #[serde(alias = "result_code")]
     pub result_code: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, alias = "document_status_list")]
     pub document_status_list: Vec<AgtDocumentStatusItem>,
-    #[serde(default)]
+    #[serde(alias = "document_no")]
+    pub document_no: Option<String>,
+    #[serde(alias = "document_status")]
+    pub document_status: Option<String>,
+    #[serde(default, alias = "error_list")]
     pub error_list: Vec<AgtResponseErrorItem>,
 }
 
@@ -897,102 +920,8 @@ impl AgtClient {
                 let body_text = resp.text().await.unwrap_or_default();
 
                 if status_code.is_success() {
-                    let parsed: AgtObterEstadoResponse =
-                        serde_json::from_str(&body_text).map_err(|e| {
-                            AgtClientError::InvalidResponse(format!(
-                                "Falha ao interpretar resposta obterEstado da AGT: {e} (corpo: {})",
-                                truncate_snippet(&body_text)
-                            ))
-                        })?;
-
-                    let (raw_code, doc_statuses) = if let Some(block) = parsed.status_result {
-                        (block.result_code, block.document_status_list)
-                    } else {
-                        (parsed.result_code, parsed.document_status_list)
-                    };
-
-                    let result_code = raw_code.as_ref().and_then(parse_result_code);
-                    let valid_count = doc_statuses
-                        .iter()
-                        .filter(|d| d.document_status.eq_ignore_ascii_case("V"))
-                        .count();
-                    let invalid_count = doc_statuses
-                        .iter()
-                        .filter(|d| d.document_status.eq_ignore_ascii_case("I"))
-                        .count();
-
-                    let (status, completed, retryable, details) = match result_code {
-                        Some(0) => (
-                            "VALIDATED".to_string(),
-                            true,
-                            false,
-                            Some("Processamento AGT concluído: todos os documentos válidos.".to_string()),
-                        ),
-                        Some(1) => (
-                            "PARTIALLY_VALIDATED".to_string(),
-                            true,
-                            false,
-                            Some(format!(
-                                "Processamento AGT concluído parcialmente: {} válido(s), {} inválido(s).",
-                                valid_count, invalid_count
-                            )),
-                        ),
-                        Some(2) => (
-                            "REJECTED".to_string(),
-                            true,
-                            false,
-                            Some("Processamento AGT concluído: nenhum documento válido.".to_string()),
-                        ),
-                        Some(7) => (
-                            "PROCESSING".to_string(),
-                            false,
-                            true,
-                            Some("Consulta prematura ou repetitiva (resultCode=7). Nova tentativa agendada.".to_string()),
-                        ),
-                        Some(8) => (
-                            "PROCESSING".to_string(),
-                            false,
-                            true,
-                            Some("Processamento ainda em curso na AGT (resultCode=8).".to_string()),
-                        ),
-                        Some(9) => (
-                            "CANCELLED".to_string(),
-                            true,
-                            false,
-                            Some("Processamento cancelado pela AGT (resultCode=9).".to_string()),
-                        ),
-                        Some(other) => (
-                            "PROCESSING".to_string(),
-                            false,
-                            true,
-                            Some(format!("Código de resultado AGT não mapeado (resultCode={other}).")),
-                        ),
-                        None => {
-                            let err_msg = format_error_list(&parsed.error_list);
-                            (
-                                "PROCESSING".to_string(),
-                                false,
-                                true,
-                                Some(if err_msg.is_empty() {
-                                    "Resposta obterEstado sem resultCode.".to_string()
-                                } else {
-                                    err_msg
-                                }),
-                            )
-                        }
-                    };
-
-                    Ok(AgtStatusPollOutcome {
-                        status,
-                        result_code,
-                        accepted_count: valid_count,
-                        rejected_count: invalid_count,
-                        completed,
-                        retryable,
-                        document_statuses: doc_statuses,
-                        error_list: parsed.error_list,
-                        details,
-                    })
+                    let parsed = parse_status_callback_body(&body_text)?;
+                    Ok(parsed.outcome)
                 } else if status_code.is_server_error() || status_code.as_u16() == 429 {
                     Ok(AgtStatusPollOutcome {
                         status: "PROCESSING".to_string(),
@@ -1082,6 +1011,170 @@ fn normalize_tax_id(nif: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+pub fn parse_status_callback_body(body: &str) -> Result<ParsedAgtStatusCallback, AgtClientError> {
+    let parsed: AgtObterEstadoResponse = serde_json::from_str(body).map_err(|e| {
+        AgtClientError::InvalidResponse(format!(
+            "Falha ao interpretar resposta/callback de estado da AGT: {e} (corpo: {})",
+            truncate_snippet(body)
+        ))
+    })?;
+
+    let mut error_list = parsed.error_list;
+    let (block_request_id, raw_code, mut doc_statuses) = if let Some(block) = parsed.status_result {
+        if !block.error_list.is_empty() {
+            error_list.extend(block.error_list);
+        }
+        (
+            block.request_id,
+            block.result_code.or(parsed.result_code),
+            if block.document_status_list.is_empty() {
+                parsed.document_status_list
+            } else {
+                block.document_status_list
+            },
+        )
+    } else {
+        (None, parsed.result_code, parsed.document_status_list)
+    };
+
+    if doc_statuses.is_empty() {
+        if let (Some(doc_no), Some(doc_status)) = (parsed.document_no, parsed.document_status) {
+            let trimmed_no = doc_no.trim().to_string();
+            let trimmed_status = doc_status.trim().to_string();
+            if !trimmed_no.is_empty() && !trimmed_status.is_empty() {
+                doc_statuses.push(AgtDocumentStatusItem {
+                    document_no: trimmed_no,
+                    document_status: trimmed_status,
+                    error_list: error_list.clone(),
+                });
+            }
+        }
+    }
+
+    let request_id = block_request_id
+        .or(parsed.request_id)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let submission_uuid = parsed
+        .submission_uuid
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| Uuid::parse_str(s).ok());
+
+    let tax_registration_number = parsed
+        .tax_registration_number
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let valid_count = doc_statuses
+        .iter()
+        .filter(|d| d.document_status.eq_ignore_ascii_case("V"))
+        .count();
+    let invalid_count = doc_statuses
+        .iter()
+        .filter(|d| d.document_status.eq_ignore_ascii_case("I"))
+        .count();
+
+    let result_code = raw_code.as_ref().and_then(parse_result_code).or({
+        if doc_statuses.is_empty() {
+            None
+        } else if valid_count == doc_statuses.len() {
+            Some(0)
+        } else if invalid_count == doc_statuses.len() {
+            Some(2)
+        } else if valid_count > 0 && invalid_count > 0 {
+            Some(1)
+        } else {
+            None
+        }
+    });
+
+    let (status, completed, retryable, details) = match result_code {
+        Some(0) => (
+            "VALIDATED".to_string(),
+            true,
+            false,
+            Some("Processamento AGT concluído: todos os documentos válidos.".to_string()),
+        ),
+        Some(1) => (
+            "PARTIALLY_VALIDATED".to_string(),
+            true,
+            false,
+            Some(format!(
+                "Processamento AGT concluído parcialmente: {} válido(s), {} inválido(s).",
+                valid_count, invalid_count
+            )),
+        ),
+        Some(2) => (
+            "REJECTED".to_string(),
+            true,
+            false,
+            Some("Processamento AGT concluído: nenhum documento válido.".to_string()),
+        ),
+        Some(7) => (
+            "PROCESSING".to_string(),
+            false,
+            true,
+            Some(
+                "Consulta prematura ou repetitiva (resultCode=7). Nova tentativa agendada."
+                    .to_string(),
+            ),
+        ),
+        Some(8) => (
+            "PROCESSING".to_string(),
+            false,
+            true,
+            Some("Processamento ainda em curso na AGT (resultCode=8).".to_string()),
+        ),
+        Some(9) => (
+            "CANCELLED".to_string(),
+            true,
+            false,
+            Some("Processamento cancelado pela AGT (resultCode=9).".to_string()),
+        ),
+        Some(other) => (
+            "PROCESSING".to_string(),
+            false,
+            true,
+            Some(format!(
+                "Código de resultado AGT não mapeado (resultCode={other})."
+            )),
+        ),
+        None => {
+            let err_msg = format_error_list(&error_list);
+            (
+                "PROCESSING".to_string(),
+                false,
+                true,
+                Some(if err_msg.is_empty() {
+                    "Resposta obterEstado sem resultCode.".to_string()
+                } else {
+                    err_msg
+                }),
+            )
+        }
+    };
+
+    Ok(ParsedAgtStatusCallback {
+        request_id,
+        submission_uuid,
+        tax_registration_number,
+        outcome: AgtStatusPollOutcome {
+            status,
+            result_code,
+            accepted_count: valid_count,
+            rejected_count: invalid_count,
+            completed,
+            retryable,
+            document_statuses: doc_statuses,
+            error_list,
+            details,
+        },
+    })
 }
 
 fn parse_result_code(value: &serde_json::Value) -> Option<i32> {
@@ -1565,5 +1658,40 @@ mod tests {
         assert!(software_signer
             .verify_jws_rs256(&poll_req.jws_signature)
             .is_err());
+    }
+
+    #[test]
+    fn parse_status_callback_interpreta_status_result_aninhado_e_plano() {
+        let nested = r#"{
+            "taxRegistrationNumber": "5001234567",
+            "statusResult": {
+                "requestID": "AGT-REQ-2026-001",
+                "resultCode": 0,
+                "documentStatusList": [
+                    { "documentNo": "FT 2026/1", "documentStatus": "V", "errorList": [] }
+                ]
+            }
+        }"#;
+        let parsed = parse_status_callback_body(nested).expect("nested válido");
+        assert_eq!(parsed.request_id.as_deref(), Some("AGT-REQ-2026-001"));
+        assert_eq!(
+            parsed.tax_registration_number.as_deref(),
+            Some("5001234567")
+        );
+        assert_eq!(parsed.outcome.status, "VALIDATED");
+        assert_eq!(parsed.outcome.accepted_count, 1);
+        assert!(parsed.outcome.completed);
+
+        let single_doc = r#"{
+            "requestID": "AGT-REQ-2026-002",
+            "documentNo": "FT 2026/2",
+            "documentStatus": "I",
+            "errorList": [{ "idError": "E01", "descriptionError": "NIF inválido" }]
+        }"#;
+        let parsed_single = parse_status_callback_body(single_doc).expect("single doc válido");
+        assert_eq!(parsed_single.outcome.status, "REJECTED");
+        assert_eq!(parsed_single.outcome.result_code, Some(2));
+        assert_eq!(parsed_single.outcome.rejected_count, 1);
+        assert_eq!(parsed_single.outcome.document_statuses.len(), 1);
     }
 }

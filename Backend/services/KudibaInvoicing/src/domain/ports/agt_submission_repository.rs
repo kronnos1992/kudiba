@@ -135,6 +135,20 @@ pub trait AgtSubmissionRepository: Send + Sync {
         submission_id: Uuid,
     ) -> Result<Option<AgtSubmissionWithItems>, RepositoryError>;
 
+    async fn find_by_request_id(
+        &self,
+        session: &mut dyn DbSession,
+        tenant_id: Uuid,
+        request_id: &str,
+    ) -> Result<Option<AgtSubmissionRecord>, RepositoryError>;
+
+    async fn find_by_submission_uuid(
+        &self,
+        session: &mut dyn DbSession,
+        tenant_id: Uuid,
+        submission_uuid: Uuid,
+    ) -> Result<Option<AgtSubmissionRecord>, RepositoryError>;
+
     async fn list_by_tenant(
         &self,
         session: &mut dyn DbSession,

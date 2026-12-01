@@ -20,7 +20,7 @@ use crate::domain::ports::tenant_agt_key_repository::{
     StoredTenantAgtKey, TenantAgtKeyMetadata, TenantAgtKeyRepository,
 };
 use crate::domain::ports::tenant_repository::TenantRepository;
-use crate::infrastructure::agt::client::aggregate_batch_status;
+use crate::infrastructure::agt::client::{aggregate_batch_status, parse_status_callback_body};
 use crate::infrastructure::agt::worker::{
     build_dispatch_update, build_poll_update, resolve_tenant_document_signer,
 };
@@ -40,6 +40,20 @@ pub struct TenantElectronicInvoicingConfig {
     pub fe_enabled: bool,
     pub fe_adhesion_date: Option<DateTime<Utc>>,
     pub tenant_key_configured: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtCallbackProcessResult {
+    pub received: bool,
+    pub matched: bool,
+    pub updated: bool,
+    pub request_id: Option<String>,
+    pub submission_id: Option<Uuid>,
+    pub status: Option<String>,
+    pub accepted_count: usize,
+    pub rejected_count: usize,
+    pub message: String,
 }
 
 pub fn normalize_electronic_invoicing_mode(raw: &str) -> Result<&'static str, DomainError> {
@@ -446,6 +460,162 @@ impl SyncAgtUseCase {
             .ok_or_else(|| {
                 DomainError::invalid(format!("Submissão AGT '{submission_id}' não encontrada."))
             })
+    }
+
+    pub async fn process_agt_callback(
+        &self,
+        raw_body: &str,
+    ) -> Result<AgtCallbackProcessResult, DomainError> {
+        let parsed = parse_status_callback_body(raw_body)
+            .map_err(|err| DomainError::invalid(err.to_string()))?;
+
+        if parsed.request_id.is_none() && parsed.submission_uuid.is_none() {
+            return Err(DomainError::invalid(
+                "Callback AGT deve conter 'requestID' ou 'submissionUUID'.",
+            ));
+        }
+
+        let mut session = self.session_factory.open().await?;
+        let candidate_tenants = if let Some(nif) = parsed.tax_registration_number.as_deref() {
+            let by_nif = sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM kudiba_core.tenants \
+                 WHERE nif = $1 AND electronic_invoicing_mode = 'FE_ENABLED'",
+            )
+            .bind(nif)
+            .fetch_all(session.connection())
+            .await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+            if !by_nif.is_empty() {
+                by_nif
+            } else {
+                sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM kudiba_core.tenants \
+                     WHERE electronic_invoicing_mode = 'FE_ENABLED'",
+                )
+                .fetch_all(session.connection())
+                .await
+                .map_err(|e| DomainError::Persistence(e.to_string()))?
+            }
+        } else {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM kudiba_core.tenants \
+                 WHERE electronic_invoicing_mode = 'FE_ENABLED'",
+            )
+            .fetch_all(session.connection())
+            .await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?
+        };
+        drop(session);
+
+        for tenant_id in candidate_tenants {
+            let found = crate::config::with_tenant_context(Some(tenant_id), async {
+                let mut tenant_session = self.session_factory.open().await?;
+                if let Some(req_id) = parsed.request_id.as_deref() {
+                    if let Some(sub) = self
+                        .submission_repository
+                        .find_by_request_id(&mut *tenant_session, tenant_id, req_id)
+                        .await?
+                    {
+                        return Ok::<Option<AgtSubmissionRecord>, DomainError>(Some(sub));
+                    }
+                }
+                if let Some(sub_uuid) = parsed.submission_uuid {
+                    if let Some(sub) = self
+                        .submission_repository
+                        .find_by_submission_uuid(&mut *tenant_session, tenant_id, sub_uuid)
+                        .await?
+                    {
+                        return Ok(Some(sub));
+                    }
+                }
+                Ok(None)
+            })
+            .await?;
+
+            if let Some(existing) = found {
+                let already_terminal = matches!(
+                    existing.status.as_str(),
+                    "VALIDATED" | "PARTIALLY_VALIDATED" | "REJECTED" | "CANCELLED"
+                );
+                if already_terminal && !parsed.outcome.completed {
+                    tracing::info!(
+                        tenant_id = %tenant_id,
+                        submission_id = %existing.id,
+                        request_id = ?parsed.request_id,
+                        current_status = %existing.status,
+                        "Callback AGT não-terminal ignorado para submissão já concluída"
+                    );
+                    return Ok(AgtCallbackProcessResult {
+                        received: true,
+                        matched: true,
+                        updated: false,
+                        request_id: existing.request_id,
+                        submission_id: Some(existing.id),
+                        status: Some(existing.status),
+                        accepted_count: existing.accepted_count.max(0) as usize,
+                        rejected_count: existing.rejected_count.max(0) as usize,
+                        message: "Submissão já se encontra em estado final.".to_string(),
+                    });
+                }
+
+                let update =
+                    build_poll_update(existing.id, existing.total_documents, &parsed.outcome);
+                let new_status = update.status.clone();
+                let accepted_count = update.accepted_count.max(0) as usize;
+                let rejected_count = update.rejected_count.max(0) as usize;
+
+                crate::config::with_tenant_context(Some(tenant_id), async {
+                    let mut tenant_session = self.session_factory.open().await?;
+                    self.submission_repository
+                        .update_after_poll(&mut *tenant_session, &update)
+                        .await?;
+                    Ok::<(), DomainError>(())
+                })
+                .await?;
+
+                tracing::info!(
+                    tenant_id = %tenant_id,
+                    submission_id = %existing.id,
+                    request_id = ?parsed.request_id,
+                    status = %new_status,
+                    result_code = ?parsed.outcome.result_code,
+                    accepted_count,
+                    rejected_count,
+                    "Estado de submissão AGT atualizado via callback HTTP POST"
+                );
+
+                return Ok(AgtCallbackProcessResult {
+                    received: true,
+                    matched: true,
+                    updated: true,
+                    request_id: parsed.request_id.or(existing.request_id),
+                    submission_id: Some(existing.id),
+                    status: Some(new_status),
+                    accepted_count,
+                    rejected_count,
+                    message: "Callback AGT processado com sucesso.".to_string(),
+                });
+            }
+        }
+
+        tracing::warn!(
+            request_id = ?parsed.request_id,
+            submission_uuid = ?parsed.submission_uuid,
+            "Callback AGT recebido sem submissão correspondente em organizações FE_ENABLED"
+        );
+
+        Ok(AgtCallbackProcessResult {
+            received: true,
+            matched: false,
+            updated: false,
+            request_id: parsed.request_id,
+            submission_id: None,
+            status: None,
+            accepted_count: 0,
+            rejected_count: 0,
+            message: "Notificação recebida; nenhuma submissão correspondente encontrada."
+                .to_string(),
+        })
     }
 
     pub async fn retry_submission(

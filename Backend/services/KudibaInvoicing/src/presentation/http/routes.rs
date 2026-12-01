@@ -291,6 +291,14 @@ pub fn router(state: AppState) -> Router {
             post(retry_agt_submission_handler),
         )
         .route(
+            "/api/v1/agt/callback",
+            post(agt_callback_handler).get(agt_callback_probe_handler),
+        )
+        .route(
+            "/api/facturacaoelectronica/callback",
+            post(agt_callback_handler).get(agt_callback_probe_handler),
+        )
+        .route(
             "/api/v1/fiscal/agt/key",
             get(get_agt_tenant_key_handler)
                 .put(upsert_agt_tenant_key_handler)
@@ -3924,6 +3932,71 @@ async fn retry_agt_submission_handler(
 
     match state.sync_agt.retry_submission(tenant_id, id).await {
         Ok(submission) => (StatusCode::OK, Json(submission)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AgtCallbackQuery {
+    token: Option<String>,
+}
+
+fn constant_time_str_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (lhs, rhs)| acc | (lhs ^ rhs))
+            == 0
+}
+
+async fn agt_callback_probe_handler() -> Json<serde_json::Value> {
+    Json(json!({
+        "status": "ready",
+        "service": "Kudiba ERP — Callback Facturação Electrónica AGT",
+        "endpoint": "/api/v1/agt/callback",
+        "method": "POST"
+    }))
+}
+
+async fn agt_callback_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AgtCallbackQuery>,
+    body: String,
+) -> Response {
+    if let Some(expected_token) = state.config.agt_callback_token.as_deref() {
+        let provided = headers
+            .get("X-AGT-Callback-Token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                headers
+                    .get(axum::http::header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.strip_prefix("Bearer "))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .or_else(|| {
+                query
+                    .token
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            });
+
+        if !provided.is_some_and(|token| constant_time_str_eq(expected_token, token)) {
+            return ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "Token de autenticação do callback AGT ausente ou inválido.",
+            )
+            .into_response();
+        }
+    }
+
+    match state.sync_agt.process_agt_callback(&body).await {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
         Err(err) => domain_error(err),
     }
 }

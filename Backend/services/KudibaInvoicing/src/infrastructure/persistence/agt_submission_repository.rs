@@ -18,6 +18,26 @@ const SELECT_SUBMISSION_BY_ID: &str =
      FROM kudiba_core.agt_submissions \
      WHERE tenant_id = $1 AND id = $2";
 
+const SELECT_SUBMISSION_BY_REQUEST_ID: &str =
+    "SELECT id, tenant_id, submission_uuid, request_id, fiscal_year, fiscal_month, status, \
+     result_code, total_documents, accepted_count, rejected_count, retry_count, max_retries, \
+     next_retry_at, last_error, error_list, submitted_at, last_polled_at, completed_at, \
+     created_at, updated_at \
+     FROM kudiba_core.agt_submissions \
+     WHERE tenant_id = $1 AND request_id = $2 \
+     ORDER BY created_at DESC \
+     LIMIT 1";
+
+const SELECT_SUBMISSION_BY_UUID: &str =
+    "SELECT id, tenant_id, submission_uuid, request_id, fiscal_year, fiscal_month, status, \
+     result_code, total_documents, accepted_count, rejected_count, retry_count, max_retries, \
+     next_retry_at, last_error, error_list, submitted_at, last_polled_at, completed_at, \
+     created_at, updated_at \
+     FROM kudiba_core.agt_submissions \
+     WHERE tenant_id = $1 AND submission_uuid = $2 \
+     ORDER BY created_at DESC \
+     LIMIT 1";
+
 const SELECT_ITEMS_BY_SUBMISSION: &str =
     "SELECT id, submission_id, tenant_id, invoice_id, document_number, status, \
      agt_document_status, error_list, updated_at \
@@ -332,6 +352,42 @@ impl AgtSubmissionRepository for PgAgtSubmissionRepository {
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Some(AgtSubmissionWithItems { submission, items }))
+    }
+
+    async fn find_by_request_id(
+        &self,
+        session: &mut dyn DbSession,
+        tenant_id: Uuid,
+        request_id: &str,
+    ) -> Result<Option<AgtSubmissionRecord>, RepositoryError> {
+        let Some(row) = sqlx::query(SELECT_SUBMISSION_BY_REQUEST_ID)
+            .bind(tenant_id)
+            .bind(request_id)
+            .fetch_optional(session.connection())
+            .await?
+        else {
+            return Ok(None);
+        };
+
+        Self::map_submission(&row).map(Some)
+    }
+
+    async fn find_by_submission_uuid(
+        &self,
+        session: &mut dyn DbSession,
+        tenant_id: Uuid,
+        submission_uuid: Uuid,
+    ) -> Result<Option<AgtSubmissionRecord>, RepositoryError> {
+        let Some(row) = sqlx::query(SELECT_SUBMISSION_BY_UUID)
+            .bind(tenant_id)
+            .bind(submission_uuid)
+            .fetch_optional(session.connection())
+            .await?
+        else {
+            return Ok(None);
+        };
+
+        Self::map_submission(&row).map(Some)
     }
 
     async fn list_by_tenant(

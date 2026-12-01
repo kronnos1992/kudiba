@@ -176,6 +176,18 @@ pub fn create_router(
         // não podem ser forjados por sistemas externos.
         .layer(axum_mw::from_fn(sanitize_middleware));
 
+    let agt_callback_routes = Router::new()
+        .route("/api/v1/agt/callback", any(forward_to_fiscal))
+        .route(
+            "/api/facturacaoelectronica/callback",
+            any(forward_to_fiscal),
+        )
+        .layer(axum_mw::from_fn_with_state(
+            state.clone(),
+            rate_limit_middleware,
+        ))
+        .layer(axum_mw::from_fn(sanitize_middleware));
+
     // =========================================================================
     // ROTAS PROTEGIDAS DO ENTRYPOINT (REVERSE PROXY)
     // =========================================================================
@@ -272,6 +284,7 @@ pub fn create_router(
         .merge(docs_routes)
         .merge(auth_routes)
         .merge(integration_webhook_routes)
+        .merge(agt_callback_routes)
         .merge(api_routes)
         .with_state(state.clone())
         // Camadas globais de rede e transporte

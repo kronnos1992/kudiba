@@ -91,6 +91,10 @@ pub fn is_public_path(path: &str) -> bool {
         return true;
     }
 
+    if clean == "/api/v1/agt/callback" || clean == "/api/facturacaoelectronica/callback" {
+        return true;
+    }
+
     // Autenticação Pública e JWKS
     if clean == "/auth/login"
         || clean == "/auth/refresh"
@@ -177,5 +181,16 @@ mod tests {
                 "{path} expõe topologia interna e não pode ser pública"
             );
         }
+    }
+
+    #[test]
+    fn callback_agt_fica_publico_no_gateway() {
+        for path in [
+            "/api/v1/agt/callback",
+            "/api/facturacaoelectronica/callback",
+        ] {
+            assert!(is_public_path(path), "{path} deve ser pública para a AGT");
+        }
+        assert!(!is_public_path("/api/v1/fiscal/agt/sync"));
     }
 }
