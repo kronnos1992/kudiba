@@ -14,7 +14,7 @@ from src.config import get_settings
 from src.domain.error import DomainError
 from src.presentation.http.error_handlers import domain_error_handler
 from src.presentation.http.gateway_signature import install_gateway_signature_middleware
-from src.presentation.http.routes import create_backoffice_router
+from src.presentation.http.routes import create_backoffice_router, create_public_website_router
 from src.state import create_app_state
 
 settings = get_settings()
@@ -169,6 +169,55 @@ async def lifespan(app: FastAPI):
             )
     except Exception as e:
         logger.warning("Migração automática da trilha de auditoria ignorada: %s", e)
+
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("CREATE SCHEMA IF NOT EXISTS kudiba_backoffice"))
+            await conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS kudiba_backoffice.website_content ("
+                    "slug VARCHAR(64) PRIMARY KEY DEFAULT 'default', "
+                    "content JSONB NOT NULL DEFAULT '{}'::jsonb, "
+                    "updated_by VARCHAR(255), "
+                    "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
+                    ")"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS kudiba_backoffice.website_leads ("
+                    "id UUID PRIMARY KEY DEFAULT gen_random_uuid(), "
+                    "kind VARCHAR(24) NOT NULL DEFAULT 'DEMO' "
+                    "CHECK (kind IN ('DEMO', 'CALLBACK', 'NEWSLETTER')), "
+                    "name VARCHAR(255), "
+                    "company VARCHAR(255), "
+                    "nif VARCHAR(32), "
+                    "phone VARCHAR(64), "
+                    "email VARCHAR(255), "
+                    "province VARCHAR(128), "
+                    "interest VARCHAR(255), "
+                    "status VARCHAR(24) NOT NULL DEFAULT 'NEW' "
+                    "CHECK (status IN ('NEW', 'CONTACTED', 'CONVERTED', 'ARCHIVED')), "
+                    "notes TEXT, "
+                    "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), "
+                    "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
+                    ")"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_website_leads_status "
+                    "ON kudiba_backoffice.website_leads(status)"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_website_leads_created "
+                    "ON kudiba_backoffice.website_leads(created_at DESC)"
+                )
+            )
+    except Exception as e:
+        logger.warning("Migração automática das tabelas do website CMS ignorada: %s", e)
 
     async with auth_engine.begin() as conn:
         await conn.execute(text(_TENANT_SCHEMA_ALTER))
@@ -346,8 +395,11 @@ async def readiness_check():
 
 
 backoffice_router = create_backoffice_router()
+public_website_router = create_public_website_router()
 app.include_router(backoffice_router, prefix="/api/v1/backoffice")
 app.include_router(backoffice_router, prefix="/backoffice", include_in_schema=False)
+app.include_router(public_website_router, prefix="/api/v1/public/website")
+app.include_router(public_website_router, prefix="/public/website", include_in_schema=False)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ use axum::{
     http::{header::CONTENT_TYPE, StatusCode},
     middleware as axum_mw,
     response::{Html, IntoResponse, Json, Redirect, Response},
-    routing::{any, get},
+    routing::{any, get, post},
     Router,
 };
 use chrono::Utc;
@@ -188,6 +188,15 @@ pub fn create_router(
         ))
         .layer(axum_mw::from_fn(sanitize_middleware));
 
+    let public_website_routes = Router::new()
+        .route("/api/v1/public/website/content", get(forward_to_backoffice))
+        .route("/api/v1/public/website/leads", post(forward_to_backoffice))
+        .layer(axum_mw::from_fn_with_state(
+            state.clone(),
+            rate_limit_middleware,
+        ))
+        .layer(axum_mw::from_fn(sanitize_middleware));
+
     // =========================================================================
     // ROTAS PROTEGIDAS DO ENTRYPOINT (REVERSE PROXY)
     // =========================================================================
@@ -285,6 +294,7 @@ pub fn create_router(
         .merge(auth_routes)
         .merge(integration_webhook_routes)
         .merge(agt_callback_routes)
+        .merge(public_website_routes)
         .merge(api_routes)
         .with_state(state.clone())
         // Camadas globais de rede e transporte

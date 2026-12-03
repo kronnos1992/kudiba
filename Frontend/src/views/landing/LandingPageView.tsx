@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { MotionConfig } from 'framer-motion';
+import { websiteApi } from '../../api/website';
+import type { WebsiteContent } from '../../types/website';
+import { DEFAULT_WEBSITE_CONTENT } from './defaultWebsiteContent';
 import { LandingNavbar } from './components/LandingNavbar';
 import { HeroSection } from './components/HeroSection';
+import { ClientsSection } from './components/ClientsSection';
 import { QuickActionRail } from './components/QuickActionRail';
 import { SolutionsByAudienceSection } from './components/SolutionsByAudienceSection';
 import { ComparisonSection } from './components/ComparisonSection';
@@ -17,6 +23,7 @@ import { LandingFooter } from './components/LandingFooter';
 
 interface LandingPageViewProps {
   onOpenLogin: () => void;
+  previewContent?: WebsiteContent;
 }
 
 const scrollToSection = (id: string) => {
@@ -24,10 +31,24 @@ const scrollToSection = (id: string) => {
   if (el) el.scrollIntoView({ behavior: 'smooth' });
 };
 
-export const LandingPageView: React.FC<LandingPageViewProps> = ({ onOpenLogin }) => {
+export const LandingPageView: React.FC<LandingPageViewProps> = ({
+  onOpenLogin,
+  previewContent,
+}) => {
   const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
   const [selectedPlanDetails, setSelectedPlanDetails] = useState('');
   const [activeModule, setActiveModule] = useState<LandingModuleId>('invoicing');
+
+  const { data: liveContent } = useQuery({
+    queryKey: ['public-website-content'],
+    queryFn: websiteApi.getPublicContent,
+    enabled: !previewContent,
+    staleTime: 60_000,
+    placeholderData: DEFAULT_WEBSITE_CONTENT,
+  });
+
+  const content = previewContent ?? liveContent ?? DEFAULT_WEBSITE_CONTENT;
+  const { sections } = content;
 
   const handleOpenDemoWithPlan = (plan: string) => {
     setSelectedPlanDetails(plan);
@@ -35,7 +56,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({ onOpenLogin })
   };
 
   const handleOpenGeneralDemo = () => {
-    setSelectedPlanDetails('Demonstração Geral do Kudiba ERP');
+    setSelectedPlanDetails('Demonstração do Kudiba ERP');
     setIsDemoModalOpen(true);
   };
 
@@ -45,54 +66,101 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({ onOpenLogin })
   };
 
   return (
-    <div id="topo" className="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans selection:bg-emerald-700 selection:text-white transition-colors duration-200">
-      <LandingNavbar
-        onOpenLogin={onOpenLogin}
-        onOpenDemo={handleOpenGeneralDemo}
-        onSelectModule={handleSelectModule}
-      />
-
-      <QuickActionRail
-        onOpenDemo={handleOpenGeneralDemo}
-        onRequestCallback={handleOpenDemoWithPlan}
-      />
-
-      <main>
-        <HeroSection onOpenDemo={handleOpenGeneralDemo} onOpenLogin={onOpenLogin} />
-
-        <SolutionsByAudienceSection
+    <MotionConfig reducedMotion="user">
+      <div
+        id="topo"
+        className="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans selection:bg-emerald-700 selection:text-white transition-colors duration-300 ease-in-out"
+      >
+        <LandingNavbar
+          brand={content.brand}
+          onOpenLogin={onOpenLogin}
+          onOpenDemo={handleOpenGeneralDemo}
           onSelectModule={handleSelectModule}
+        />
+
+        {!previewContent && (
+          <QuickActionRail
+            brand={content.brand}
+            onOpenDemo={handleOpenGeneralDemo}
+            onRequestCallback={handleOpenDemoWithPlan}
+          />
+        )}
+
+        <main>
+          <HeroSection
+            hero={content.hero}
+            onOpenDemo={handleOpenGeneralDemo}
+            onOpenLogin={onOpenLogin}
+          />
+
+          {sections.clients && (
+            <ClientsSection
+              section={content.clientsSection}
+              onOpenDemo={handleOpenGeneralDemo}
+            />
+          )}
+
+          {sections.solutions && (
+            <SolutionsByAudienceSection
+              onSelectModule={handleSelectModule}
+              onOpenDemo={handleOpenGeneralDemo}
+            />
+          )}
+
+          {sections.features && (
+            <FeaturesShowcaseSection
+              section={content.modulesSection}
+              activeTab={activeModule}
+              onSelectTab={setActiveModule}
+            />
+          )}
+
+          {sections.calculator && (
+            <TcoCalculatorSection onOpenDemoWithPlan={handleOpenDemoWithPlan} />
+          )}
+
+          {sections.comparison && <ComparisonSection />}
+
+          {sections.agtCompliance && (
+            <AgtComplianceSection agtCertNumber={content.brand.agtCertNumber} />
+          )}
+
+          {sections.pricing && (
+            <PricingSection
+              section={content.pricingSection}
+              onSelectPlan={handleOpenDemoWithPlan}
+            />
+          )}
+
+          {sections.accountants && (
+            <AccountantsPartnerSection
+              onJoinProgram={() => handleOpenDemoWithPlan('Programa Gratuito para Contabilistas')}
+            />
+          )}
+
+          {sections.news && (
+            <NewsSection section={content.newsSection} onNavigate={scrollToSection} />
+          )}
+
+          {sections.newsletter && <NewsletterSection isPreview={Boolean(previewContent)} />}
+
+          {sections.faq && <FaqSection section={content.faqSection} />}
+        </main>
+
+        <LandingFooter
+          brand={content.brand}
+          onOpenLogin={onOpenLogin}
           onOpenDemo={handleOpenGeneralDemo}
         />
 
-        <TcoCalculatorSection onOpenDemoWithPlan={handleOpenDemoWithPlan} />
-
-        <ComparisonSection />
-
-        <FeaturesShowcaseSection activeTab={activeModule} onSelectTab={setActiveModule} />
-
-        <AgtComplianceSection />
-
-        <PricingSection onSelectPlan={handleOpenDemoWithPlan} />
-
-        <AccountantsPartnerSection
-          onJoinProgram={() => handleOpenDemoWithPlan('Programa de Parceria para Contabilistas (OPCA)')}
+        <LeadCaptureModal
+          isOpen={isDemoModalOpen}
+          onClose={() => setIsDemoModalOpen(false)}
+          initialPlan={selectedPlanDetails}
+          whatsappNumber={content.brand.whatsappNumber}
+          isPreview={Boolean(previewContent)}
         />
-
-        <NewsSection onNavigate={scrollToSection} />
-
-        <NewsletterSection />
-
-        <FaqSection />
-      </main>
-
-      <LandingFooter onOpenLogin={onOpenLogin} onOpenDemo={handleOpenGeneralDemo} />
-
-      <LeadCaptureModal
-        isOpen={isDemoModalOpen}
-        onClose={() => setIsDemoModalOpen(false)}
-        initialPlan={selectedPlanDetails}
-      />
-    </div>
+      </div>
+    </MotionConfig>
   );
 };

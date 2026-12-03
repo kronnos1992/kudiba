@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   Network,
   Building2,
+  Globe,
   X,
   ChevronLeft,
   ChevronRight,
@@ -36,7 +37,8 @@ export type ModuleKey =
   | 'mobile'
   | 'integrations'
   | 'settings'
-  | 'clients';
+  | 'clients'
+  | 'website';
 
 interface SidebarProps {
   activeModule: ModuleKey;
@@ -128,6 +130,7 @@ const NAV_SECTIONS: NavSection[] = [
         { key: 'settings', label: 'Configurações & SAF-T', icon: Settings },
         { key: 'mobile', label: 'Modo Mobile / PWA', icon: Smartphone },
         { key: 'clients', label: 'Clientes & Licenças', icon: Building2 },
+        { key: 'website', label: 'Gestão do Website', icon: Globe },
       ],
     },
   },
@@ -152,7 +155,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
     if (isCashierOnly) {
       return item.key === 'pos';
     }
-    if (item.key === 'clients') {
+    if (item.key === 'clients' || item.key === 'website') {
       return isSuperadmin;
     }
     const licenseKey = LICENSE_PARENT_MODULE[item.key];

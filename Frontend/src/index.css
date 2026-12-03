@@ -114,27 +114,27 @@
   }
 
   .landing-eyebrow {
-    @apply text-[11px] font-bold uppercase tracking-[0.2em] text-kudiba-primary dark:text-emerald-400;
+    @apply inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-kudiba-primary dark:text-emerald-400;
   }
 
   .landing-title {
-    @apply mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-white;
+    @apply mt-2.5 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl dark:text-white;
   }
 
   .landing-card {
-    @apply rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900;
+    @apply rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-all duration-300 ease-in-out hover:-translate-y-1 hover:border-emerald-500/40 hover:shadow-lg hover:shadow-emerald-950/5 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-emerald-500/50 dark:hover:shadow-emerald-950/30;
   }
 
   .landing-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md bg-kudiba-primary px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-kudiba-primary-dark dark:bg-emerald-700 dark:hover:bg-emerald-600;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-kudiba-primary px-5 py-3 text-sm font-bold text-white shadow-sm shadow-emerald-900/15 transition-all duration-300 ease-in-out hover:-translate-y-0.5 hover:bg-kudiba-primary-dark hover:shadow-md hover:shadow-emerald-900/25 active:translate-y-0 dark:bg-emerald-600 dark:hover:bg-emerald-500;
   }
 
   .landing-btn-outline {
-    @apply inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-800 transition hover:border-kudiba-primary hover:text-kudiba-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-400;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-800 transition-all duration-300 ease-in-out hover:-translate-y-0.5 hover:border-kudiba-primary hover:bg-emerald-50/50 hover:text-kudiba-primary active:translate-y-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400;
   }
 
   .landing-text-link {
-    @apply inline-flex items-center gap-1.5 text-xs font-bold text-kudiba-primary transition hover:text-kudiba-primary-dark dark:text-emerald-400 dark:hover:text-emerald-300;
+    @apply inline-flex items-center gap-1.5 text-xs font-bold text-kudiba-primary transition-all duration-300 ease-in-out hover:gap-2.5 hover:text-kudiba-primary-dark dark:text-emerald-400 dark:hover:text-emerald-300;
   }
 }
 

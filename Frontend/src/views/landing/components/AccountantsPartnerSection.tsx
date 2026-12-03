@@ -1,109 +1,131 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import { FileSpreadsheet, CheckCircle2, Users2, Landmark } from 'lucide-react';
+import { EASE_IN_OUT, VIEWPORT_CONFIG, fadeUpVariants, tapPress } from './motionConfig';
 
 interface AccountantsPartnerSectionProps {
   onJoinProgram: () => void;
 }
 
+const sampleClients = [
+  {
+    name: 'D’FASCONTAS - Prestações de Serviços, Lda',
+    meta: 'Luanda • SAF-T Mensal',
+    badge: 'Validado',
+  },
+  {
+    name: 'Farmácia Saúde Viva, Lda',
+    meta: 'Luanda • PGC Classes 0-8',
+    badge: 'Balancete pronto',
+  },
+  {
+    name: 'TransKwanza Logística, Lda',
+    meta: 'Luanda • Folha Salarial',
+    badge: 'IRT & INSS 100%',
+  },
+];
+
 export const AccountantsPartnerSection: React.FC<AccountantsPartnerSectionProps> = ({ onJoinProgram }) => {
   return (
-    <section id="contabilistas" className="py-16 sm:py-24 bg-white dark:bg-slate-950 border-b border-slate-200/90 dark:border-slate-800/90">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-lg bg-slate-900 p-8 sm:p-12 lg:p-16 text-white border border-slate-800 shadow-xl">
-          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+    <section
+      id="contabilistas"
+      className="border-b border-slate-200/90 bg-white py-16 dark:border-slate-800/90 dark:bg-slate-950 sm:py-24"
+    >
+      <div className="landing-container">
+        <motion.div
+          variants={fadeUpVariants}
+          initial="hidden"
+          whileInView="visible"
+          viewport={VIEWPORT_CONFIG}
+          className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 p-8 text-white shadow-2xl sm:p-12 lg:p-14"
+        >
+          <div
+            className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-emerald-500/15 blur-3xl"
+            aria-hidden="true"
+          />
+
+          <div className="relative grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-3.5 py-1.5 text-xs font-bold text-emerald-300">
                 <Landmark className="h-4 w-4" />
-                <span>Parceria para Gabinetes e Peritos Contabilistas (OPCA)</span>
+                <span>Parceria Gratuita · Contabilistas (OPCA)</span>
               </div>
 
-              <h2 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl leading-tight">
-                É Contabilista ou Perito Contabilista? <br />
-                <span className="text-emerald-400">
-                  Aceda gratuitamente aos dados fiscais dos seus clientes.
-                </span>
+              <h2 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
+                É Contabilista? <br />
+                <span className="text-emerald-400">Aceda de graça às contas dos seus clientes.</span>
               </h2>
 
-              <p className="mt-4 text-sm sm:text-base text-slate-300 leading-relaxed">
-                O Kudiba ERP disponibiliza uma área exclusiva para gabinetes de contabilidade. Simplifique o fecho mensal e a entrega das obrigações fiscais sem perdas de tempo.
+              <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
+                Feche o mês muito mais depressa. Receba faturas, extratos e SAF-T prontos no seu painel, sem pedir papéis ou ficheiros por WhatsApp.
               </p>
 
-              <div className="mt-6 space-y-3.5 text-xs sm:text-sm text-slate-200">
+              <div className="mt-6 space-y-3.5 text-xs text-slate-200 sm:text-sm">
                 <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                   <span>
-                    <strong>Perfil de Auditor Gratuito:</strong> Aceda a extratos, faturas e lançamentos dos seus clientes sem qualquer custo de subscrição para o seu gabinete.
+                    <strong>Conta de auditor grátis:</strong> entre nas empresas dos seus clientes sem pagar nada.
                   </span>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                   <span>
-                    <strong>Ficheiro SAF-T (AO) Sem Falhas:</strong> Emissão validada contra as regras oficiais, eliminando o retrabalho no portal tributário.
+                    <strong>SAF-T pronto a entregar:</strong> validado para não dar erro no portal da AGT.
                   </span>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                   <span>
-                    <strong>Plano Geral de Contabilidade (PGC):</strong> Mapas contabilísticos, balancetes de 4 e 6 colunas prontos para o fecho do Modelo 1.
+                    <strong>Balancetes e mapas do PGC:</strong> tudo organizado para fechar o Modelo 1 sem stress.
                   </span>
                 </div>
               </div>
 
               <div className="mt-8 flex flex-wrap gap-4">
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ y: -2 }}
+                  whileTap={tapPress}
+                  transition={{ duration: 0.22, ease: EASE_IN_OUT }}
                   onClick={onJoinProgram}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 text-xs sm:text-sm font-bold text-white hover:bg-emerald-500 active:scale-[0.99] transition shadow-md"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 text-xs font-bold text-white shadow-lg shadow-emerald-950/30 transition-colors duration-300 ease-in-out hover:bg-emerald-500 sm:text-sm"
                 >
                   <Users2 className="h-4 w-4" />
-                  <span>Aderir ao Programa de Parceiros Kudiba</span>
-                </button>
+                  <span>Quero o acesso grátis</span>
+                </motion.button>
               </div>
             </div>
 
-            <div className="lg:col-span-5 rounded-2xl border border-slate-800 bg-slate-950/80 p-6">
-              <h3 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-4 flex items-center gap-2">
+            <div className="rounded-2xl border border-white/10 bg-slate-950/75 p-6 backdrop-blur lg:col-span-5">
+              <h3 className="mb-4 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
                 <FileSpreadsheet className="h-4 w-4" />
-                Área de Trabalho do Contabilista
+                Painel do Contabilista
               </h3>
               <div className="space-y-3 text-xs">
-                <div className="rounded-xl bg-slate-900 p-3.5 flex justify-between items-center border border-slate-800">
-                  <div>
-                    <p className="font-bold text-white">Comércio & Distribuição Luanda, Lda</p>
-                    <p className="text-[11px] text-slate-400">NIF 5418290192 • SAF-T Mensal</p>
-                  </div>
-                  <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-bold text-emerald-400 text-[10px]">
-                    Validado
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-slate-900 p-3.5 flex justify-between items-center border border-slate-800">
-                  <div>
-                    <p className="font-bold text-white">Indústria & Serviços Benguela, SA</p>
-                    <p className="text-[11px] text-slate-400">NIF 5001289381 • PGC Classes 0-8</p>
-                  </div>
-                  <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-bold text-emerald-400 text-[10px]">
-                    Balancete 6 Col.
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-slate-900 p-3.5 flex justify-between items-center border border-slate-800">
-                  <div>
-                    <p className="font-bold text-white">Rede Alimentar Huambo, Lda</p>
-                    <p className="text-[11px] text-slate-400">NIF 5491028472 • Folha Salarial</p>
-                  </div>
-                  <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-bold text-emerald-400 text-[10px]">
-                    IRT & INSS 100%
-                  </span>
-                </div>
+                {sampleClients.map((client) => (
+                  <motion.div
+                    key={client.name}
+                    whileHover={{ x: 4 }}
+                    transition={{ duration: 0.24, ease: EASE_IN_OUT }}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-3.5 transition-colors duration-200 ease-in-out hover:border-emerald-500/40"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-white">{client.name}</p>
+                      <p className="text-[11px] text-slate-400">{client.meta}</p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                      {client.badge}
+                    </span>
+                  </motion.div>
+                ))}
               </div>
 
-              <p className="mt-4 text-[11px] text-slate-400 text-center">
-                Alterne entre empresas clientes com um clique no mesmo portal de auditoria.
+              <p className="mt-4 text-center text-[11px] text-slate-400">
+                Troque de empresa cliente com um clique, tudo no mesmo sítio.
               </p>
             </div>
           </div>
-        </div>
+        </motion.div>
       </div>
     </section>
   );

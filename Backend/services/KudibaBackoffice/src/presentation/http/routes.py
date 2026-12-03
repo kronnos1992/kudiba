@@ -2,7 +2,7 @@ import ipaddress
 import logging
 import uuid
 from datetime import date
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
@@ -14,6 +14,7 @@ from src.application.dto import (
     UpdateClientCommand,
 )
 from src.domain.modules import BILLABLE_MODULES
+from src.domain.website_defaults import DEFAULT_WEBSITE_CONTENT, merge_website_content
 from src.presentation.http.deps import (
     SecurityContext,
     get_app_state,
@@ -77,6 +78,26 @@ class RenewLicenseHttpRequest(BaseModel):
     plan: Optional[str] = Field(None, max_length=32)
     seats: Optional[int] = Field(None, ge=1, le=100000)
     notes: Optional[str] = None
+
+
+class WebsiteContentUpdateRequest(BaseModel):
+    content: Dict[str, Any] = Field(..., description="Estrutura JSON completa do website público")
+
+
+class CreateWebsiteLeadHttpRequest(BaseModel):
+    kind: Literal["DEMO", "CALLBACK", "NEWSLETTER"] = "DEMO"
+    name: Optional[str] = Field(None, max_length=255)
+    company: Optional[str] = Field(None, max_length=255)
+    nif: Optional[str] = Field(None, max_length=32)
+    phone: Optional[str] = Field(None, max_length=64)
+    email: Optional[EmailStr] = None
+    province: Optional[str] = Field(None, max_length=128)
+    interest: Optional[str] = Field(None, max_length=255)
+
+
+class UpdateWebsiteLeadHttpRequest(BaseModel):
+    status: Optional[Literal["NEW", "CONTACTED", "CONVERTED", "ARCHIVED"]] = None
+    notes: Optional[str] = Field(None, max_length=2000)
 
 
 def extract_actor(request: Request, sec: Optional[SecurityContext]) -> Tuple[Optional[str], Optional[str], Optional[str]]:
@@ -541,5 +562,228 @@ def create_backoffice_router() -> APIRouter:
             action=action,
         )
         return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    @router.get(
+        "/website/content",
+        summary="Consultar Conteúdo do Website (Admin)",
+        description="Devolve a configuração editável do website público e metadados da última publicação.",
+    )
+    async def get_admin_website_content(
+        request: Request,
+        _: SecurityContext = Depends(require_platform_admin),
+    ):
+        app_state = get_app_state(request)
+        stored = (
+            await app_state.website_content_repo.get_content()
+            if app_state.website_content_repo
+            else None
+        )
+        return {
+            "content": merge_website_content(stored["content"] if stored else None),
+            "updated_by": stored["updated_by"] if stored else None,
+            "updated_at": stored["updated_at"] if stored else None,
+        }
+
+    @router.put(
+        "/website/content",
+        summary="Publicar Alterações no Website",
+        description="Guarda e publica o conteúdo do website público sem necessidade de alterar código.",
+    )
+    async def update_admin_website_content(
+        req: WebsiteContentUpdateRequest,
+        request: Request,
+        sec: SecurityContext = Depends(require_platform_admin),
+    ):
+        app_state = get_app_state(request)
+        if not app_state.website_content_repo:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Repositório do CMS do website indisponível.",
+            )
+        _, actor_name, _ = extract_actor(request, sec)
+        merged = merge_website_content(req.content)
+        saved = await app_state.website_content_repo.save_content(
+            merged, updated_by=actor_name or "admin"
+        )
+        await record_audit(
+            app_state,
+            tenant_id=uuid.UUID("00000000-0000-0000-0000-000000000000"),
+            module="BACKOFFICE",
+            action="ATUALIZACAO_CONTEUDO_WEBSITE",
+            entity_type="WEBSITE_CONTENT",
+            entity_id="default",
+            document_reference="WEBSITE-CMS",
+            request=request,
+            sec=sec,
+            details={
+                "clients_count": len(merged.get("clientsSection", {}).get("items", [])),
+                "plans_count": len(merged.get("pricingSection", {}).get("plans", [])),
+            },
+        )
+        return {
+            "content": merge_website_content(saved["content"]),
+            "updated_by": saved["updated_by"],
+            "updated_at": saved["updated_at"],
+        }
+
+    @router.post(
+        "/website/content/reset",
+        summary="Repor Conteúdo Padrão do Website",
+        description="Repõe o website público para o conteúdo original de fábrica.",
+    )
+    async def reset_admin_website_content(
+        request: Request,
+        sec: SecurityContext = Depends(require_platform_admin),
+    ):
+        app_state = get_app_state(request)
+        if app_state.website_content_repo:
+            await app_state.website_content_repo.delete_content()
+        await record_audit(
+            app_state,
+            tenant_id=uuid.UUID("00000000-0000-0000-0000-000000000000"),
+            module="BACKOFFICE",
+            action="REPOSICAO_CONTEUDO_WEBSITE",
+            entity_type="WEBSITE_CONTENT",
+            entity_id="default",
+            document_reference="WEBSITE-CMS",
+            request=request,
+            sec=sec,
+        )
+        return {
+            "content": merge_website_content(DEFAULT_WEBSITE_CONTENT),
+            "updated_by": None,
+            "updated_at": None,
+        }
+
+    @router.get(
+        "/website/leads",
+        summary="Listar Pedidos de Contacto & Newsletter",
+        description="Lista pedidos de demonstração, chamadas e subscrições da newsletter enviados pelo website.",
+    )
+    async def list_website_leads(
+        request: Request,
+        kind: Optional[str] = Query(None, description="DEMO | CALLBACK | NEWSLETTER"),
+        status_filter: Optional[str] = Query(None, alias="status", description="NEW | CONTACTED | CONVERTED | ARCHIVED"),
+        limit: int = Query(100, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+        _: SecurityContext = Depends(require_platform_admin),
+    ):
+        app_state = get_app_state(request)
+        if not app_state.website_lead_repo:
+            return []
+        return await app_state.website_lead_repo.list_leads(
+            kind=kind, status=status_filter, limit=limit, offset=offset
+        )
+
+    @router.patch(
+        "/website/leads/{lead_id}",
+        summary="Actualizar Estado de Lead do Website",
+    )
+    async def update_website_lead(
+        lead_id: uuid.UUID,
+        req: UpdateWebsiteLeadHttpRequest,
+        request: Request,
+        _: SecurityContext = Depends(require_platform_admin),
+    ):
+        app_state = get_app_state(request)
+        if not app_state.website_lead_repo:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Repositório de leads indisponível.",
+            )
+        updated = await app_state.website_lead_repo.update_lead(
+            lead_id, status=req.status, notes=req.notes
+        )
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pedido de contacto não encontrado.",
+            )
+        return updated
+
+    @router.delete(
+        "/website/leads/{lead_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        summary="Remover Lead do Website",
+    )
+    async def delete_website_lead(
+        lead_id: uuid.UUID,
+        request: Request,
+        _: SecurityContext = Depends(require_platform_admin),
+    ):
+        app_state = get_app_state(request)
+        if not app_state.website_lead_repo:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Repositório de leads indisponível.",
+            )
+        deleted = await app_state.website_lead_repo.delete_lead(lead_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pedido de contacto não encontrado.",
+            )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    return router
+
+
+def create_public_website_router() -> APIRouter:
+    router = APIRouter(tags=["Website Público — CMS & Leads"])
+
+    @router.get(
+        "/content",
+        summary="Conteúdo Público do Website Kudiba",
+        description="Devolve a configuração publicada do website institucional (sem autenticação).",
+    )
+    async def get_public_website_content(request: Request):
+        app_state = get_app_state(request)
+        stored = None
+        if app_state.website_content_repo:
+            try:
+                stored = await app_state.website_content_repo.get_content()
+            except Exception:
+                logger.warning("Falha ao ler website_content; a devolver conteúdo padrão.")
+        return {
+            "content": merge_website_content(stored["content"] if stored else None),
+            "updated_at": stored["updated_at"] if stored else None,
+        }
+
+    @router.post(
+        "/leads",
+        status_code=status.HTTP_201_CREATED,
+        summary="Registar Pedido de Contacto ou Newsletter",
+        description="Endpoint público que guarda pedidos de demonstração, chamada ou subscrição de newsletter.",
+    )
+    async def create_public_website_lead(
+        req: CreateWebsiteLeadHttpRequest,
+        request: Request,
+    ):
+        if req.kind == "NEWSLETTER" and not req.email:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Informe um endereço de email válido.",
+            )
+        if req.kind in ("DEMO", "CALLBACK") and not (req.phone or req.email):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Informe pelo menos um número de telefone ou email.",
+            )
+        app_state = get_app_state(request)
+        if not app_state.website_lead_repo:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Serviço de registo de contactos indisponível.",
+            )
+        return await app_state.website_lead_repo.create_lead(
+            kind=req.kind,
+            name=req.name,
+            company=req.company,
+            nif=req.nif,
+            phone=req.phone,
+            email=str(req.email) if req.email else None,
+            province=req.province,
+            interest=req.interest,
+        )
 
     return router

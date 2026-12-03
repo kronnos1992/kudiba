@@ -23,6 +23,7 @@ const MobileHubView = lazy(() => import('./views/mobile/MobileHubView').then((mo
 const IntegrationsView = lazy(() => import('./views/integrations/IntegrationsView').then((module) => ({ default: module.IntegrationsView })));
 const SettingsView = lazy(() => import('./views/settings/SettingsView').then((module) => ({ default: module.SettingsView })));
 const ClientesView = lazy(() => import('./views/backoffice/ClientesView').then((module) => ({ default: module.ClientesView })));
+const WebsiteBackofficeView = lazy(() => import('./views/backoffice/WebsiteBackofficeView').then((module) => ({ default: module.WebsiteBackofficeView })));
 
 const ModuleLoading: React.FC = () => (
   <div className="flex min-h-48 items-center justify-center text-sm text-slate-500" role="status">
@@ -182,6 +183,8 @@ export const App: React.FC = () => {
         return <SettingsView onOpenOnboarding={() => setOnboardingModalOpen(true)} />;
       case 'clients':
         return <ClientesView />;
+      case 'website':
+        return <WebsiteBackofficeView />;
       default:
         return <DashboardView onNavigate={(mod) => setActiveModule(mod as ModuleKey)} />;
     }

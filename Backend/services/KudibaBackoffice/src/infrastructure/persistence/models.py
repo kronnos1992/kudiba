@@ -76,3 +76,36 @@ class SystemAuditTrailModel(Base):
     ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
     details: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class WebsiteContentModel(Base):
+    __tablename__ = "website_content"
+    __table_args__ = {"schema": "kudiba_backoffice"}
+
+    slug: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
+    content: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now, nullable=False
+    )
+
+
+class WebsiteLeadModel(Base):
+    __tablename__ = "website_leads"
+    __table_args__ = {"schema": "kudiba_backoffice"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="DEMO")
+    name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    company: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    nif: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    province: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    interest: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="NEW")
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now, nullable=False
+    )
