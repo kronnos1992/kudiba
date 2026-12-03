@@ -20,10 +20,12 @@ use crate::application::commands::commercial_contracts::{
 };
 use crate::application::commands::coordinate_checkout::PosCheckoutRequest;
 use crate::application::commands::crm::{
-    ConvertContactToOpportunityRequest, ConvertOpportunityToInvoiceRequest,
-    CreateCrmActivityRequest, CreateCrmContactRequest, CreateCrmOpportunityRequest,
-    CreateSalespersonRequest, UpdateCrmContactRequest, UpdateCrmOpportunityRequest,
-    UpdateOpportunityStageRequest, UpdateSalespersonRequest,
+    is_crm_manager_role, ConvertContactToOpportunityRequest, ConvertOpportunityToInvoiceRequest,
+    CreateCrmAccountRequest, CreateCrmActivityRequest, CreateCrmContactRequest,
+    CreateCrmOpportunityRequest, CreateSalespersonRequest, CrmAccessScope, MergeCrmContactsRequest,
+    SyncCrmContactsRequest, UpdateContactConsentRequest, UpdateCrmAccountRequest,
+    UpdateCrmContactRequest, UpdateCrmOpportunityRequest, UpdateOpportunityStageRequest,
+    UpdateSalespersonRequest,
 };
 use crate::application::commands::scheduler::{
     CreateScheduledJobRequest, UpdateScheduledJobRequest,
@@ -346,6 +348,28 @@ pub fn router(state: AppState) -> Router {
         )
         // REST: CRM — Contactos, Oportunidades, Vendedores & Follow-ups
         .route("/api/v1/fiscal/crm/dashboard", get(crm_dashboard_handler))
+        .route("/api/v1/fiscal/crm/forecast", get(crm_forecast_handler))
+        .route("/api/v1/fiscal/crm/alerts", get(list_crm_alerts_handler))
+        .route(
+            "/api/v1/fiscal/crm/alerts/generate-renewals",
+            post(generate_crm_renewals_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/audit-logs",
+            get(list_crm_audit_logs_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/accounts",
+            get(list_crm_accounts_handler).post(create_crm_account_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/accounts/{id}",
+            axum::routing::put(update_crm_account_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/accounts/{id}/360",
+            get(get_crm_account_360_handler),
+        )
         .route(
             "/api/v1/fiscal/crm/salespeople",
             get(list_crm_salespeople_handler).post(create_crm_salesperson_handler),
@@ -359,8 +383,36 @@ pub fn router(state: AppState) -> Router {
             get(list_crm_contacts_handler).post(create_crm_contact_handler),
         )
         .route(
+            "/api/v1/fiscal/crm/contacts/duplicates",
+            get(list_crm_contact_duplicates_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/merge",
+            post(merge_crm_contacts_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/sync",
+            post(sync_crm_contacts_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/invoicing-customers",
+            get(list_crm_invoicing_customers_handler),
+        )
+        .route(
             "/api/v1/fiscal/crm/contacts/{id}",
             axum::routing::put(update_crm_contact_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}/profile",
+            get(get_crm_contact_profile_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}/consent",
+            axum::routing::put(update_crm_contact_consent_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}/anonymize",
+            post(anonymize_crm_contact_handler),
         )
         .route(
             "/api/v1/fiscal/crm/contacts/{id}/convert",
@@ -373,6 +425,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/fiscal/crm/opportunities/{id}",
             axum::routing::put(update_crm_opportunity_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/opportunities/{id}/timeline",
+            get(get_crm_opportunity_timeline_handler),
         )
         .route(
             "/api/v1/fiscal/crm/opportunities/{id}/stage",
@@ -546,8 +602,32 @@ async fn issue_invoice_handler(
         return stock_err.into_response();
     }
 
+    let sync_tenant_id = command.tenant_id;
+    let sync_actor = command
+        .actor_user_id
+        .clone()
+        .unwrap_or_else(|| "invoicing".to_string());
+    let sync_doc_type = command.document_type.clone();
+    let sync_customer_name = command.customer_name.clone();
+    let sync_customer_nif = command.customer_nif.clone();
+    let sync_customer_address = command.customer_address.clone();
+    let sync_customer_city = command.customer_city.clone();
+
     match state.issue_invoice.execute(command).await {
         Ok(result) => {
+            if matches!(sync_doc_type.as_str(), "FT" | "FR") {
+                state
+                    .crm
+                    .auto_sync_invoiced_customer(
+                        sync_tenant_id,
+                        &sync_actor,
+                        &sync_customer_name,
+                        sync_customer_nif.as_deref(),
+                        sync_customer_address.as_deref(),
+                        sync_customer_city.as_deref(),
+                    )
+                    .await;
+            }
             tracing::info!(
                 document_number = %result.document_number,
                 gross_total = %result.gross_total,
@@ -4817,6 +4897,27 @@ fn extract_actor_label(headers: &HeaderMap) -> String {
         .to_string()
 }
 
+fn extract_crm_scope(headers: &HeaderMap) -> CrmAccessScope {
+    let roles = headers
+        .get("X-Resolved-Roles")
+        .and_then(|v| v.to_str().ok());
+    CrmAccessScope {
+        actor: extract_actor_label(headers),
+        is_manager: is_crm_manager_role(roles),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CrmAccountsFilterQuery {
+    relationship_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CrmAuditLogsFilterQuery {
+    entity_type: Option<String>,
+    limit: Option<i64>,
+}
+
 #[derive(Debug, Deserialize, Default)]
 struct ContractsFilterQuery {
     contract_type: Option<String>,
@@ -4831,6 +4932,7 @@ struct BillingsFilterQuery {
 #[derive(Debug, Deserialize, Default)]
 struct CrmContactsFilterQuery {
     stage: Option<String>,
+    relationship_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -5025,8 +5127,210 @@ async fn crm_dashboard_handler(State(state): State<AppState>, headers: HeaderMap
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
-    match state.crm.get_dashboard(tenant_id).await {
+    let scope = extract_crm_scope(&headers);
+    match state
+        .crm
+        .get_dashboard_scoped(tenant_id, Some(&scope))
+        .await
+    {
         Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn crm_forecast_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state.crm.get_forecast(tenant_id, Some(&scope)).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_alerts_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state.crm.list_alerts(tenant_id, Some(&scope)).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn generate_crm_renewals_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .generate_contract_renewal_opportunities(tenant_id, &actor)
+        .await
+    {
+        Ok(res) => Json(res).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_contact_consent_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateContactConsentRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .update_contact_consent(tenant_id, id, &actor, req)
+        .await
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn anonymize_crm_contact_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.anonymize_contact(tenant_id, id, &actor).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_audit_logs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmAuditLogsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .crm
+        .list_audit_logs(tenant_id, q.entity_type.as_deref(), q.limit)
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_accounts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmAccountsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state
+        .crm
+        .list_accounts(tenant_id, q.relationship_type.as_deref(), Some(&scope))
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_account_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCrmAccountRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.create_account(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_account_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCrmAccountRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.update_account(tenant_id, id, &actor, req).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn get_crm_account_360_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_account_360(tenant_id, id).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_contact_duplicates_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.find_duplicate_contacts(tenant_id).await {
+        Ok(groups) => Json(groups).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn merge_crm_contacts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<MergeCrmContactsRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.merge_contacts(tenant_id, &actor, req).await {
+        Ok(res) => Json(res).into_response(),
         Err(err) => domain_error(err),
     }
 }
@@ -5085,8 +5389,48 @@ async fn list_crm_contacts_handler(
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
-    match state.crm.list_contacts(tenant_id, q.stage.as_deref()).await {
+    let scope = extract_crm_scope(&headers);
+    match state
+        .crm
+        .list_contacts_scoped(
+            tenant_id,
+            q.stage.as_deref(),
+            q.relationship_type.as_deref(),
+            Some(&scope),
+        )
+        .await
+    {
         Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_invoicing_customers_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.list_invoicing_customers(tenant_id).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn sync_crm_contacts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<SyncCrmContactsRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.sync_contacts(tenant_id, &actor, req).await {
+        Ok(result) => Json(result).into_response(),
         Err(err) => domain_error(err),
     }
 }
@@ -5103,6 +5447,21 @@ async fn create_crm_contact_handler(
     let actor = extract_actor_label(&headers);
     match state.crm.create_contact(tenant_id, &actor, req).await {
         Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn get_crm_contact_profile_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_contact_profile(tenant_id, id).await {
+        Ok(dto) => Json(dto).into_response(),
         Err(err) => domain_error(err),
     }
 }
@@ -5162,9 +5521,15 @@ async fn list_crm_opportunities_handler(
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
+    let scope = extract_crm_scope(&headers);
     match state
         .crm
-        .list_opportunities(tenant_id, q.stage.as_deref(), q.salesperson_id)
+        .list_opportunities_scoped(
+            tenant_id,
+            q.stage.as_deref(),
+            q.salesperson_id,
+            Some(&scope),
+        )
         .await
     {
         Ok(items) => Json(items).into_response(),
@@ -5204,6 +5569,21 @@ async fn update_crm_opportunity_handler(
     }
 }
 
+async fn get_crm_opportunity_timeline_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_opportunity_timeline(tenant_id, id).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
 async fn update_crm_opportunity_stage_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -5214,7 +5594,12 @@ async fn update_crm_opportunity_stage_handler(
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
-    match state.crm.update_opportunity_stage(tenant_id, id, req).await {
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .update_opportunity_stage(tenant_id, id, &actor, req)
+        .await
+    {
         Ok(dto) => Json(dto).into_response(),
         Err(err) => domain_error(err),
     }

@@ -938,6 +938,8 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             city VARCHAR(128),
             source VARCHAR(32) NOT NULL DEFAULT 'DIRECT',
             stage VARCHAR(32) NOT NULL DEFAULT 'NEW',
+            relationship_type VARCHAR(24) NOT NULL DEFAULT 'CUSTOMER',
+            external_entity_id UUID,
             salesperson_id UUID REFERENCES kudiba_core.crm_salespeople(id) ON DELETE SET NULL,
             notes TEXT,
             created_by VARCHAR(160),
@@ -945,6 +947,72 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             CONSTRAINT uq_tenant_crm_contact_code UNIQUE (tenant_id, contact_code)
         );
+
+        ALTER TABLE kudiba_core.crm_salespeople
+            ADD COLUMN IF NOT EXISTS user_id VARCHAR(160);
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_accounts (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            account_code VARCHAR(64) NOT NULL,
+            name VARCHAR(255) NOT NULL,
+            trade_name VARCHAR(255),
+            nif VARCHAR(64),
+            relationship_type VARCHAR(24) NOT NULL DEFAULT 'CUSTOMER',
+            industry VARCHAR(120),
+            company_size VARCHAR(32),
+            credit_limit NUMERIC(18, 2) NOT NULL DEFAULT 0,
+            email VARCHAR(255),
+            phone VARCHAR(64),
+            website VARCHAR(255),
+            address TEXT,
+            city VARCHAR(128),
+            owner_salesperson_id UUID REFERENCES kudiba_core.crm_salespeople(id) ON DELETE SET NULL,
+            external_entity_id UUID,
+            tags TEXT[] NOT NULL DEFAULT '{}',
+            notes TEXT,
+            created_by VARCHAR(160),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CONSTRAINT uq_tenant_crm_account_code UNIQUE (tenant_id, account_code)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_crm_accounts_tenant_nif
+            ON kudiba_core.crm_accounts(tenant_id, UPPER(TRIM(nif)))
+            WHERE nif IS NOT NULL AND TRIM(nif) <> '';
+
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS relationship_type VARCHAR(24) NOT NULL DEFAULT 'CUSTOMER';
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS external_entity_id UUID;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS job_title VARCHAR(120);
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS lead_score INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES kudiba_core.crm_accounts(id) ON DELETE SET NULL;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS role_in_account VARCHAR(32);
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS is_primary BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS consent_email BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS consent_whatsapp BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS consent_phone BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS consent_legal_basis VARCHAR(48);
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS consent_source VARCHAR(64);
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS consent_updated_at TIMESTAMPTZ;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS anonymized_at TIMESTAMPTZ;
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS anonymized_by VARCHAR(160);
 
         CREATE TABLE IF NOT EXISTS kudiba_core.crm_opportunities (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -968,7 +1036,10 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             proforma_number VARCHAR(64),
             invoice_id UUID REFERENCES kudiba_core.invoices(id) ON DELETE SET NULL,
             invoice_number VARCHAR(64),
+            lost_reason_code VARCHAR(40),
             lost_reason TEXT,
+            stage_changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            tags TEXT[] NOT NULL DEFAULT '{}',
             items JSONB NOT NULL DEFAULT '[]'::jsonb,
             notes TEXT,
             created_by VARCHAR(160),
@@ -976,6 +1047,39 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             CONSTRAINT uq_tenant_crm_opportunity_code UNIQUE (tenant_id, opportunity_code)
+        );
+
+        ALTER TABLE kudiba_core.crm_opportunities
+            ADD COLUMN IF NOT EXISTS lost_reason_code VARCHAR(40);
+        ALTER TABLE kudiba_core.crm_opportunities
+            ADD COLUMN IF NOT EXISTS stage_changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        ALTER TABLE kudiba_core.crm_opportunities
+            ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
+        ALTER TABLE kudiba_core.crm_opportunities
+            ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES kudiba_core.crm_accounts(id) ON DELETE SET NULL;
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_opportunity_stage_history (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            opportunity_id UUID NOT NULL REFERENCES kudiba_core.crm_opportunities(id) ON DELETE CASCADE,
+            from_stage VARCHAR(32),
+            to_stage VARCHAR(32) NOT NULL,
+            changed_by VARCHAR(160),
+            lost_reason_code VARCHAR(40),
+            lost_reason TEXT,
+            changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_audit_logs (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            entity_type VARCHAR(32) NOT NULL,
+            entity_id UUID NOT NULL,
+            action VARCHAR(48) NOT NULL,
+            actor VARCHAR(160),
+            summary TEXT,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
         CREATE TABLE IF NOT EXISTS kudiba_core.crm_activities (

@@ -24,14 +24,22 @@ CREATE TABLE IF NOT EXISTS kudiba_core.crm_contacts (
     city VARCHAR(128),
     source VARCHAR(32) NOT NULL DEFAULT 'DIRECT',
     stage VARCHAR(32) NOT NULL DEFAULT 'NEW',
+    relationship_type VARCHAR(24) NOT NULL DEFAULT 'CUSTOMER',
+    external_entity_id UUID,
     salesperson_id UUID REFERENCES kudiba_core.crm_salespeople(id) ON DELETE SET NULL,
     notes TEXT,
     created_by VARCHAR(160),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_tenant_crm_contact_code UNIQUE (tenant_id, contact_code),
-    CONSTRAINT ck_crm_contact_stage CHECK (stage IN ('NEW', 'CONTACTED', 'QUALIFIED', 'CONVERTED', 'DISQUALIFIED'))
+    CONSTRAINT ck_crm_contact_stage CHECK (stage IN ('NEW', 'CONTACTED', 'QUALIFIED', 'CONVERTED', 'DISQUALIFIED')),
+    CONSTRAINT ck_crm_contact_relationship CHECK (relationship_type IN ('CUSTOMER', 'SUPPLIER', 'BOTH', 'LEAD'))
 );
+
+ALTER TABLE kudiba_core.crm_contacts
+    ADD COLUMN IF NOT EXISTS relationship_type VARCHAR(24) NOT NULL DEFAULT 'CUSTOMER';
+ALTER TABLE kudiba_core.crm_contacts
+    ADD COLUMN IF NOT EXISTS external_entity_id UUID;
 
 CREATE TABLE IF NOT EXISTS kudiba_core.crm_opportunities (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

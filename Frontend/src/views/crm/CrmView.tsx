@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Briefcase,
@@ -14,6 +14,16 @@ import {
   Trash2,
   LayoutGrid,
   List,
+  RefreshCw,
+  ShieldCheck,
+  Search,
+  ShoppingCart,
+  Truck,
+  Building2,
+  Clock,
+  Eye,
+  Upload,
+  Download,
 } from 'lucide-react';
 import { GlassCard } from '../../components/common/GlassCard';
 import { KzAmount } from '../../components/common/KzAmount';
@@ -22,13 +32,43 @@ import {
   ContactStage,
   CrmLineInput,
   CrmOpportunity,
+  LostReasonCode,
   OpportunityStage,
+  RelationshipType,
+  SyncCrmContactItem,
   crmApi,
 } from '../../api/crm';
+import { inventoryApi } from '../../api/inventory';
+import { purchasesApi } from '../../api/purchases';
+import { treasuryApi } from '../../api/treasury';
 import { useAuthStore } from '../../stores/authStore';
 import { toast } from '../../stores/toastStore';
+import {
+  BillingPartnerRecord,
+  PartnerDataSource,
+  buildBillingPartners,
+  partnerToSyncItem,
+} from './billingPartners';
+import {
+  ContactDrawer360,
+  LostReasonModal,
+  OpportunityDrawer360,
+  productToCrmLine,
+} from './CrmDrawers';
+import { AccountsB2BTab, ForecastAuditTab } from './CrmEnterpriseTabs';
+import { CrmAlertsTab, CsvImportModal, downloadContactsCsv } from './CrmPhase3Tools';
 
-type CrmTab = 'pipeline' | 'contacts' | 'activities' | 'salespeople';
+type CrmTab =
+  | 'pipeline'
+  | 'accounts'
+  | 'billing'
+  | 'contacts'
+  | 'activities'
+  | 'alerts'
+  | 'forecast'
+  | 'salespeople';
+type BillingRelationFilter = 'ALL' | 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
+type BillingValidationFilter = 'ALL' | 'UNSYNCED' | 'PENDING' | 'VALIDATED';
 
 const PIPELINE_STAGES: Array<{ key: OpportunityStage; label: string; color: string }> = [
   { key: 'LEAD', label: 'Lead', color: 'border-slate-300 dark:border-slate-700' },
@@ -65,6 +105,43 @@ const SOURCE_LABELS: Record<string, string> = {
   SOCIAL: 'Redes Sociais',
   EVENT: 'Evento / Feira',
   PARTNER: 'Parceiro',
+  INVOICING: 'Faturação',
+  PURCHASES: 'Compras',
+  TREASURY: 'Tesouraria',
+  ENTITIES: 'Entidades',
+};
+
+const RELATIONSHIP_META: Record<
+  RelationshipType,
+  { label: string; badgeClass: string }
+> = {
+  CUSTOMER: {
+    label: 'Cliente (Compra)',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
+  },
+  SUPPLIER: {
+    label: 'Fornecedor (Vende)',
+    badgeClass:
+      'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
+  },
+  BOTH: {
+    label: 'Cliente & Fornecedor',
+    badgeClass:
+      'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800',
+  },
+  LEAD: {
+    label: 'Lead / Potencial',
+    badgeClass:
+      'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  },
+};
+
+const PARTNER_SOURCE_LABELS: Record<PartnerDataSource, string> = {
+  ENTITIES: 'Entidades',
+  INVOICING: 'Faturação',
+  PURCHASES: 'Compras',
+  TREASURY: 'Tesouraria',
 };
 
 export const CrmView: React.FC = () => {
@@ -74,11 +151,23 @@ export const CrmView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<CrmTab>('pipeline');
   const [pipelineMode, setPipelineMode] = useState<'kanban' | 'table'>('kanban');
   const [salespersonFilter, setSalespersonFilter] = useState<string>('ALL');
+  const [billingRelationFilter, setBillingRelationFilter] = useState<BillingRelationFilter>('ALL');
+  const [billingValidationFilter, setBillingValidationFilter] =
+    useState<BillingValidationFilter>('ALL');
+  const [billingSearch, setBillingSearch] = useState('');
+  const [contactRelationFilter, setContactRelationFilter] = useState<string>('ALL');
+  const [contactStageFilter, setContactStageFilter] = useState<string>('ALL');
+  const [contactSearch, setContactSearch] = useState('');
 
   const [showOppModal, setShowOppModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [showSalespersonModal, setShowSalespersonModal] = useState(false);
+  const [selectedOppId, setSelectedOppId] = useState<string | null>(null);
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+  const [pendingLostOpp, setPendingLostOpp] = useState<CrmOpportunity | null>(null);
+  const [newOppProductId, setNewOppProductId] = useState('');
+  const [showCsvImportModal, setShowCsvImportModal] = useState(false);
 
   const [oppForm, setOppForm] = useState({
     title: '',
@@ -112,6 +201,7 @@ export const CrmView: React.FC = () => {
     city: 'Luanda',
     source: 'DIRECT',
     stage: 'NEW' as ContactStage,
+    relationship_type: 'CUSTOMER' as RelationshipType,
     salesperson_id: '',
     notes: '',
   });
@@ -128,6 +218,7 @@ export const CrmView: React.FC = () => {
 
   const [spForm, setSpForm] = useState({
     name: '',
+    user_id: '',
     email: '',
     phone: '',
     commission_rate_pct: '5',
@@ -164,12 +255,66 @@ export const CrmView: React.FC = () => {
     enabled: Boolean(activeTenant?.id),
   });
 
+  const invoicingCustomersQuery = useQuery({
+    queryKey: ['crm_invoicing_customers', activeTenant?.id],
+    queryFn: () => crmApi.listInvoicingCustomers(),
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  const entitiesQuery = useQuery({
+    queryKey: ['crm_commercial_entities', activeTenant?.id],
+    queryFn: () => inventoryApi.listEntities({ limit: 500 }).catch(() => []),
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  const supplierInvoicesQuery = useQuery({
+    queryKey: ['crm_supplier_invoices', activeTenant?.id],
+    queryFn: () => purchasesApi.listSupplierInvoices().catch(() => []),
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  const payablesQuery = useQuery({
+    queryKey: ['crm_treasury_payables', activeTenant?.id],
+    queryFn: () => treasuryApi.listPayables().catch(() => []),
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ['crm_catalog_products', activeTenant?.id],
+    queryFn: () => inventoryApi.listAllProducts().catch(() => []),
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  const receivablesQuery = useQuery({
+    queryKey: ['crm_treasury_receivables', activeTenant?.id],
+    queryFn: () => treasuryApi.listReceivables(500).catch(() => []),
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  const alertsQuery = useQuery({
+    queryKey: ['crm_alerts', activeTenant?.id],
+    queryFn: crmApi.listAlerts,
+    enabled: Boolean(activeTenant?.id),
+  });
+
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['crm_dashboard'] });
     queryClient.invalidateQueries({ queryKey: ['crm_salespeople'] });
     queryClient.invalidateQueries({ queryKey: ['crm_contacts'] });
     queryClient.invalidateQueries({ queryKey: ['crm_opportunities'] });
     queryClient.invalidateQueries({ queryKey: ['crm_activities'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_invoicing_customers'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_commercial_entities'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_supplier_invoices'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_treasury_payables'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_opportunity_timeline'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_contact_profile'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_accounts'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_account_360'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_forecast'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_contact_duplicates'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_audit_logs'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_alerts'] });
     queryClient.invalidateQueries({ queryKey: ['invoices'] });
     queryClient.invalidateQueries({ queryKey: ['proformas'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
@@ -228,13 +373,24 @@ export const CrmView: React.FC = () => {
   });
 
   const stageMutation = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: OpportunityStage }) =>
-      crmApi.updateOpportunityStage(id, { stage }),
+    mutationFn: ({
+      id,
+      stage,
+      lost_reason_code,
+      lost_reason,
+    }: {
+      id: string;
+      stage: OpportunityStage;
+      lost_reason_code?: LostReasonCode;
+      lost_reason?: string | null;
+    }) => crmApi.updateOpportunityStage(id, { stage, lost_reason_code, lost_reason }),
     onSuccess: () => {
       invalidateAll();
+      setPendingLostOpp(null);
       toast.success('Etapa atualizada no funil comercial.');
     },
-    onError: () => toast.error('Erro ao alterar etapa.'),
+    onError: (err: any) =>
+      toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao alterar etapa.'),
   });
 
   const toProformaMutation = useMutation({
@@ -270,6 +426,7 @@ export const CrmView: React.FC = () => {
         city: contactForm.city || null,
         source: contactForm.source,
         stage: contactForm.stage,
+        relationship_type: contactForm.relationship_type,
         salesperson_id: contactForm.salesperson_id || null,
         notes: contactForm.notes || null,
       }),
@@ -285,6 +442,7 @@ export const CrmView: React.FC = () => {
         city: 'Luanda',
         source: 'DIRECT',
         stage: 'NEW',
+        relationship_type: 'CUSTOMER',
         salesperson_id: '',
         notes: '',
       });
@@ -292,6 +450,44 @@ export const CrmView: React.FC = () => {
     },
     onError: (err: any) =>
       toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao criar contacto.'),
+  });
+
+  const updateContactMutation = useMutation({
+    mutationFn: ({
+      id,
+      stage,
+      relationship_type,
+    }: {
+      id: string;
+      stage?: ContactStage;
+      relationship_type?: RelationshipType;
+    }) => crmApi.updateContact(id, { stage, relationship_type }),
+    onSuccess: () => {
+      invalidateAll();
+      toast.success('Contacto atualizado no CRM.');
+    },
+    onError: (err: any) =>
+      toast.error(
+        err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao atualizar contacto.'
+      ),
+  });
+
+  const syncPartnersMutation = useMutation({
+    mutationFn: (payload: { items: SyncCrmContactItem[]; validate?: boolean }) =>
+      crmApi.syncContacts(payload.items),
+    onSuccess: (res, variables) => {
+      invalidateAll();
+      const action = variables.validate ? 'Validação CRM concluída' : 'Sincronização concluída';
+      toast.success(
+        `${action}: ${res.created_count} criado(s), ${res.updated_count} atualizado(s), ${res.skipped_count} sem alterações.`
+      );
+    },
+    onError: (err: any) =>
+      toast.error(
+        err?.response?.data?.detail ||
+          err?.response?.data?.error ||
+          'Erro ao sincronizar parceiros com o CRM.'
+      ),
   });
 
   const convertContactMutation = useMutation({
@@ -344,6 +540,7 @@ export const CrmView: React.FC = () => {
     mutationFn: () =>
       crmApi.createSalesperson({
         name: spForm.name,
+        user_id: spForm.user_id || null,
         email: spForm.email || null,
         phone: spForm.phone || null,
         commission_rate_pct: spForm.commission_rate_pct || '5',
@@ -354,6 +551,7 @@ export const CrmView: React.FC = () => {
       setShowSalespersonModal(false);
       setSpForm({
         name: '',
+        user_id: '',
         email: '',
         phone: '',
         commission_rate_pct: '5',
@@ -369,6 +567,160 @@ export const CrmView: React.FC = () => {
   const contacts = contactsQuery.data || [];
   const opportunities = opportunitiesQuery.data || [];
   const activities = activitiesQuery.data || [];
+
+  const billingPartners = useMemo(
+    () =>
+      buildBillingPartners({
+        entities: entitiesQuery.data || [],
+        invoicingCustomers: invoicingCustomersQuery.data || [],
+        supplierInvoices: supplierInvoicesQuery.data || [],
+        payables: payablesQuery.data || [],
+        crmContacts: contacts,
+      }),
+    [
+      entitiesQuery.data,
+      invoicingCustomersQuery.data,
+      supplierInvoicesQuery.data,
+      payablesQuery.data,
+      contacts,
+    ]
+  );
+
+  const isPartnerValidated = (p: BillingPartnerRecord) =>
+    Boolean(
+      p.crmContact && (p.crmContact.stage === 'QUALIFIED' || p.crmContact.stage === 'CONVERTED')
+    );
+
+  const billingStats = useMemo(() => {
+    let buyersCount = 0;
+    let suppliersCount = 0;
+    let bothCount = 0;
+    let salesTotal = 0;
+    let purchasesTotal = 0;
+    let unsyncedCount = 0;
+    let pendingValidationCount = 0;
+    let validatedCount = 0;
+
+    for (const p of billingPartners) {
+      if (p.relationshipType === 'CUSTOMER' || p.relationshipType === 'BOTH') buyersCount += 1;
+      if (p.relationshipType === 'SUPPLIER' || p.relationshipType === 'BOTH') suppliersCount += 1;
+      if (p.relationshipType === 'BOTH') bothCount += 1;
+      salesTotal += p.salesTotalBilled;
+      purchasesTotal += p.purchaseTotalBilled;
+
+      if (!p.crmContact) {
+        unsyncedCount += 1;
+        pendingValidationCount += 1;
+      } else if (isPartnerValidated(p)) {
+        validatedCount += 1;
+      } else if (p.crmContact.stage !== 'DISQUALIFIED') {
+        pendingValidationCount += 1;
+      }
+    }
+
+    return {
+      total: billingPartners.length,
+      buyersCount,
+      suppliersCount,
+      bothCount,
+      salesTotal,
+      purchasesTotal,
+      unsyncedCount,
+      pendingValidationCount,
+      validatedCount,
+    };
+  }, [billingPartners]);
+
+  const filteredBillingPartners = useMemo(() => {
+    const q = billingSearch.trim().toLowerCase();
+    return billingPartners.filter((p) => {
+      if (billingRelationFilter === 'CUSTOMER') {
+        if (p.relationshipType !== 'CUSTOMER' && p.relationshipType !== 'BOTH') return false;
+      } else if (billingRelationFilter === 'SUPPLIER') {
+        if (p.relationshipType !== 'SUPPLIER' && p.relationshipType !== 'BOTH') return false;
+      } else if (billingRelationFilter === 'BOTH') {
+        if (p.relationshipType !== 'BOTH') return false;
+      }
+
+      if (billingValidationFilter === 'UNSYNCED' && p.crmContact) return false;
+      if (billingValidationFilter === 'PENDING') {
+        if (p.crmContact && (isPartnerValidated(p) || p.crmContact.stage === 'DISQUALIFIED')) {
+          return false;
+        }
+      }
+      if (billingValidationFilter === 'VALIDATED' && !isPartnerValidated(p)) return false;
+
+      if (q) {
+        const hay = [p.name, p.tradeName, p.nif, p.email, p.phone, p.city]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [billingPartners, billingRelationFilter, billingValidationFilter, billingSearch]);
+
+  const filteredContacts = useMemo(() => {
+    const q = contactSearch.trim().toLowerCase();
+    return contacts.filter((c) => {
+      const rel = c.relationship_type || 'CUSTOMER';
+      if (contactRelationFilter === 'CUSTOMER' && rel !== 'CUSTOMER' && rel !== 'BOTH') {
+        return false;
+      }
+      if (contactRelationFilter === 'SUPPLIER' && rel !== 'SUPPLIER' && rel !== 'BOTH') {
+        return false;
+      }
+      if (
+        contactRelationFilter !== 'ALL' &&
+        contactRelationFilter !== 'CUSTOMER' &&
+        contactRelationFilter !== 'SUPPLIER' &&
+        rel !== contactRelationFilter
+      ) {
+        return false;
+      }
+      if (contactStageFilter !== 'ALL' && c.stage !== contactStageFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = [c.full_name, c.company_name, c.nif, c.email, c.phone, c.contact_code]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [contacts, contactRelationFilter, contactStageFilter, contactSearch]);
+
+  const billingLoading =
+    invoicingCustomersQuery.isLoading ||
+    entitiesQuery.isLoading ||
+    supplierInvoicesQuery.isLoading ||
+    payablesQuery.isLoading;
+
+  const handleSyncFilteredPartners = (validate: boolean) => {
+    const targets = validate
+      ? filteredBillingPartners.filter(
+          (p) => !isPartnerValidated(p) && p.crmContact?.stage !== 'DISQUALIFIED'
+        )
+      : filteredBillingPartners.filter((p) => !p.crmContact);
+
+    if (targets.length === 0) {
+      toast.info(
+        validate
+          ? 'Todos os parceiros filtrados já estão validados no CRM.'
+          : 'Todos os parceiros filtrados já estão importados no CRM.'
+      );
+      return;
+    }
+
+    syncPartnersMutation.mutate({
+      items: targets.map((p) => partnerToSyncItem(p, validate ? 'QUALIFIED' : undefined)),
+      validate,
+    });
+  };
 
   const renderOpportunityActions = (opp: CrmOpportunity) => (
     <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -397,9 +749,14 @@ export const CrmView: React.FC = () => {
       {opp.stage !== 'WON' && opp.stage !== 'LOST' && (
         <select
           value={opp.stage}
-          onChange={(e) =>
-            stageMutation.mutate({ id: opp.id, stage: e.target.value as OpportunityStage })
-          }
+          onChange={(e) => {
+            const nextStage = e.target.value as OpportunityStage;
+            if (nextStage === 'LOST') {
+              setPendingLostOpp(opp);
+              return;
+            }
+            stageMutation.mutate({ id: opp.id, stage: nextStage });
+          }}
           className="ml-auto px-1.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]"
         >
           {PIPELINE_STAGES.map((st) => (
@@ -426,6 +783,18 @@ export const CrmView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setActiveTab('billing')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-sm font-semibold hover:bg-emerald-100/80"
+          >
+            <Building2 className="w-4 h-4" />
+            Faturação ({billingStats.total})
+            {billingStats.pendingValidationCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-amber-500 text-white font-bold">
+                {billingStats.pendingValidationCount}
+              </span>
+            )}
+          </button>
           <button
             onClick={() => setShowContactModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold hover:bg-slate-50"
@@ -462,6 +831,11 @@ export const CrmView: React.FC = () => {
           <p className="text-xs text-slate-500 mt-1">
             Ponderado: <KzAmount value={Number(dash?.weighted_pipeline_value || 0)} /> ·{' '}
             {dash?.open_opportunities_count || 0} negócio(s)
+            {(dash?.stalled_opportunities_count || 0) > 0 && (
+              <span className="ml-1 text-amber-600 font-semibold">
+                · {dash?.stalled_opportunities_count} parado(s)
+              </span>
+            )}
           </p>
         </GlassCard>
 
@@ -474,6 +848,9 @@ export const CrmView: React.FC = () => {
           </div>
           <p className="text-xs text-slate-500 mt-1">
             {dash?.won_opportunities_count || 0} ganho(s) · Conversão: {dash?.conversion_rate_pct || 0}%
+            {Number(dash?.avg_sales_cycle_days || 0) > 0
+              ? ` · Ciclo médio: ${dash?.avg_sales_cycle_days}d`
+              : ''}
           </p>
         </GlassCard>
 
@@ -507,20 +884,37 @@ export const CrmView: React.FC = () => {
         <div className="flex items-center gap-2 overflow-x-auto">
           {[
             { key: 'pipeline', label: `Funil & Oportunidades (${opportunities.length})` },
+            { key: 'accounts', label: 'Contas B2B' },
+            {
+              key: 'billing',
+              label: `Clientes & Fornecedores (${billingStats.total})`,
+              badge: billingStats.pendingValidationCount,
+            },
             { key: 'contacts', label: `Leads & Contactos (${contacts.length})` },
-            { key: 'activities', label: `Interações & Follow-ups (${activities.length})` },
-            { key: 'salespeople', label: `Vendedores & Comissões (${salespeople.length})` },
+            { key: 'activities', label: `Interações (${activities.length})` },
+            {
+              key: 'alerts',
+              label: 'Alertas & SLA',
+              badge: alertsQuery.data?.total_count || 0,
+            },
+            { key: 'forecast', label: 'Forecast & Auditoria' },
+            { key: 'salespeople', label: `Equipa (${salespeople.length})` },
           ].map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key as CrmTab)}
-              className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
                 activeTab === tab.key
                   ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-semibold'
                   : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
               {tab.label}
+              {tab.badge ? (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                  {tab.badge}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -597,16 +991,27 @@ export const CrmView: React.FC = () => {
                       className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 shadow-sm space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                        <button
+                          onClick={() => setSelectedOppId(opp.id)}
+                          className="text-left text-xs font-bold text-slate-900 dark:text-white hover:text-emerald-600 leading-snug"
+                        >
                           {opp.title}
-                        </div>
+                        </button>
                         <span className="text-[10px] font-mono text-slate-400 shrink-0">
                           {opp.probability_pct}%
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500">
-                        {opp.customer_name}
-                        {opp.salesperson_name ? ` · ${opp.salesperson_name}` : ''}
+                      <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1">
+                        <span>
+                          {opp.customer_name}
+                          {opp.salesperson_name ? ` · ${opp.salesperson_name}` : ''}
+                        </span>
+                        {opp.is_stalled && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 text-[10px] font-semibold">
+                            <Clock className="w-2.5 h-2.5" />
+                            {opp.days_in_stage}d
+                          </span>
+                        )}
                       </div>
                       <div className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
                         <KzAmount value={Number(opp.expected_value)} />
@@ -653,10 +1058,21 @@ export const CrmView: React.FC = () => {
               {opportunities.map((opp) => (
                 <tr key={opp.id}>
                   <td className="py-3 pr-4">
-                    <div className="font-semibold text-slate-900 dark:text-white">
+                    <button
+                      onClick={() => setSelectedOppId(opp.id)}
+                      className="text-left font-semibold text-slate-900 dark:text-white hover:text-emerald-600"
+                    >
                       {opp.opportunity_code} — {opp.title}
+                    </button>
+                    <div className="text-xs text-slate-500 flex items-center gap-2">
+                      <span>Prob.: {opp.probability_pct}%</span>
+                      {opp.is_stalled && (
+                        <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold">
+                          <Clock className="w-3 h-3" />
+                          Parado {opp.days_in_stage}d
+                        </span>
+                      )}
                     </div>
-                    <div className="text-xs text-slate-500">Prob.: {opp.probability_pct}%</div>
                   </td>
                   <td className="py-3 pr-4">{opp.customer_name}</td>
                   <td className="py-3 pr-4 text-xs text-slate-600">{opp.salesperson_name || '—'}</td>
@@ -686,70 +1102,556 @@ export const CrmView: React.FC = () => {
         </GlassCard>
       )}
 
-      {/* Tab 2: Contacts / Leads */}
-      {activeTab === 'contacts' && (
-        <GlassCard className="p-5 overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="text-xs uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-              <tr>
-                <th className="py-3 pr-4">Lead / Contacto</th>
-                <th className="py-3 pr-4">Empresa &amp; NIF</th>
-                <th className="py-3 pr-4">Contactos</th>
-                <th className="py-3 pr-4">Origem</th>
-                <th className="py-3 pr-4">Vendedor</th>
-                <th className="py-3 pr-4">Estado</th>
-                <th className="py-3 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {contacts.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500">
-                    Nenhum contacto/lead registado. Clique em <strong>Novo Lead</strong>.
-                  </td>
-                </tr>
-              ) : (
-                contacts.map((c) => {
-                  const meta = CONTACT_STAGE_LABELS[c.stage] || { label: c.stage, type: 'acompanhar' };
-                  return (
-                    <tr key={c.id}>
-                      <td className="py-3 pr-4">
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          {c.full_name}
-                        </div>
-                        <div className="text-xs font-mono text-slate-400">{c.contact_code}</div>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <div>{c.company_name || '—'}</div>
-                        {c.nif && <div className="text-xs text-slate-500">NIF: {c.nif}</div>}
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-slate-600 dark:text-slate-300">
-                        {c.phone && <div>{c.phone}</div>}
-                        {c.email && <div>{c.email}</div>}
-                      </td>
-                      <td className="py-3 pr-4 text-xs">{SOURCE_LABELS[c.source] || c.source}</td>
-                      <td className="py-3 pr-4 text-xs">{c.salesperson_name || '—'}</td>
-                      <td className="py-3 pr-4">
-                        <StatusBadge status={meta.type} label={meta.label} />
-                      </td>
-                      <td className="py-3 text-right">
-                        {c.stage !== 'CONVERTED' && (
-                          <button
-                            onClick={() => convertContactMutation.mutate(c.id)}
-                            disabled={convertContactMutation.isPending}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                          >
-                            Criar Oportunidade
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+      {activeTab === 'accounts' && (
+        <AccountsB2BTab
+          tenantId={activeTenant?.id}
+          salespeople={salespeople}
+          onUpdated={invalidateAll}
+          onOpenContact={(cid) => setSelectedContactId(cid)}
+          onOpenOpportunity={(oid) => setSelectedOppId(oid)}
+        />
+      )}
+
+      {activeTab === 'alerts' && (
+        <CrmAlertsTab
+          alerts={alertsQuery.data}
+          isLoading={alertsQuery.isLoading}
+          onRefresh={invalidateAll}
+          onOpenContact={(cid) => setSelectedContactId(cid)}
+          onOpenOpportunity={(oid) => setSelectedOppId(oid)}
+        />
+      )}
+
+      {activeTab === 'forecast' && (
+        <ForecastAuditTab tenantId={activeTenant?.id} onUpdated={invalidateAll} />
+      )}
+
+      {activeTab === 'billing' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <GlassCard className="p-4">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span>Clientes (Compram)</span>
+                <ShoppingCart className="w-4 h-4 text-emerald-600" />
+              </div>
+              <div className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                {billingStats.buyersCount}
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Vendas faturadas: <KzAmount value={billingStats.salesTotal} />
+              </p>
+            </GlassCard>
+
+            <GlassCard className="p-4">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span>Fornecedores (Vendem)</span>
+                <Truck className="w-4 h-4 text-amber-600" />
+              </div>
+              <div className="mt-2 text-2xl font-bold text-amber-600 dark:text-amber-400">
+                {billingStats.suppliersCount}
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Compras faturadas: <KzAmount value={billingStats.purchasesTotal} />
+              </p>
+            </GlassCard>
+
+            <GlassCard className="p-4">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span>Parceiros Duplos</span>
+                <Building2 className="w-4 h-4 text-indigo-600" />
+              </div>
+              <div className="mt-2 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
+                {billingStats.bothCount}
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Compram e fornecem à empresa
+              </p>
+            </GlassCard>
+
+            <GlassCard className="p-4">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span>Validação CRM</span>
+                <ShieldCheck className="w-4 h-4 text-sky-600" />
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
+                {billingStats.validatedCount}{' '}
+                <span className="text-sm font-normal text-slate-500">/ {billingStats.total}</span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                {billingStats.unsyncedCount} por importar · {billingStats.pendingValidationCount} por validar
+              </p>
+            </GlassCard>
+          </div>
+
+          <GlassCard className="p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: 'ALL', label: `Todos (${billingStats.total})` },
+                  { key: 'CUSTOMER', label: `Compram à empresa (${billingStats.buyersCount})` },
+                  { key: 'SUPPLIER', label: `Fornecem à empresa (${billingStats.suppliersCount})` },
+                  { key: 'BOTH', label: `Ambos (${billingStats.bothCount})` },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    onClick={() => setBillingRelationFilter(opt.key as BillingRelationFilter)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      billingRelationFilter === opt.key
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={billingSearch}
+                    onChange={(e) => setBillingSearch(e.target.value)}
+                    placeholder="Pesquisar nome, NIF..."
+                    className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs w-48"
+                  />
+                </div>
+
+                <select
+                  value={billingValidationFilter}
+                  onChange={(e) =>
+                    setBillingValidationFilter(e.target.value as BillingValidationFilter)
+                  }
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                >
+                  <option value="ALL">Todos os estados CRM</option>
+                  <option value="UNSYNCED">Por importar</option>
+                  <option value="PENDING">Por validar</option>
+                  <option value="VALIDATED">Validados</option>
+                </select>
+
+                <button
+                  onClick={() => handleSyncFilteredPartners(false)}
+                  disabled={syncPartnersMutation.isPending || billingLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 text-xs font-semibold disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${syncPartnersMutation.isPending ? 'animate-spin' : ''}`}
+                  />
+                  Importar p/ CRM
+                </button>
+
+                <button
+                  onClick={() => handleSyncFilteredPartners(true)}
+                  disabled={syncPartnersMutation.isPending || billingLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Validar Filtrados
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="text-xs uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="py-3 pr-4">Entidade &amp; NIF</th>
+                    <th className="py-3 pr-4">Relação</th>
+                    <th className="py-3 pr-4">Origem</th>
+                    <th className="py-3 pr-4 text-right">Vendas (Compra-nos)</th>
+                    <th className="py-3 pr-4 text-right">Compras (Fornece-nos)</th>
+                    <th className="py-3 pr-4">Estado CRM</th>
+                    <th className="py-3 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {billingLoading ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-500">
+                        A carregar entidades de faturação, compras e tesouraria...
                       </td>
                     </tr>
-                  );
-                })
+                  ) : filteredBillingPartners.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-500">
+                        Nenhuma entidade encontrada para os filtros selecionados.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredBillingPartners.map((p) => {
+                      const relMeta = RELATIONSHIP_META[p.relationshipType];
+                      const contactStageMeta = p.crmContact
+                        ? CONTACT_STAGE_LABELS[p.crmContact.stage] || {
+                            label: p.crmContact.stage,
+                            type: 'acompanhar' as StatusType,
+                          }
+                        : null;
+                      const validated = isPartnerValidated(p);
+                      const isBuyer =
+                        p.relationshipType === 'CUSTOMER' || p.relationshipType === 'BOTH';
+
+                      return (
+                        <tr key={p.key}>
+                          <td className="py-3 pr-4">
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {p.name}
+                            </div>
+                            <div className="text-xs text-slate-500 flex flex-wrap gap-x-2">
+                              {p.tradeName && p.tradeName !== p.name && (
+                                <span>{p.tradeName}</span>
+                              )}
+                              {p.nif && <span className="font-mono">NIF: {p.nif}</span>}
+                              {p.city && <span>· {p.city}</span>}
+                            </div>
+                            {(p.phone || p.email) && (
+                              <div className="text-[11px] text-slate-400">
+                                {[p.phone, p.email].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${relMeta.badgeClass}`}
+                            >
+                              {relMeta.label}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4">
+                            <div className="flex flex-wrap gap-1">
+                              {p.sources.map((src) => (
+                                <span
+                                  key={src}
+                                  className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-medium text-slate-600 dark:text-slate-300"
+                                >
+                                  {PARTNER_SOURCE_LABELS[src]}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="py-3 pr-4 text-right">
+                            {p.salesInvoicesCount > 0 ? (
+                              <div>
+                                <div className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                  <KzAmount value={p.salesTotalBilled} />
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {p.salesInvoicesCount} doc(s)
+                                  {p.lastSaleAt
+                                    ? ` · ${new Date(p.lastSaleAt).toLocaleDateString('pt-AO')}`
+                                    : ''}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4 text-right">
+                            {p.purchaseInvoicesCount > 0 ? (
+                              <div>
+                                <div className="font-semibold text-amber-700 dark:text-amber-400">
+                                  <KzAmount value={p.purchaseTotalBilled} />
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {p.purchaseInvoicesCount} doc(s)
+                                  {p.lastPurchaseAt
+                                    ? ` · ${new Date(p.lastPurchaseAt).toLocaleDateString('pt-AO')}`
+                                    : ''}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4">
+                            {contactStageMeta && p.crmContact ? (
+                              <div className="space-y-0.5">
+                                <StatusBadge
+                                  status={contactStageMeta.type}
+                                  label={contactStageMeta.label}
+                                />
+                                <div className="text-[10px] font-mono text-slate-400">
+                                  {p.crmContact.contact_code}
+                                </div>
+                              </div>
+                            ) : (
+                              <StatusBadge status="medio" label="Por importar" />
+                            )}
+                          </td>
+                          <td className="py-3 text-right">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              {!p.crmContact ? (
+                                <>
+                                  <button
+                                    onClick={() =>
+                                      syncPartnersMutation.mutate({
+                                        items: [partnerToSyncItem(p, 'QUALIFIED')],
+                                        validate: true,
+                                      })
+                                    }
+                                    disabled={syncPartnersMutation.isPending}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                                  >
+                                    <ShieldCheck className="w-3.5 h-3.5" />
+                                    Validar no CRM
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      syncPartnersMutation.mutate({
+                                        items: [partnerToSyncItem(p)],
+                                        validate: false,
+                                      })
+                                    }
+                                    disabled={syncPartnersMutation.isPending}
+                                    className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                                  >
+                                    Importar
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  {!validated && (
+                                    <button
+                                      onClick={() =>
+                                        updateContactMutation.mutate({
+                                          id: p.crmContact!.id,
+                                          stage: 'QUALIFIED',
+                                          relationship_type: p.relationshipType,
+                                        })
+                                      }
+                                      disabled={updateContactMutation.isPending}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                                    >
+                                      <ShieldCheck className="w-3.5 h-3.5" />
+                                      Validar
+                                    </button>
+                                  )}
+                                  {isBuyer && p.crmContact.stage !== 'CONVERTED' && (
+                                    <button
+                                      onClick={() =>
+                                        convertContactMutation.mutate(p.crmContact!.id)
+                                      }
+                                      disabled={convertContactMutation.isPending}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-xs font-semibold"
+                                    >
+                                      Oportunidade
+                                      <ArrowRight className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {/* Tab 2: Contacts / Leads */}
+      {activeTab === 'contacts' && (
+        <GlassCard className="p-5 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={contactSearch}
+                  onChange={(e) => setContactSearch(e.target.value)}
+                  placeholder="Pesquisar contacto, NIF..."
+                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs w-52"
+                />
+              </div>
+              <select
+                value={contactRelationFilter}
+                onChange={(e) => setContactRelationFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              >
+                <option value="ALL">Todas as relações</option>
+                <option value="CUSTOMER">Clientes (Compram)</option>
+                <option value="SUPPLIER">Fornecedores (Vendem)</option>
+                <option value="BOTH">Cliente &amp; Fornecedor</option>
+                <option value="LEAD">Leads / Potenciais</option>
+              </select>
+              <select
+                value={contactStageFilter}
+                onChange={(e) => setContactStageFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              >
+                <option value="ALL">Todos os estados</option>
+                {Object.entries(CONTACT_STAGE_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setShowCsvImportModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <Upload className="w-3.5 h-3.5 text-emerald-600" />
+                Importar CSV
+              </button>
+              <button
+                onClick={() => downloadContactsCsv(filteredContacts)}
+                disabled={filteredContacts.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-600" />
+                Exportar CSV
+              </button>
+              {billingStats.unsyncedCount > 0 && (
+                <button
+                  onClick={() => setActiveTab('billing')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 text-xs font-semibold hover:bg-amber-100/80"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {billingStats.unsyncedCount} da faturação por importar
+                </button>
               )}
-            </tbody>
-          </table>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="text-xs uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-3 pr-4">Lead / Contacto</th>
+                  <th className="py-3 pr-4">Empresa &amp; NIF</th>
+                  <th className="py-3 pr-4">Relação</th>
+                  <th className="py-3 pr-4">Contactos</th>
+                  <th className="py-3 pr-4">Origem</th>
+                  <th className="py-3 pr-4">Vendedor</th>
+                  <th className="py-3 pr-4">Estado</th>
+                  <th className="py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredContacts.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-slate-500">
+                      Nenhum contacto/lead encontrado. Clique em <strong>Novo Lead</strong> ou importe a partir de <strong>Clientes &amp; Fornecedores</strong>.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredContacts.map((c) => {
+                    const meta = CONTACT_STAGE_LABELS[c.stage] || {
+                      label: c.stage,
+                      type: 'acompanhar' as StatusType,
+                    };
+                    const relKey = (c.relationship_type || 'CUSTOMER') as RelationshipType;
+                    const relMeta = RELATIONSHIP_META[relKey] || RELATIONSHIP_META.CUSTOMER;
+                    const needsValidation = c.stage === 'NEW' || c.stage === 'CONTACTED';
+                    return (
+                      <tr key={c.id}>
+                        <td className="py-3 pr-4">
+                          <button
+                            onClick={() => setSelectedContactId(c.id)}
+                            className="text-left font-semibold text-slate-900 dark:text-white hover:text-emerald-600"
+                          >
+                            {c.full_name}
+                          </button>
+                          <div className="text-xs font-mono text-slate-400 flex items-center gap-1.5">
+                            <span>{c.contact_code}</span>
+                            {typeof c.lead_score === 'number' && c.lead_score > 0 && (
+                              <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-sans font-semibold">
+                                Score {c.lead_score}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4">
+                          <div>{c.company_name || '—'}</div>
+                          {c.nif && <div className="text-xs text-slate-500">NIF: {c.nif}</div>}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${relMeta.badgeClass}`}
+                          >
+                            {relMeta.label}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 text-xs text-slate-600 dark:text-slate-300">
+                          {c.phone && <div>{c.phone}</div>}
+                          {c.email && <div>{c.email}</div>}
+                        </td>
+                        <td className="py-3 pr-4 text-xs">{SOURCE_LABELS[c.source] || c.source}</td>
+                        <td className="py-3 pr-4 text-xs">{c.salesperson_name || '—'}</td>
+                        <td className="py-3 pr-4">
+                          <div className="flex items-center gap-1.5">
+                            <StatusBadge status={meta.type} label={meta.label} />
+                            <select
+                              value={c.stage}
+                              onChange={(e) =>
+                                updateContactMutation.mutate({
+                                  id: c.id,
+                                  stage: e.target.value as ContactStage,
+                                })
+                              }
+                              disabled={updateContactMutation.isPending}
+                              aria-label={`Estado de ${c.full_name}`}
+                              className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]"
+                            >
+                              {Object.entries(CONTACT_STAGE_LABELS).map(([k, v]) => (
+                                <option key={k} value={k}>
+                                  {v.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </td>
+                        <td className="py-3 text-right">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => setSelectedContactId(c.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                              title="Abrir Ficha 360º"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              360º
+                            </button>
+                            {needsValidation && (
+                              <button
+                                onClick={() =>
+                                  updateContactMutation.mutate({
+                                    id: c.id,
+                                    stage: 'QUALIFIED',
+                                  })
+                                }
+                                disabled={updateContactMutation.isPending}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                Validar
+                              </button>
+                            )}
+                            {c.stage !== 'CONVERTED' && relKey !== 'SUPPLIER' && (
+                              <button
+                                onClick={() => convertContactMutation.mutate(c.id)}
+                                disabled={convertContactMutation.isPending}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                              >
+                                Criar Oportunidade
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </GlassCard>
       )}
 
@@ -961,31 +1863,72 @@ export const CrmView: React.FC = () => {
             </div>
 
             <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase text-slate-500">
                   Linhas da Proposta (prontas para Proforma / Fatura)
                 </span>
-                <button
-                  onClick={() =>
-                    setOppForm((prev) => ({
-                      ...prev,
-                      items: [
-                        ...prev.items,
-                        {
-                          productCode: `SRV-00${prev.items.length + 1}`,
-                          description: '',
-                          quantity: 1,
-                          unitPrice: 0,
-                          taxRate: 14,
-                          isService: true,
-                        },
-                      ],
-                    }))
-                  }
-                  className="text-xs font-semibold text-emerald-600 hover:underline"
-                >
-                  + Adicionar Linha
-                </button>
+                <div className="flex items-center gap-2">
+                  {(productsQuery.data || []).length > 0 && (
+                    <div className="flex items-center gap-1">
+                      <select
+                        value={newOppProductId}
+                        onChange={(e) => setNewOppProductId(e.target.value)}
+                        className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs max-w-[200px]"
+                      >
+                        <option value="">Artigo do catálogo...</option>
+                        {(productsQuery.data || [])
+                          .filter((p) => p.is_active !== false)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.code} — {p.name}
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!newOppProductId}
+                        onClick={() => {
+                          const prod = (productsQuery.data || []).find(
+                            (p) => p.id === newOppProductId
+                          );
+                          if (!prod) return;
+                          setOppForm((prev) => ({
+                            ...prev,
+                            items: [
+                              ...prev.items.filter((i) => i.description.trim() || i.unitPrice > 0),
+                              productToCrmLine(prod),
+                            ],
+                          }));
+                          setNewOppProductId('');
+                        }}
+                        className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-40"
+                      >
+                        + Catálogo
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    onClick={() =>
+                      setOppForm((prev) => ({
+                        ...prev,
+                        items: [
+                          ...prev.items,
+                          {
+                            productCode: `SRV-00${prev.items.length + 1}`,
+                            description: '',
+                            quantity: 1,
+                            unitPrice: 0,
+                            taxRate: 14,
+                            isService: true,
+                          },
+                        ],
+                      }))
+                    }
+                    className="text-xs font-semibold text-emerald-600 hover:underline"
+                  >
+                    + Adicionar Linha
+                  </button>
+                </div>
               </div>
               {oppForm.items.map((item, idx) => (
                 <div key={idx} className="grid grid-cols-12 gap-2 items-center text-xs">
@@ -1105,6 +2048,22 @@ export const CrmView: React.FC = () => {
                 placeholder="Email"
                 className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
               />
+              <select
+                value={contactForm.relationship_type}
+                onChange={(e) =>
+                  setContactForm({
+                    ...contactForm,
+                    relationship_type: e.target.value as RelationshipType,
+                  })
+                }
+                className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                {Object.entries(RELATIONSHIP_META).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    Relação: {v.label}
+                  </option>
+                ))}
+              </select>
               <select
                 value={contactForm.source}
                 onChange={(e) => setContactForm({ ...contactForm, source: e.target.value })}
@@ -1239,6 +2198,12 @@ export const CrmView: React.FC = () => {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
               />
               <input
+                value={spForm.user_id}
+                onChange={(e) => setSpForm({ ...spForm, user_id: e.target.value })}
+                placeholder="Utilizador / ID de Login (para escopo RBAC de carteira)"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
+              />
+              <input
                 value={spForm.email}
                 onChange={(e) => setSpForm({ ...spForm, email: e.target.value })}
                 placeholder="Email"
@@ -1293,6 +2258,53 @@ export const CrmView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {pendingLostOpp && (
+        <LostReasonModal
+          opportunity={pendingLostOpp}
+          isPending={stageMutation.isPending}
+          onClose={() => setPendingLostOpp(null)}
+          onConfirm={(code, details) =>
+            stageMutation.mutate({
+              id: pendingLostOpp.id,
+              stage: 'LOST',
+              lost_reason_code: code,
+              lost_reason: details.trim() || null,
+            })
+          }
+        />
+      )}
+
+      {selectedOppId && (
+        <OpportunityDrawer360
+          opportunityId={selectedOppId}
+          salespeople={salespeople}
+          products={productsQuery.data || []}
+          onClose={() => setSelectedOppId(null)}
+          onUpdated={invalidateAll}
+          onRequestLost={(opp) => setPendingLostOpp(opp)}
+        />
+      )}
+
+      {selectedContactId && (
+        <ContactDrawer360
+          contactId={selectedContactId}
+          salespeople={salespeople}
+          receivables={receivablesQuery.data || []}
+          onClose={() => setSelectedContactId(null)}
+          onUpdated={invalidateAll}
+          onOpenOpportunity={(oppId) => {
+            setSelectedContactId(null);
+            setSelectedOppId(oppId);
+          }}
+        />
+      )}
+      {showCsvImportModal && (
+        <CsvImportModal
+          onClose={() => setShowCsvImportModal(false)}
+          onImported={invalidateAll}
+        />
       )}
     </div>
   );
