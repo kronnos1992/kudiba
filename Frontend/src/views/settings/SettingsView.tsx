@@ -1224,6 +1224,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                 configuredKeyVersion={agtTenantKey?.keyVersion}
                 configuredFingerprint={agtTenantKey?.keyFingerprintSha256}
                 configuredUpdatedAt={agtTenantKey?.updatedAt}
+                agtBasicAuthConfigured={Boolean(agtModeConfig?.agtBasicAuthConfigured)}
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">

@@ -100,6 +100,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app_state = AppState::bootstrap_with_read_pool(config.clone(), pool, read_pool, signer)?;
 
+    if !app_state.agt_client.has_basic_auth() {
+        match sqlx::query(
+            "UPDATE kudiba_core.tenants \
+             SET electronic_invoicing_mode = 'SAFT_ONLY', updated_at = NOW() \
+             WHERE electronic_invoicing_mode <> 'SAFT_ONLY'",
+        )
+        .execute(&app_state.pool)
+        .await
+        {
+            Ok(res) => tracing::info!(
+                affected = res.rows_affected(),
+                "Basic Auth da AGT não configurado: todos os clientes mantidos no modelo SAF-T (AO)."
+            ),
+            Err(err) => tracing::warn!(
+                error = %err,
+                "Aviso ao garantir modo SAF-T (AO) no arranque sem Basic Auth da AGT."
+            ),
+        }
+    }
+
     // =========================================================================
     // ETAPA 3: WORKER ASSÍNCRONO DA TRANSACTIONAL OUTBOX (MENSAGERIA / AUDITORIA)
     // =========================================================================

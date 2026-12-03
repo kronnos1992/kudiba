@@ -3645,11 +3645,16 @@ async fn agt_status_handler(State(state): State<AppState>, headers: HeaderMap) -
         Err(_) => (None, None),
     };
 
-    let fe_mode = tenant_config
-        .as_ref()
-        .map(|c| c.electronic_invoicing_mode.as_str())
-        .unwrap_or("SAFT_ONLY");
-    let fe_enabled = tenant_config.as_ref().is_some_and(|c| c.fe_enabled);
+    let basic_auth_configured = state.agt_client.has_basic_auth();
+    let fe_mode = if basic_auth_configured {
+        tenant_config
+            .as_ref()
+            .map(|c| c.electronic_invoicing_mode.as_str())
+            .unwrap_or("SAFT_ONLY")
+    } else {
+        "SAFT_ONLY"
+    };
+    let fe_enabled = basic_auth_configured && tenant_config.as_ref().is_some_and(|c| c.fe_enabled);
 
     if fe_enabled {
         if let Some(ref summary) = queue_summary {
@@ -3657,13 +3662,21 @@ async fn agt_status_handler(State(state): State<AppState>, headers: HeaderMap) -
         }
     } else {
         status.contingency_active = false;
-        status.message =
+        status.message = if !basic_auth_configured {
+            "Credenciais de acesso (Basic Auth) da AGT ainda não configuradas. Todos os clientes permanecem no modelo SAF-T (AO)."
+                .to_string()
+        } else {
             "Organização em regime tradicional (SAF-T AO). Faturação Eletrónica AGT não ativada."
-                .to_string();
+                .to_string()
+        };
     }
 
     let mut payload = serde_json::to_value(status).unwrap_or_else(|_| json!({ "isOnline": false }));
     if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "agtBasicAuthConfigured".to_string(),
+            json!(basic_auth_configured),
+        );
         if let Some(summary) = queue_summary {
             obj.insert(
                 "queueSummary".to_string(),
@@ -3675,11 +3688,8 @@ async fn agt_status_handler(State(state): State<AppState>, headers: HeaderMap) -
                 "tenantKeyConfigured".to_string(),
                 json!(config.tenant_key_configured),
             );
-            obj.insert(
-                "electronicInvoicingMode".to_string(),
-                json!(config.electronic_invoicing_mode),
-            );
-            obj.insert("feEnabled".to_string(), json!(config.fe_enabled));
+            obj.insert("electronicInvoicingMode".to_string(), json!(fe_mode));
+            obj.insert("feEnabled".to_string(), json!(fe_enabled));
             obj.insert("feAdhesionDate".to_string(), json!(config.fe_adhesion_date));
         }
     }
@@ -4538,7 +4548,10 @@ async fn get_fiscal_tenant_handler(State(state): State<AppState>, headers: Heade
     };
 
     match load_tenant_by_id(&state.pool, tenant_id).await {
-        Some(tenant) => {
+        Some(mut tenant) => {
+            if !state.agt_client.has_basic_auth() {
+                tenant.electronic_invoicing_mode = "SAFT_ONLY".to_string();
+            }
             let mode = tenant.electronic_invoicing_mode.clone();
             attach_fe_mode_header((StatusCode::OK, Json(tenant)).into_response(), &mode)
         }
@@ -4719,7 +4732,10 @@ async fn upsert_fiscal_tenant_handler(
 
     match res {
         Ok(_) => match load_tenant_by_id(&state.pool, tenant_id).await {
-            Some(tenant) => {
+            Some(mut tenant) => {
+                if !state.agt_client.has_basic_auth() {
+                    tenant.electronic_invoicing_mode = "SAFT_ONLY".to_string();
+                }
                 let mode = tenant.electronic_invoicing_mode.clone();
                 attach_fe_mode_header((StatusCode::OK, Json(tenant)).into_response(), &mode)
             }

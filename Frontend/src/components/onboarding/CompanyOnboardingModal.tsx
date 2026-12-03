@@ -114,6 +114,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
     useState<ElectronicInvoicingMode>('SAFT_ONLY');
   const [initialElectronicInvoicingMode, setInitialElectronicInvoicingMode] =
     useState<ElectronicInvoicingMode>('SAFT_ONLY');
+  const [agtBasicAuthConfigured, setAgtBasicAuthConfigured] = useState(false);
   const [feAdhesionDate, setFeAdhesionDate] = useState('');
   const [initialFeAdhesionDate, setInitialFeAdhesionDate] = useState('');
   const [agtPrivateKeyPem, setAgtPrivateKeyPem] = useState('');
@@ -179,6 +180,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
           : '';
         setElectronicInvoicingMode(modeData.electronicInvoicingMode);
         setInitialElectronicInvoicingMode(modeData.electronicInvoicingMode);
+        setAgtBasicAuthConfigured(Boolean(modeData.agtBasicAuthConfigured));
         setFeAdhesionDate(isoDate);
         setInitialFeAdhesionDate(isoDate);
       }
@@ -812,6 +814,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
                 configuredKeyVersion={agtKeyMeta?.keyVersion}
                 configuredFingerprint={agtKeyMeta?.keyFingerprintSha256}
                 configuredUpdatedAt={agtKeyMeta?.updatedAt}
+                agtBasicAuthConfigured={agtBasicAuthConfigured}
               />
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

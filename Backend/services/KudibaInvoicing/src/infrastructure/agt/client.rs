@@ -392,6 +392,10 @@ impl AgtClient {
         )
     }
 
+    pub fn has_basic_auth(&self) -> bool {
+        self.basic_auth.is_some()
+    }
+
     pub fn has_credentials(&self) -> bool {
         self.basic_auth.is_some() || self.api_token.is_some()
     }

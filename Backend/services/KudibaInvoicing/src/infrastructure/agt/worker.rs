@@ -221,7 +221,7 @@ impl AgtSyncWorker {
     }
 
     pub async fn process_cycle(&self) -> Result<AgtWorkerCycleStats, DomainError> {
-        if !self.agt_client.has_credentials() {
+        if !self.agt_client.has_basic_auth() {
             return Ok(AgtWorkerCycleStats::default());
         }
 

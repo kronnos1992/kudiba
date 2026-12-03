@@ -25,6 +25,7 @@ export interface ElectronicInvoicingModeFieldsProps {
   configuredKeyVersion?: string | null;
   configuredFingerprint?: string | null;
   configuredUpdatedAt?: string | null;
+  agtBasicAuthConfigured?: boolean;
 }
 
 export const ElectronicInvoicingModeFields: React.FC<ElectronicInvoicingModeFieldsProps> = ({
@@ -40,8 +41,10 @@ export const ElectronicInvoicingModeFields: React.FC<ElectronicInvoicingModeFiel
   configuredKeyVersion,
   configuredFingerprint,
   configuredUpdatedAt,
+  agtBasicAuthConfigured = false,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const effectiveMode: ElectronicInvoicingMode = agtBasicAuthConfigured ? mode : 'SAFT_ONLY';
 
   const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -69,19 +72,28 @@ export const ElectronicInvoicingModeFields: React.FC<ElectronicInvoicingModeFiel
             Defina se a empresa opera em regime tradicional SAF-T (AO) ou se já aderiu à Faturação Eletrónica da AGT.
           </p>
         </div>
-        {mode === 'FE_ENABLED' ? (
+        {effectiveMode === 'FE_ENABLED' ? (
           <StatusBadge status="ok" label="Faturação Eletrónica (AGT)" size="small" />
         ) : (
           <StatusBadge status="acompanhar" label="Regime SAF-T (AO)" size="small" />
         )}
       </div>
 
+      {!agtBasicAuthConfigured && (
+        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <span>
+            Enquanto os dados de acesso (Basic Auth) da AGT não estiverem disponíveis no servidor, todos os clientes permanecem automaticamente no modelo <strong>SAF-T (AO)</strong>.
+          </span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <button
           type="button"
           onClick={() => onModeChange('SAFT_ONLY')}
           className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-            mode === 'SAFT_ONLY'
+            effectiveMode === 'SAFT_ONLY'
               ? 'border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
               : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-900/60'
           }`}
@@ -90,7 +102,7 @@ export const ElectronicInvoicingModeFields: React.FC<ElectronicInvoicingModeFiel
             <span className="text-xs font-bold text-slate-900 dark:text-white">
               Regime Tradicional — SAF-T (AO)
             </span>
-            {mode === 'SAFT_ONLY' && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
+            {effectiveMode === 'SAFT_ONLY' && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
             Emissão local certificada com encadeamento RSA e exportação mensal SAF-T XML, sem submissão online à API de FE.
@@ -99,26 +111,35 @@ export const ElectronicInvoicingModeFields: React.FC<ElectronicInvoicingModeFiel
 
         <button
           type="button"
-          onClick={() => onModeChange('FE_ENABLED')}
-          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-            mode === 'FE_ENABLED'
-              ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/30 ring-2 ring-blue-500/20'
-              : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-900/60'
+          disabled={!agtBasicAuthConfigured}
+          onClick={() => agtBasicAuthConfigured && onModeChange('FE_ENABLED')}
+          className={`p-3.5 rounded-xl border text-left transition-all ${
+            !agtBasicAuthConfigured
+              ? 'border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/40 opacity-60 cursor-not-allowed'
+              : effectiveMode === 'FE_ENABLED'
+                ? 'cursor-pointer border-blue-600 bg-blue-50/80 dark:bg-blue-950/30 ring-2 ring-blue-500/20'
+                : 'cursor-pointer border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-900/60'
           }`}
         >
           <div className="flex items-center justify-between gap-2 mb-1">
             <span className="text-xs font-bold text-slate-900 dark:text-white">
               Faturação Eletrónica — AGT (DP 71/25)
             </span>
-            {mode === 'FE_ENABLED' && <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />}
+            {effectiveMode === 'FE_ENABLED' ? (
+              <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+            ) : !agtBasicAuthConfigured ? (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                Aguarda Basic Auth AGT
+              </span>
+            ) : null}
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-            Para empresas aderentes no Portal do Contribuinte da AGT. Exige a chave privada RSA-2048 do contribuinte para assinatura JWS RS256.
+            Para empresas aderentes no Portal do Contribuinte da AGT. Exige credenciais Basic Auth da AGT e a chave privada RSA-2048 do contribuinte.
           </p>
         </button>
       </div>
 
-      {mode === 'FE_ENABLED' && (
+      {effectiveMode === 'FE_ENABLED' && (
         <div className="space-y-4 rounded-xl border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-slate-900/80 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
             <div className="flex items-center gap-2">

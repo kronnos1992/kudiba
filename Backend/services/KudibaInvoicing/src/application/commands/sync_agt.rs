@@ -40,6 +40,7 @@ pub struct TenantElectronicInvoicingConfig {
     pub fe_enabled: bool,
     pub fe_adhesion_date: Option<DateTime<Utc>>,
     pub tenant_key_configured: bool,
+    pub agt_basic_auth_configured: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +64,19 @@ pub fn normalize_electronic_invoicing_mode(raw: &str) -> Result<&'static str, Do
         other => Err(DomainError::invalid(format!(
             "Modo de faturação eletrónica inválido: '{other}'. Utilize 'SAFT_ONLY' ou 'FE_ENABLED'."
         ))),
+    }
+}
+
+pub fn resolve_effective_electronic_invoicing_mode(
+    stored_mode: &str,
+    agt_basic_auth_configured: bool,
+) -> &'static str {
+    if agt_basic_auth_configured
+        && stored_mode.eq_ignore_ascii_case(ELECTRONIC_INVOICING_MODE_FE_ENABLED)
+    {
+        ELECTRONIC_INVOICING_MODE_FE_ENABLED
+    } else {
+        ELECTRONIC_INVOICING_MODE_SAFT_ONLY
     }
 }
 
@@ -158,15 +172,15 @@ impl SyncAgtUseCase {
                 ))
             })?;
 
-        if !tenant.is_electronic_invoicing_enabled() {
+        if !self.agt_client.has_basic_auth() {
             return Err(DomainError::invalid(
-                "Esta organização opera em modo SAF-T (AO) e ainda não aderiu à Faturação Eletrónica. Utilize a exportação mensal SAF-T ou ative a Faturação Eletrónica em Definições → Certificação AGT após importar a chave privada do contribuinte.",
+                "Submissão AGT indisponível: enquanto os dados de acesso (Basic Auth — AGT_USERNAME e AGT_PASSWORD) da AGT não estiverem configurados, todos os clientes permanecem no modelo SAF-T (AO).",
             ));
         }
 
-        if !self.agt_client.has_credentials() {
+        if !tenant.is_electronic_invoicing_enabled() {
             return Err(DomainError::invalid(
-                "Submissão AGT bloqueada: configure AGT_USERNAME e AGT_PASSWORD (ou AGT_API_TOKEN) para comunicar com o serviço oficial da AGT.",
+                "Esta organização opera em modo SAF-T (AO) e ainda não aderiu à Faturação Eletrónica. Utilize a exportação mensal SAF-T ou ative a Faturação Eletrónica em Definições → Certificação AGT após importar a chave privada do contribuinte.",
             ));
         }
 
@@ -395,15 +409,15 @@ impl SyncAgtUseCase {
                 DomainError::invalid(format!("Organização '{tenant_id}' não encontrada."))
             })?;
 
-        if !tenant.is_electronic_invoicing_enabled() {
+        if !self.agt_client.has_basic_auth() {
             return Err(DomainError::invalid(
-                "Consulta obterEstado bloqueada: a organização está em modo SAF-T (AO). Ative a Faturação Eletrónica em Definições → Certificação AGT.",
+                "Consulta obterEstado indisponível: enquanto os dados de acesso (Basic Auth — AGT_USERNAME e AGT_PASSWORD) da AGT não estiverem configurados, todos os clientes permanecem no modelo SAF-T (AO).",
             ));
         }
 
-        if !self.agt_client.has_credentials() {
+        if !tenant.is_electronic_invoicing_enabled() {
             return Err(DomainError::invalid(
-                "Submissão AGT bloqueada: configure AGT_USERNAME e AGT_PASSWORD (ou AGT_API_TOKEN) para comunicar com o serviço oficial da AGT.",
+                "Consulta obterEstado bloqueada: a organização está em modo SAF-T (AO). Ative a Faturação Eletrónica em Definições → Certificação AGT.",
             ));
         }
 
@@ -632,15 +646,15 @@ impl SyncAgtUseCase {
                 DomainError::invalid(format!("Organização '{tenant_id}' não encontrada."))
             })?;
 
-        if !tenant.is_electronic_invoicing_enabled() {
+        if !self.agt_client.has_basic_auth() {
             return Err(DomainError::invalid(
-                "Reenvio bloqueado: a organização está em modo SAF-T (AO). Ative a Faturação Eletrónica em Definições → Certificação AGT para retomar submissões.",
+                "Reenvio AGT indisponível: enquanto os dados de acesso (Basic Auth — AGT_USERNAME e AGT_PASSWORD) da AGT não estiverem configurados, todos os clientes permanecem no modelo SAF-T (AO).",
             ));
         }
 
-        if !self.agt_client.has_credentials() {
+        if !tenant.is_electronic_invoicing_enabled() {
             return Err(DomainError::invalid(
-                "Submissão AGT bloqueada: configure AGT_USERNAME e AGT_PASSWORD (ou AGT_API_TOKEN) para comunicar com o serviço oficial da AGT.",
+                "Reenvio bloqueado: a organização está em modo SAF-T (AO). Ative a Faturação Eletrónica em Definições → Certificação AGT para retomar submissões.",
             ));
         }
 
@@ -815,7 +829,7 @@ impl SyncAgtUseCase {
             .find_by_id(&mut *session, tenant_id)
             .await?
         {
-            if tenant.is_electronic_invoicing_enabled() {
+            if self.agt_client.has_basic_auth() && tenant.is_electronic_invoicing_enabled() {
                 return Err(DomainError::invalid(
                     "Desative primeiro a Faturação Eletrónica (altere o modo para SAF-T AO) antes de remover a chave privada do contribuinte.",
                 ));
@@ -844,13 +858,19 @@ impl SyncAgtUseCase {
             .find_by_tenant(&mut *session, tenant_id)
             .await?
             .is_some();
+        let basic_auth_configured = self.agt_client.has_basic_auth();
+        let effective_mode = resolve_effective_electronic_invoicing_mode(
+            &tenant.electronic_invoicing_mode,
+            basic_auth_configured,
+        );
 
         Ok(TenantElectronicInvoicingConfig {
             tenant_id,
-            fe_enabled: tenant.is_electronic_invoicing_enabled(),
-            electronic_invoicing_mode: tenant.electronic_invoicing_mode,
+            fe_enabled: effective_mode == ELECTRONIC_INVOICING_MODE_FE_ENABLED,
+            electronic_invoicing_mode: effective_mode.to_string(),
             fe_adhesion_date: tenant.fe_adhesion_date,
             tenant_key_configured: key_configured,
+            agt_basic_auth_configured: basic_auth_configured,
         })
     }
 
@@ -861,6 +881,13 @@ impl SyncAgtUseCase {
         fe_adhesion_date: Option<DateTime<Utc>>,
     ) -> Result<TenantElectronicInvoicingConfig, DomainError> {
         let normalized_mode = normalize_electronic_invoicing_mode(raw_mode)?;
+        let basic_auth_configured = self.agt_client.has_basic_auth();
+        if normalized_mode == ELECTRONIC_INVOICING_MODE_FE_ENABLED && !basic_auth_configured {
+            return Err(DomainError::invalid(
+                "Faturação Eletrónica (AGT) indisponível: enquanto os dados de acesso (Basic Auth — AGT_USERNAME e AGT_PASSWORD) da AGT não estiverem configurados, todos os clientes permanecem no modelo SAF-T (AO).",
+            ));
+        }
+
         let mut session = self.session_factory.open().await?;
         let tenant = self
             .tenant_repository
@@ -908,6 +935,7 @@ impl SyncAgtUseCase {
             fe_enabled: normalized_mode == ELECTRONIC_INVOICING_MODE_FE_ENABLED,
             fe_adhesion_date: effective_adhesion_date,
             tenant_key_configured: key_configured,
+            agt_basic_auth_configured: basic_auth_configured,
         })
     }
 }
@@ -1003,5 +1031,25 @@ mod tests {
             filter_eligible_invoices(vec![old_inv, new_inv], &skip, Some(adhesion), true);
         assert_eq!(skipped_forced, 0);
         assert_eq!(forced.len(), 2);
+    }
+
+    #[test]
+    fn sem_basic_auth_agt_forca_saft_only_para_todos_os_clientes() {
+        assert_eq!(
+            resolve_effective_electronic_invoicing_mode("FE_ENABLED", false),
+            ELECTRONIC_INVOICING_MODE_SAFT_ONLY
+        );
+        assert_eq!(
+            resolve_effective_electronic_invoicing_mode("SAFT_ONLY", false),
+            ELECTRONIC_INVOICING_MODE_SAFT_ONLY
+        );
+        assert_eq!(
+            resolve_effective_electronic_invoicing_mode("FE_ENABLED", true),
+            ELECTRONIC_INVOICING_MODE_FE_ENABLED
+        );
+        assert_eq!(
+            resolve_effective_electronic_invoicing_mode("SAFT_ONLY", true),
+            ELECTRONIC_INVOICING_MODE_SAFT_ONLY
+        );
     }
 }

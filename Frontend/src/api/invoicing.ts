@@ -314,6 +314,7 @@ export interface TenantAgtModeConfig {
   feEnabled: boolean;
   feAdhesionDate?: string | null;
   tenantKeyConfigured: boolean;
+  agtBasicAuthConfigured?: boolean;
 }
 
 export interface AgtStatusResponse {
@@ -323,6 +324,7 @@ export interface AgtStatusResponse {
   checkedAt: string;
   contingencyActive: boolean;
   credentialsConfigured: boolean;
+  agtBasicAuthConfigured?: boolean;
   tenantKeyConfigured?: boolean;
   electronicInvoicingMode?: ElectronicInvoicingMode;
   feEnabled?: boolean;

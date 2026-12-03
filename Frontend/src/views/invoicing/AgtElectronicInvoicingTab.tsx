@@ -207,12 +207,21 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
   const agtStatus = statusQuery.data;
   const queue = agtStatus?.queueSummary;
   const submissions = submissionsQuery.data?.submissions || [];
-  const feEnabled = agtStatus?.feEnabled ?? false;
+  const agtBasicAuthConfigured = Boolean(agtStatus?.agtBasicAuthConfigured);
+  const feEnabled = agtBasicAuthConfigured && (agtStatus?.feEnabled ?? false);
 
   if (!statusQuery.isLoading && agtStatus && !feEnabled) {
     return (
       <div className="space-y-5 no-print">
         <GlassCard className="p-6 space-y-5">
+          {!agtBasicAuthConfigured && (
+            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                Enquanto os dados de acesso (<strong>Basic Auth</strong>) da AGT não estiverem disponíveis no servidor, todos os clientes permanecem automaticamente no modelo <strong>SAF-T (AO)</strong>.
+              </span>
+            </div>
+          )}
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">

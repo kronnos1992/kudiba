@@ -156,8 +156,11 @@ export const AgtTenantKeyCard: React.FC = () => {
   const agtStatus = statusQuery.data;
   const modeConfig = modeQuery.data;
   const queue = agtStatus?.queueSummary;
-  const isFeActive = modeConfig?.feEnabled ?? agtStatus?.feEnabled ?? false;
-  const canEnableFe = Boolean(keyMeta?.configured);
+  const agtBasicAuthAvailable = Boolean(
+    modeConfig?.agtBasicAuthConfigured ?? agtStatus?.agtBasicAuthConfigured
+  );
+  const isFeActive = agtBasicAuthAvailable && (modeConfig?.feEnabled ?? agtStatus?.feEnabled ?? false);
+  const canEnableFe = agtBasicAuthAvailable && Boolean(keyMeta?.configured);
 
   return (
     <div className="space-y-6">
@@ -181,12 +184,21 @@ export const AgtTenantKeyCard: React.FC = () => {
           )}
         </div>
 
+        {!agtBasicAuthAvailable && (
+          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <span>
+              Enquanto os dados de acesso (<strong>Basic Auth</strong>) da AGT não estiverem disponíveis no servidor, todos os clientes permanecem automaticamente no modelo <strong>SAF-T (AO)</strong>.
+            </span>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <button
             type="button"
             onClick={() => setSelectedMode('SAFT_ONLY')}
             className={`text-left p-4 rounded-xl border-2 transition-all space-y-1.5 ${
-              selectedMode === 'SAFT_ONLY'
+              selectedMode === 'SAFT_ONLY' || !agtBasicAuthAvailable
                 ? 'border-emerald-600 bg-emerald-50/60 dark:bg-emerald-950/20'
                 : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
             }`}
@@ -195,7 +207,7 @@ export const AgtTenantKeyCard: React.FC = () => {
               <span className="text-sm font-bold text-slate-900 dark:text-white">
                 Regime Tradicional — SAF-T (AO)
               </span>
-              {selectedMode === 'SAFT_ONLY' && (
+              {(selectedMode === 'SAFT_ONLY' || !agtBasicAuthAvailable) && (
                 <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
                   Selecionado
                 </span>
@@ -208,22 +220,29 @@ export const AgtTenantKeyCard: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setSelectedMode('FE_ENABLED')}
+            disabled={!agtBasicAuthAvailable}
+            onClick={() => agtBasicAuthAvailable && setSelectedMode('FE_ENABLED')}
             className={`text-left p-4 rounded-xl border-2 transition-all space-y-1.5 ${
-              selectedMode === 'FE_ENABLED'
-                ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-950/20'
-                : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+              !agtBasicAuthAvailable
+                ? 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/40 opacity-60 cursor-not-allowed'
+                : selectedMode === 'FE_ENABLED'
+                  ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-950/20'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-slate-900 dark:text-white">
                 Faturação Eletrónica — AGT (DP 71/25)
               </span>
-              {selectedMode === 'FE_ENABLED' && (
+              {agtBasicAuthAvailable && selectedMode === 'FE_ENABLED' ? (
                 <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-600 text-white">
                   Selecionado
                 </span>
-              )}
+              ) : !agtBasicAuthAvailable ? (
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                  Indisponível
+                </span>
+              ) : null}
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Para empresas já aderentes no Portal do Contribuinte da AGT. Ativa envio em lotes (<code className="font-mono">registarFactura</code>), consulta <code className="font-mono">obterEstado</code> e fila de contingência com a chave privada do contribuinte.
@@ -232,7 +251,7 @@ export const AgtTenantKeyCard: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-4 pt-1">
-          {selectedMode === 'FE_ENABLED' ? (
+          {agtBasicAuthAvailable && selectedMode === 'FE_ENABLED' ? (
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-blue-600" />
@@ -251,13 +270,19 @@ export const AgtTenantKeyCard: React.FC = () => {
           ) : (
             <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <Info className="w-4 h-4 text-emerald-600 shrink-0" />
-              Pode migrar para Faturação Eletrónica a qualquer momento após importar a chave privada abaixo.
+              {agtBasicAuthAvailable
+                ? 'Pode migrar para Faturação Eletrónica a qualquer momento após importar a chave privada abaixo.'
+                : 'A migração para Faturação Eletrónica será desbloqueada assim que o Basic Auth da AGT estiver configurado.'}
             </p>
           )}
 
           <button
             type="button"
-            disabled={modeMutation.isPending || (selectedMode === 'FE_ENABLED' && !canEnableFe)}
+            disabled={
+              modeMutation.isPending ||
+              !agtBasicAuthAvailable ||
+              (selectedMode === 'FE_ENABLED' && !canEnableFe)
+            }
             onClick={() => modeMutation.mutate()}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
           >
@@ -266,7 +291,7 @@ export const AgtTenantKeyCard: React.FC = () => {
           </button>
         </div>
 
-        {selectedMode === 'FE_ENABLED' && !canEnableFe && (
+        {agtBasicAuthAvailable && selectedMode === 'FE_ENABLED' && !canEnableFe && (
           <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
