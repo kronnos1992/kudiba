@@ -4598,7 +4598,7 @@ mod tests {
             Decimal::from(6_000_000),
             5,
         );
-        assert!(high >= 90 && high <= 100);
+        assert!((90..=100).contains(&high));
     }
 
     #[test]
