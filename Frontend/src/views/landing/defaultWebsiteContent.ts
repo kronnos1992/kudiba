@@ -91,6 +91,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'MONAIT',
         legalName: 'MONAIT - Comércio e Prestação de Serviços, Lda',
         initials: 'MO',
+        logoUrl: '/logos/clients/monait.svg',
         sector: 'servicos',
         sectorLabel: 'Comércio & Serviços',
         location: 'Luanda',
@@ -102,6 +103,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'EMOA Comércio Geral',
         legalName: 'EMOA Comércio Geral e Prestação de Serviços',
         initials: 'EM',
+        logoUrl: '/logos/clients/emoa.svg',
         sector: 'servicos',
         sectorLabel: 'Comércio & Serviços',
         location: 'Luanda',
@@ -113,6 +115,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'CL MAGNA',
         legalName: 'CL MAGNA - Consultoria & Serviços, Lda',
         initials: 'CM',
+        logoUrl: '/logos/clients/cl-magna.svg',
         sector: 'servicos',
         sectorLabel: 'Comércio & Serviços',
         location: 'Luanda',
@@ -124,6 +127,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'D’FASCONTAS',
         legalName: 'D’FASCONTAS - Prestações de Serviços, Lda',
         initials: 'DF',
+        logoUrl: '/logos/clients/dfascontas.svg',
         sector: 'servicos',
         sectorLabel: 'Comércio & Serviços',
         location: 'Luanda',
@@ -135,6 +139,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'MAURIDEL',
         legalName: 'MAURIDEL - Comércio e Prestação de Serviços, (SU), Lda',
         initials: 'MA',
+        logoUrl: '/logos/clients/mauridel.svg',
         sector: 'servicos',
         sectorLabel: 'Comércio & Serviços',
         location: 'Luanda',
@@ -146,6 +151,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Farmácia Saúde Viva',
         legalName: 'Farmácia Saúde Viva, Lda',
         initials: 'SV',
+        logoUrl: '/logos/clients/farmacia-saude-viva.svg',
         sector: 'farmacia',
         sectorLabel: 'Farmácia',
         location: 'Luanda',
@@ -157,6 +163,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Farmácia Bem-Estar Talatona',
         legalName: 'Farmácia Bem-Estar Talatona, Lda',
         initials: 'BE',
+        logoUrl: '/logos/clients/farmacia-bem-estar.svg',
         sector: 'farmacia',
         sectorLabel: 'Farmácia',
         location: 'Luanda',
@@ -168,6 +175,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Farmácia Esperança Benguela',
         legalName: 'Farmácia Esperança Benguela, Lda',
         initials: 'FE',
+        logoUrl: '/logos/clients/farmacia-esperanca.svg',
         sector: 'farmacia',
         sectorLabel: 'Farmácia',
         location: 'Benguela',
@@ -179,6 +187,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Farmácia Vida Plena',
         legalName: 'Farmácia Vida Plena, Lda',
         initials: 'VP',
+        logoUrl: '/logos/clients/farmacia-vida-plena.svg',
         sector: 'farmacia',
         sectorLabel: 'Farmácia',
         location: 'Huíla',
@@ -190,6 +199,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Horizonte Seguros',
         legalName: 'Horizonte Seguros, S.A.',
         initials: 'HS',
+        logoUrl: '/logos/clients/horizonte-seguros.svg',
         sector: 'seguradora',
         sectorLabel: 'Seguradora',
         location: 'Luanda',
@@ -201,6 +211,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Kwanza Proteção Seguros',
         legalName: 'Kwanza Proteção Seguros, S.A.',
         initials: 'KP',
+        logoUrl: '/logos/clients/kwanza-protecao.svg',
         sector: 'seguradora',
         sectorLabel: 'Seguradora',
         location: 'Luanda',
@@ -212,6 +223,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Atlântico Sul Seguros',
         legalName: 'Atlântico Sul Seguros, S.A.',
         initials: 'AS',
+        logoUrl: '/logos/clients/atlantico-sul-seguros.svg',
         sector: 'seguradora',
         sectorLabel: 'Seguradora',
         location: 'Benguela',
@@ -223,6 +235,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Mini Mercado Kilamba Fresco',
         legalName: 'Mini Mercado Kilamba Fresco, Lda',
         initials: 'KF',
+        logoUrl: '/logos/clients/minimercado-kilamba.svg',
         sector: 'minimercado',
         sectorLabel: 'Mini Mercado',
         location: 'Luanda',
@@ -234,6 +247,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'Mini Mercado Nosso Bairro',
         legalName: 'Mini Mercado Nosso Bairro, Lda',
         initials: 'NB',
+        logoUrl: '/logos/clients/minimercado-nosso-bairro.svg',
         sector: 'minimercado',
         sectorLabel: 'Mini Mercado',
         location: 'Huambo',
@@ -245,6 +259,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         name: 'TransKwanza Logística',
         legalName: 'TransKwanza Logística & Transportes, Lda',
         initials: 'TK',
+        logoUrl: '/logos/clients/transkwanza-logistica.svg',
         sector: 'transportadora',
         sectorLabel: 'Transportadora',
         location: 'Luanda',
@@ -499,6 +514,15 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
 
 export function mergeWebsiteContent(incoming?: Partial<WebsiteContent> | null): WebsiteContent {
   if (!incoming) return DEFAULT_WEBSITE_CONTENT;
+  const defaultLogosById = new Map(
+    DEFAULT_WEBSITE_CONTENT.clientsSection.items.map((item) => [item.id, item.logoUrl])
+  );
+  const resolvedClients = (
+    incoming.clientsSection?.items ?? DEFAULT_WEBSITE_CONTENT.clientsSection.items
+  ).map((item) => ({
+    ...item,
+    logoUrl: item.logoUrl || defaultLogosById.get(item.id),
+  }));
   return {
     brand: { ...DEFAULT_WEBSITE_CONTENT.brand, ...(incoming.brand ?? {}) },
     sections: { ...DEFAULT_WEBSITE_CONTENT.sections, ...(incoming.sections ?? {}) },
@@ -509,7 +533,7 @@ export function mergeWebsiteContent(incoming?: Partial<WebsiteContent> | null): 
     clientsSection: {
       ...DEFAULT_WEBSITE_CONTENT.clientsSection,
       ...(incoming.clientsSection ?? {}),
-      items: incoming.clientsSection?.items ?? DEFAULT_WEBSITE_CONTENT.clientsSection.items,
+      items: resolvedClients,
     },
     pricingSection: {
       ...DEFAULT_WEBSITE_CONTENT.pricingSection,

@@ -146,4 +146,25 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+  .animate-clients-marquee {
+    animation: clients-marquee 38s linear infinite;
+  }
+  .animate-clients-marquee:hover {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes clients-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-clients-marquee {
+    animation: none;
+  }
 }

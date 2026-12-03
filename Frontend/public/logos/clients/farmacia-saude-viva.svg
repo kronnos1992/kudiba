@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" fill="none">
+  <rect x="10" y="12" width="40" height="40" rx="12" fill="#0D9488"/>
+  <path d="M26 20h8v8h8v8h-8v8h-8v-8h-8v-8h8v-8z" fill="#FFFFFF"/>
+  <path d="M34 22c4 0 7-2 8-6-4 0-7 2-8 6z" fill="#A7F3D0"/>
+  <text x="60" y="31" font-family="system-ui,-apple-system,sans-serif" font-size="14.5" font-weight="800" fill="#0F172A">Saúde Viva</text>
+  <text x="60" y="46" font-family="system-ui,-apple-system,sans-serif" font-size="9" font-weight="700" letter-spacing="1.2" fill="#0D9488">FARMÁCIA</text>
+</svg>

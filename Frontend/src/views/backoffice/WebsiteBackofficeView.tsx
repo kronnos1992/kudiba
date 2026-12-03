@@ -11,6 +11,7 @@ import {
   Eye,
   Globe,
   HelpCircle,
+  ImagePlus,
   Inbox,
   Layers,
   LayoutTemplate,
@@ -295,6 +296,29 @@ export const WebsiteBackofficeView: React.FC = () => {
       ...prev,
       hero: { ...prev.hero, slides: [...prev.hero.slides, newSlide] },
     }));
+  };
+
+  const handleClientLogoUpload = (index: number, file?: File | null) => {
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      toast.error('O logótipo deve ter no máximo 500 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) return;
+      setDraft((prev) => ({
+        ...prev,
+        clientsSection: {
+          ...prev.clientsSection,
+          items: prev.clientsSection.items.map((c, i) =>
+            i === index ? { ...c, logoUrl: result } : c
+          ),
+        },
+      }));
+    };
+    reader.readAsDataURL(file);
   };
 
   const addClient = () => {
@@ -1006,6 +1030,51 @@ export const WebsiteBackofficeView: React.FC = () => {
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+                      <div className="flex h-12 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white px-2">
+                        {client.logoUrl ? (
+                          <img
+                            src={client.logoUrl}
+                            alt={client.name}
+                            className="max-h-9 w-auto object-contain"
+                          />
+                        ) : (
+                          <span className="text-[11px] font-semibold text-slate-400">Sem logótipo</span>
+                        )}
+                      </div>
+                      <div className="flex flex-1 flex-wrap items-center gap-2">
+                        <label className="btn-secondary cursor-pointer py-1.5 text-[11px]">
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          <span>Carregar Logótipo</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                            className="hidden"
+                            onChange={(e) => handleClientLogoUpload(index, e.target.files?.[0])}
+                          />
+                        </label>
+                        {client.logoUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                clientsSection: {
+                                  ...prev.clientsSection,
+                                  items: prev.clientsSection.items.map((c, i) =>
+                                    i === index ? { ...c, logoUrl: '' } : c
+                                  ),
+                                },
+                              }))
+                            }
+                            className="btn-ghost py-1.5 text-[11px] text-rose-500"
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-12 gap-2.5">

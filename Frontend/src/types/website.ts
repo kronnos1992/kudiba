@@ -60,6 +60,7 @@ export interface WebsiteClientItem {
   name: string;
   legalName: string;
   initials: string;
+  logoUrl?: string;
   sector: WebsiteClientSector;
   sectorLabel: string;
   location: string;
