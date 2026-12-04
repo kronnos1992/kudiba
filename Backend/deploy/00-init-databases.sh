@@ -81,6 +81,9 @@ fi
 if [ -f "$SQL_DIR/40-scheduler-automations.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_invoicing" -f "$SQL_DIR/40-scheduler-automations.sql"
 fi
+if [ -f "$SQL_DIR/44-crm-campaigns-commissions.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_invoicing" -f "$SQL_DIR/44-crm-campaigns-commissions.sql"
+fi
 
 # 3. Inicialização do schema de identidade e RBAC no banco 'kudiba_auth'
 echo "Aplicando schema de autenticação no banco 'kudiba_auth'..."
@@ -297,6 +300,9 @@ if [ -f "$SQL_DIR/39-crm-contacts-opportunities.sql" ]; then
 fi
 if [ -f "$SQL_DIR/40-scheduler-automations.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/40-scheduler-automations.sql"
+fi
+if [ -f "$SQL_DIR/44-crm-campaigns-commissions.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/44-crm-campaigns-commissions.sql"
 fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/02-auth-schema.sql
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/04-inventory-schema.sql

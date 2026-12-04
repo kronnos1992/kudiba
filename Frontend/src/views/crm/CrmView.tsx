@@ -24,12 +24,15 @@ import {
   Eye,
   Upload,
   Download,
+  Pencil,
 } from 'lucide-react';
 import { GlassCard } from '../../components/common/GlassCard';
 import { KzAmount } from '../../components/common/KzAmount';
 import { StatusBadge, StatusType } from '../../components/common/StatusBadge';
 import {
   ContactStage,
+  CrmCampaign,
+  CrmSalesperson,
   CrmLineInput,
   CrmOpportunity,
   LostReasonCode,
@@ -56,6 +59,7 @@ import {
   productToCrmLine,
 } from './CrmDrawers';
 import { AccountsB2BTab, ForecastAuditTab } from './CrmEnterpriseTabs';
+import { CrmCampaignsTab } from './CrmCampaignsTab';
 import { CrmAlertsTab, CsvImportModal, downloadContactsCsv } from './CrmPhase3Tools';
 
 type CrmTab =
@@ -66,7 +70,8 @@ type CrmTab =
   | 'activities'
   | 'alerts'
   | 'forecast'
-  | 'salespeople';
+  | 'salespeople'
+  | 'campaigns';
 type BillingRelationFilter = 'ALL' | 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 type BillingValidationFilter = 'ALL' | 'UNSYNCED' | 'PENDING' | 'VALIDATED';
 
@@ -163,6 +168,7 @@ export const CrmView: React.FC = () => {
   const [showContactModal, setShowContactModal] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [showSalespersonModal, setShowSalespersonModal] = useState(false);
+  const [editingSalesperson, setEditingSalesperson] = useState<CrmSalesperson | null>(null);
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [pendingLostOpp, setPendingLostOpp] = useState<CrmOpportunity | null>(null);
@@ -176,6 +182,7 @@ export const CrmView: React.FC = () => {
     customer_address: '',
     customer_city: 'Luanda',
     salesperson_id: '',
+    campaign_id: '',
     stage: 'LEAD' as OpportunityStage,
     expected_value: '',
     expected_close_date: '',
@@ -203,6 +210,7 @@ export const CrmView: React.FC = () => {
     stage: 'NEW' as ContactStage,
     relationship_type: 'CUSTOMER' as RelationshipType,
     salesperson_id: '',
+    campaign_id: '',
     notes: '',
   });
 
@@ -223,6 +231,7 @@ export const CrmView: React.FC = () => {
     phone: '',
     commission_rate_pct: '5',
     monthly_target: '5000000',
+    is_active: true,
   });
 
   const dashboardQuery = useQuery({
@@ -234,6 +243,12 @@ export const CrmView: React.FC = () => {
   const salespeopleQuery = useQuery({
     queryKey: ['crm_salespeople', activeTenant?.id],
     queryFn: crmApi.listSalespeople,
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  const campaignsQuery = useQuery({
+    queryKey: ['crm_campaigns', activeTenant?.id],
+    queryFn: crmApi.listCampaigns,
     enabled: Boolean(activeTenant?.id),
   });
 
@@ -263,31 +278,31 @@ export const CrmView: React.FC = () => {
 
   const entitiesQuery = useQuery({
     queryKey: ['crm_commercial_entities', activeTenant?.id],
-    queryFn: () => inventoryApi.listEntities({ limit: 500 }).catch(() => []),
+    queryFn: () => inventoryApi.listEntities({ limit: 500 }),
     enabled: Boolean(activeTenant?.id),
   });
 
   const supplierInvoicesQuery = useQuery({
     queryKey: ['crm_supplier_invoices', activeTenant?.id],
-    queryFn: () => purchasesApi.listSupplierInvoices().catch(() => []),
+    queryFn: () => purchasesApi.listSupplierInvoices(),
     enabled: Boolean(activeTenant?.id),
   });
 
   const payablesQuery = useQuery({
     queryKey: ['crm_treasury_payables', activeTenant?.id],
-    queryFn: () => treasuryApi.listPayables().catch(() => []),
+    queryFn: () => treasuryApi.listPayables(),
     enabled: Boolean(activeTenant?.id),
   });
 
   const productsQuery = useQuery({
     queryKey: ['crm_catalog_products', activeTenant?.id],
-    queryFn: () => inventoryApi.listAllProducts().catch(() => []),
+    queryFn: () => inventoryApi.listAllProducts(),
     enabled: Boolean(activeTenant?.id),
   });
 
   const receivablesQuery = useQuery({
     queryKey: ['crm_treasury_receivables', activeTenant?.id],
-    queryFn: () => treasuryApi.listReceivables(500).catch(() => []),
+    queryFn: () => treasuryApi.listReceivables(500),
     enabled: Boolean(activeTenant?.id),
   });
 
@@ -300,6 +315,7 @@ export const CrmView: React.FC = () => {
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['crm_dashboard'] });
     queryClient.invalidateQueries({ queryKey: ['crm_salespeople'] });
+    queryClient.invalidateQueries({ queryKey: ['crm_campaigns'] });
     queryClient.invalidateQueries({ queryKey: ['crm_contacts'] });
     queryClient.invalidateQueries({ queryKey: ['crm_opportunities'] });
     queryClient.invalidateQueries({ queryKey: ['crm_activities'] });
@@ -334,6 +350,7 @@ export const CrmView: React.FC = () => {
         customer_address: oppForm.customer_address || null,
         customer_city: oppForm.customer_city || null,
         salesperson_id: oppForm.salesperson_id || null,
+        campaign_id: oppForm.campaign_id || null,
         stage: oppForm.stage,
         expected_value: validItems.length > 0 ? undefined : oppForm.expected_value || '0',
         expected_close_date: oppForm.expected_close_date || null,
@@ -351,6 +368,7 @@ export const CrmView: React.FC = () => {
         customer_address: '',
         customer_city: 'Luanda',
         salesperson_id: '',
+        campaign_id: '',
         stage: 'LEAD',
         expected_value: '',
         expected_close_date: '',
@@ -428,6 +446,7 @@ export const CrmView: React.FC = () => {
         stage: contactForm.stage,
         relationship_type: contactForm.relationship_type,
         salesperson_id: contactForm.salesperson_id || null,
+        campaign_id: contactForm.campaign_id || null,
         notes: contactForm.notes || null,
       }),
     onSuccess: (created) => {
@@ -444,6 +463,7 @@ export const CrmView: React.FC = () => {
         stage: 'NEW',
         relationship_type: 'CUSTOMER',
         salesperson_id: '',
+        campaign_id: '',
         notes: '',
       });
       toast.success(`Contacto ${created.contact_code} registado!`);
@@ -534,6 +554,18 @@ export const CrmView: React.FC = () => {
       invalidateAll();
       toast.success('Interação concluída.');
     },
+    onError: (err: any) =>
+      toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao concluir interação.'),
+  });
+
+  const cancelActivityMutation = useMutation({
+    mutationFn: (id: string) => crmApi.cancelActivity(id),
+    onSuccess: () => {
+      invalidateAll();
+      toast.success('Follow-up cancelado.');
+    },
+    onError: (err: any) =>
+      toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao cancelar follow-up.'),
   });
 
   const createSalespersonMutation = useMutation({
@@ -556,14 +588,38 @@ export const CrmView: React.FC = () => {
         phone: '',
         commission_rate_pct: '5',
         monthly_target: '5000000',
+        is_active: true,
       });
+      setEditingSalesperson(null);
       toast.success('Vendedor adicionado à equipa comercial!');
     },
     onError: () => toast.error('Erro ao criar vendedor.'),
   });
 
+  const updateSalespersonMutation = useMutation({
+    mutationFn: () =>
+      crmApi.updateSalesperson(editingSalesperson!.id, {
+        name: spForm.name,
+        user_id: spForm.user_id || null,
+        email: spForm.email || null,
+        phone: spForm.phone || null,
+        commission_rate_pct: spForm.commission_rate_pct || '5',
+        monthly_target: spForm.monthly_target || '0',
+        is_active: spForm.is_active,
+      }),
+    onSuccess: () => {
+      invalidateAll();
+      setShowSalespersonModal(false);
+      setEditingSalesperson(null);
+      toast.success('Dados do vendedor atualizados.');
+    },
+    onError: (err: any) =>
+      toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao atualizar vendedor.'),
+  });
+
   const dash = dashboardQuery.data;
   const salespeople = salespeopleQuery.data || [];
+  const campaigns: CrmCampaign[] = campaignsQuery.data || [];
   const contacts = contactsQuery.data || [];
   const opportunities = opportunitiesQuery.data || [];
   const activities = activitiesQuery.data || [];
@@ -699,6 +755,13 @@ export const CrmView: React.FC = () => {
     entitiesQuery.isLoading ||
     supplierInvoicesQuery.isLoading ||
     payablesQuery.isLoading;
+  const billingError =
+    invoicingCustomersQuery.isError ||
+    entitiesQuery.isError ||
+    supplierInvoicesQuery.isError ||
+    payablesQuery.isError ||
+    productsQuery.isError ||
+    receivablesQuery.isError;
 
   const handleSyncFilteredPartners = (validate: boolean) => {
     const targets = validate
@@ -899,6 +962,7 @@ export const CrmView: React.FC = () => {
             },
             { key: 'forecast', label: 'Forecast & Auditoria' },
             { key: 'salespeople', label: `Equipa (${salespeople.length})` },
+            { key: 'campaigns', label: 'Campanhas & Resultados' },
           ].map((tab) => (
             <button
               key={tab.key}
@@ -1126,8 +1190,32 @@ export const CrmView: React.FC = () => {
         <ForecastAuditTab tenantId={activeTenant?.id} onUpdated={invalidateAll} />
       )}
 
+      {activeTab === 'campaigns' && (
+        <CrmCampaignsTab tenantId={activeTenant?.id} onUpdated={invalidateAll} />
+      )}
+
       {activeTab === 'billing' && (
         <div className="space-y-4">
+          {billingError && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+              <span>
+                Não foi possível carregar dados de faturação, compras, tesouraria ou inventário. Os totais e formulários podem estar incompletos.
+              </span>
+              <button
+                onClick={() => {
+                  invoicingCustomersQuery.refetch();
+                  entitiesQuery.refetch();
+                  supplierInvoicesQuery.refetch();
+                  payablesQuery.refetch();
+                  productsQuery.refetch();
+                  receivablesQuery.refetch();
+                }}
+                className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-semibold hover:bg-rose-100 dark:border-rose-800 dark:hover:bg-rose-900/40"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <GlassCard className="p-4">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -1690,17 +1778,40 @@ export const CrmView: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusBadge
-                    status={act.status === 'DONE' ? 'ok' : 'medio'}
-                    label={act.status === 'DONE' ? 'Concluído' : 'Pendente'}
+                    status={
+                      act.status === 'DONE'
+                        ? 'ok'
+                        : act.status === 'CANCELLED'
+                          ? 'critico'
+                          : 'medio'
+                    }
+                    label={
+                      act.status === 'DONE'
+                        ? 'Concluído'
+                        : act.status === 'CANCELLED'
+                          ? 'Cancelado'
+                          : 'Pendente'
+                    }
                   />
                   {act.status === 'OPEN' && (
-                    <button
-                      onClick={() => completeActivityMutation.mutate(act.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Concluir
-                    </button>
+                    <>
+                      <button
+                        onClick={() => completeActivityMutation.mutate(act.id)}
+                        disabled={completeActivityMutation.isPending || cancelActivityMutation.isPending}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Concluir
+                      </button>
+                      <button
+                        onClick={() => cancelActivityMutation.mutate(act.id)}
+                        disabled={completeActivityMutation.isPending || cancelActivityMutation.isPending}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-300 text-rose-700 text-xs font-semibold hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/30 disabled:opacity-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Cancelar
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1718,7 +1829,19 @@ export const CrmView: React.FC = () => {
               Equipa Comercial, Metas &amp; Comissões
             </h2>
             <button
-              onClick={() => setShowSalespersonModal(true)}
+              onClick={() => {
+                setEditingSalesperson(null);
+                setSpForm({
+                  name: '',
+                  user_id: '',
+                  email: '',
+                  phone: '',
+                  commission_rate_pct: '5',
+                  monthly_target: '5000000',
+                  is_active: true,
+                });
+                setShowSalespersonModal(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
             >
               <PlusCircle className="w-4 h-4" />
@@ -1753,9 +1876,32 @@ export const CrmView: React.FC = () => {
                     return (
                       <tr key={sp.id}>
                         <td className="py-3 pr-4">
-                          <div className="font-semibold text-slate-900 dark:text-white">{sp.name}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-white">{sp.name}</span>
+                            <button
+                              onClick={() => {
+                                setEditingSalesperson(sp);
+                                setSpForm({
+                                  name: sp.name,
+                                  user_id: sp.user_id || '',
+                                  email: sp.email || '',
+                                  phone: sp.phone || '',
+                                  commission_rate_pct: String(sp.commission_rate_pct),
+                                  monthly_target: String(sp.monthly_target),
+                                  is_active: sp.is_active,
+                                });
+                                setShowSalespersonModal(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                              aria-label={`Editar ${sp.name}`}
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Editar
+                            </button>
+                          </div>
                           <div className="text-xs text-slate-500">
                             {sp.email || sp.phone || '—'} · {sp.won_deals_count} fecho(s)
+                            {!sp.is_active && <span className="ml-2 text-rose-600">Inactivo</span>}
                           </div>
                         </td>
                         <td className="py-3 pr-4 text-right font-semibold">
@@ -1846,6 +1992,19 @@ export const CrmView: React.FC = () => {
                     <option key={sp.id} value={sp.id}>
                       {sp.name} ({sp.commission_rate_pct}%)
                     </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Campanha</label>
+                <select
+                  value={oppForm.campaign_id}
+                  onChange={(e) => setOppForm({ ...oppForm, campaign_id: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  <option value="">Sem campanha</option>
+                  {campaigns.map((campaign) => (
+                    <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
                   ))}
                 </select>
               </div>
@@ -2087,6 +2246,16 @@ export const CrmView: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <select
+                value={contactForm.campaign_id}
+                onChange={(e) => setContactForm({ ...contactForm, campaign_id: e.target.value })}
+                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <option value="">Campanha (opcional)</option>
+                {campaigns.map((campaign) => (
+                  <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
+                ))}
+              </select>
             </div>
             <div className="flex justify-end gap-2">
               <button
@@ -2188,7 +2357,7 @@ export const CrmView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-              Adicionar Vendedor
+              {editingSalesperson ? 'Editar Vendedor' : 'Adicionar Vendedor'}
             </h3>
             <div className="space-y-3 text-sm">
               <input
@@ -2240,20 +2409,41 @@ export const CrmView: React.FC = () => {
                   />
                 </div>
               </div>
+              {editingSalesperson && (
+                <label className="flex items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={spForm.is_active}
+                    onChange={(e) => setSpForm({ ...spForm, is_active: e.target.checked })}
+                  />
+                  Vendedor activo
+                </label>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button
-                onClick={() => setShowSalespersonModal(false)}
+                onClick={() => {
+                  setShowSalespersonModal(false);
+                  setEditingSalesperson(null);
+                }}
                 className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm"
               >
                 Cancelar
               </button>
               <button
-                onClick={() => createSalespersonMutation.mutate()}
-                disabled={!spForm.name || createSalespersonMutation.isPending}
+                onClick={() =>
+                  editingSalesperson
+                    ? updateSalespersonMutation.mutate()
+                    : createSalespersonMutation.mutate()
+                }
+                disabled={
+                  !spForm.name.trim() ||
+                  createSalespersonMutation.isPending ||
+                  updateSalespersonMutation.isPending
+                }
                 className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
               >
-                Guardar Vendedor
+                {editingSalesperson ? 'Guardar Alterações' : 'Guardar Vendedor'}
               </button>
             </div>
           </div>
@@ -2279,6 +2469,7 @@ export const CrmView: React.FC = () => {
       {selectedOppId && (
         <OpportunityDrawer360
           opportunityId={selectedOppId}
+          tenantId={activeTenant?.id}
           salespeople={salespeople}
           products={productsQuery.data || []}
           onClose={() => setSelectedOppId(null)}
@@ -2290,6 +2481,7 @@ export const CrmView: React.FC = () => {
       {selectedContactId && (
         <ContactDrawer360
           contactId={selectedContactId}
+          tenantId={activeTenant?.id}
           salespeople={salespeople}
           receivables={receivablesQuery.data || []}
           onClose={() => setSelectedContactId(null)}

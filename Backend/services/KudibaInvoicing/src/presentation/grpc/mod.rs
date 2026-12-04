@@ -233,6 +233,7 @@ fn status_from_domain(err: DomainError) -> Status {
     match err {
         DomainError::InvalidArgument(message) => Status::invalid_argument(message),
         DomainError::InvoiceNotFound => Status::not_found("Fatura não encontrada."),
+        DomainError::NotFound(message) => Status::not_found(message),
         DomainError::ConcurrencyConflict(message) => Status::aborted(message),
         DomainError::Crypto(message) => Status::internal(message),
         DomainError::Persistence(message) => {

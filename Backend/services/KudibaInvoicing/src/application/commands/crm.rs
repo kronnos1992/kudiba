@@ -77,6 +77,7 @@ pub struct CrmContactDto {
     pub is_primary: bool,
     pub salesperson_id: Option<Uuid>,
     pub salesperson_name: Option<String>,
+    pub campaign_id: Option<Uuid>,
     pub tags: Vec<String>,
     pub lead_score: i32,
     pub consent_email: bool,
@@ -109,6 +110,7 @@ pub struct CreateCrmContactRequest {
     pub role_in_account: Option<String>,
     pub is_primary: Option<bool>,
     pub salesperson_id: Option<Uuid>,
+    pub campaign_id: Option<Uuid>,
     pub tags: Option<Vec<String>>,
     pub lead_score: Option<i32>,
     pub notes: Option<String>,
@@ -132,6 +134,7 @@ pub struct UpdateCrmContactRequest {
     pub role_in_account: Option<String>,
     pub is_primary: Option<bool>,
     pub salesperson_id: Option<Uuid>,
+    pub campaign_id: Option<Uuid>,
     pub tags: Option<Vec<String>>,
     pub lead_score: Option<i32>,
     pub notes: Option<String>,
@@ -202,6 +205,7 @@ pub struct CrmOpportunityDto {
     pub customer_city: Option<String>,
     pub salesperson_id: Option<Uuid>,
     pub salesperson_name: Option<String>,
+    pub campaign_id: Option<Uuid>,
     pub stage: String,
     pub probability_pct: i32,
     pub expected_value: Decimal,
@@ -237,6 +241,7 @@ pub struct CreateCrmOpportunityRequest {
     pub customer_address: Option<String>,
     pub customer_city: Option<String>,
     pub salesperson_id: Option<Uuid>,
+    pub campaign_id: Option<Uuid>,
     pub stage: Option<String>,
     pub probability_pct: Option<i32>,
     pub expected_value: Option<Decimal>,
@@ -257,6 +262,7 @@ pub struct UpdateCrmOpportunityRequest {
     pub customer_address: Option<String>,
     pub customer_city: Option<String>,
     pub salesperson_id: Option<Uuid>,
+    pub campaign_id: Option<Uuid>,
     pub probability_pct: Option<i32>,
     pub expected_value: Option<Decimal>,
     pub expected_close_date: Option<NaiveDate>,
@@ -898,12 +904,149 @@ pub struct CrmService {
     issue_invoice: Arc<IssueInvoiceUseCase>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrmCampaignDto {
+    pub id: Uuid,
+    pub campaign_code: String,
+    pub name: String,
+    pub channel: Option<String>,
+    pub status: String,
+    pub start_date: Option<NaiveDate>,
+    pub end_date: Option<NaiveDate>,
+    pub budget: Decimal,
+    pub leads_count: i64,
+    pub opportunities_count: i64,
+    pub won_count: i64,
+    pub won_value: Decimal,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateCrmCampaignRequest {
+    pub name: String,
+    pub channel: Option<String>,
+    pub status: Option<String>,
+    pub start_date: Option<NaiveDate>,
+    pub end_date: Option<NaiveDate>,
+    pub budget: Option<Decimal>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateCrmCampaignRequest {
+    pub name: Option<String>,
+    pub channel: Option<String>,
+    pub status: Option<String>,
+    pub start_date: Option<NaiveDate>,
+    pub end_date: Option<NaiveDate>,
+    pub budget: Option<Decimal>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrmCommissionDto {
+    pub opportunity_id: Uuid,
+    pub opportunity_code: String,
+    pub title: String,
+    pub salesperson_id: Option<Uuid>,
+    pub salesperson_name: Option<String>,
+    pub invoice_id: Uuid,
+    pub invoice_number: Option<String>,
+    pub currency: String,
+    pub commission_rate_pct: Decimal,
+    pub collected_net: Decimal,
+    pub commission_earned: Decimal,
+    pub commission_paid: Decimal,
+    pub commission_pending: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrmReportSalespersonDto {
+    pub salesperson_id: Uuid,
+    pub salesperson_name: String,
+    pub opportunities_count: i64,
+    pub won_count: i64,
+    pub won_value: Decimal,
+    pub commission_earned: Decimal,
+    pub commission_paid: Decimal,
+    pub commission_pending: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrmReportCampaignDto {
+    pub campaign_id: Uuid,
+    pub campaign_name: String,
+    pub leads_count: i64,
+    pub opportunities_count: i64,
+    pub won_count: i64,
+    pub won_value: Decimal,
+    pub budget: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrmReportSourceDto {
+    pub source: String,
+    pub leads_count: i64,
+    pub opportunities_count: i64,
+    pub won_count: i64,
+    pub won_value: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrmReportSummaryDto {
+    pub leads_count: i64,
+    pub opportunities_count: i64,
+    pub won_count: i64,
+    pub lost_count: i64,
+    pub pipeline_value: Decimal,
+    pub won_value: Decimal,
+    pub conversion_rate_pct: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrmReportDto {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    pub summary: CrmReportSummaryDto,
+    pub by_salesperson: Vec<CrmReportSalespersonDto>,
+    pub by_campaign: Vec<CrmReportCampaignDto>,
+    pub by_source: Vec<CrmReportSourceDto>,
+}
+
 impl CrmService {
     pub fn new(pool: PgPool, issue_invoice: Arc<IssueInvoiceUseCase>) -> Self {
         Self {
             pool,
             issue_invoice,
         }
+    }
+
+    async fn validate_campaign(
+        &self,
+        tenant_id: Uuid,
+        campaign_id: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        if let Some(id) = campaign_id {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM kudiba_core.crm_campaigns WHERE tenant_id = $1 AND id = $2)",
+            )
+            .bind(tenant_id)
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+            if !exists {
+                return Err(DomainError::invalid("Campanha não encontrada."));
+            }
+        }
+        Ok(())
+    }
+
+    fn page_bounds(limit: Option<i64>, offset: Option<i64>, default_limit: i64) -> (i64, i64) {
+        (
+            limit.unwrap_or(default_limit).clamp(1, 200),
+            offset.unwrap_or(0).max(0),
+        )
     }
 
     async fn next_code(
@@ -918,6 +1061,9 @@ impl CrmService {
                 "SELECT COUNT(*) FROM kudiba_core.crm_opportunities WHERE tenant_id = $1"
             }
             "crm_accounts" => "SELECT COUNT(*) FROM kudiba_core.crm_accounts WHERE tenant_id = $1",
+            "crm_campaigns" => {
+                "SELECT COUNT(*) FROM kudiba_core.crm_campaigns WHERE tenant_id = $1"
+            }
             _ => return Err(DomainError::invalid("Tabela CRM inválida.")),
         };
         let count: i64 = sqlx::query_scalar(query)
@@ -949,6 +1095,461 @@ impl CrmService {
         .await
         .map_err(|e| DomainError::Persistence(e.to_string()))?;
         Ok(rate.unwrap_or(Decimal::ZERO))
+    }
+
+    fn commission_from_collections(
+        net_total: Decimal,
+        gross_total: Decimal,
+        collected: Decimal,
+        rate: Decimal,
+    ) -> Decimal {
+        if gross_total <= Decimal::ZERO || net_total <= Decimal::ZERO {
+            return Decimal::ZERO;
+        }
+        let net_collected = net_total * collected.min(gross_total).max(Decimal::ZERO) / gross_total;
+        compute_commission_amount(net_collected, rate)
+    }
+
+    pub async fn list_campaigns(
+        &self,
+        tenant_id: Uuid,
+    ) -> Result<Vec<CrmCampaignDto>, DomainError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT c.id, c.campaign_code, c.name, c.channel, c.status, c.start_date, c.end_date, c.budget,
+                   c.created_at,
+                   (SELECT COUNT(*) FROM kudiba_core.crm_contacts x
+                    WHERE x.tenant_id = c.tenant_id AND x.campaign_id = c.id) AS leads_count,
+                   (SELECT COUNT(*) FROM kudiba_core.crm_opportunities x
+                    WHERE x.tenant_id = c.tenant_id AND x.campaign_id = c.id) AS opportunities_count,
+                   (SELECT COUNT(*) FROM kudiba_core.crm_opportunities x
+                    WHERE x.tenant_id = c.tenant_id AND x.campaign_id = c.id AND x.stage='WON') AS won_count,
+                   COALESCE((SELECT SUM(o.expected_value) FROM kudiba_core.crm_opportunities o
+                    WHERE o.tenant_id = c.tenant_id AND o.campaign_id = c.id AND o.stage = 'WON'), 0) AS won_value
+            FROM kudiba_core.crm_campaigns c
+            WHERE c.tenant_id = $1
+            ORDER BY c.created_at DESC
+            "#,
+        )
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| CrmCampaignDto {
+                id: r.get("id"),
+                campaign_code: r.get("campaign_code"),
+                name: r.get("name"),
+                channel: r.get("channel"),
+                status: r.get("status"),
+                start_date: r.get("start_date"),
+                end_date: r.get("end_date"),
+                budget: r.get("budget"),
+                leads_count: r.get("leads_count"),
+                opportunities_count: r.get("opportunities_count"),
+                won_count: r.get("won_count"),
+                won_value: r.get("won_value"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    pub async fn create_campaign(
+        &self,
+        tenant_id: Uuid,
+        actor: &str,
+        req: CreateCrmCampaignRequest,
+    ) -> Result<CrmCampaignDto, DomainError> {
+        let name = req.name.trim();
+        if name.is_empty() || req.budget.unwrap_or(Decimal::ZERO) < Decimal::ZERO {
+            return Err(DomainError::invalid(
+                "Nome e orçamento válido são obrigatórios.",
+            ));
+        }
+        if req
+            .start_date
+            .zip(req.end_date)
+            .is_some_and(|(start, end)| start > end)
+        {
+            return Err(DomainError::invalid(
+                "A data inicial da campanha não pode ser posterior à data final.",
+            ));
+        }
+        let status = req
+            .status
+            .unwrap_or_else(|| "PLANNED".to_string())
+            .trim()
+            .to_uppercase();
+        if !matches!(
+            status.as_str(),
+            "PLANNED" | "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED"
+        ) {
+            return Err(DomainError::invalid("Estado de campanha inválido."));
+        }
+        let code = self.next_code(tenant_id, "crm_campaigns", "CMP").await?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO kudiba_core.crm_campaigns (id, tenant_id, campaign_code, name, channel, status, start_date, end_date, budget, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        )
+        .bind(id).bind(tenant_id).bind(code).bind(name).bind(req.channel.as_deref())
+        .bind(&status).bind(req.start_date).bind(req.end_date)
+        .bind(req.budget.unwrap_or(Decimal::ZERO)).bind(req.notes.as_deref()).bind(actor)
+        .execute(&self.pool).await.map_err(|e| DomainError::Persistence(e.to_string()))?;
+        self.list_campaigns(tenant_id)
+            .await?
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| DomainError::invalid("Não foi possível carregar a campanha criada."))
+    }
+
+    pub async fn update_campaign(
+        &self,
+        tenant_id: Uuid,
+        id: Uuid,
+        req: UpdateCrmCampaignRequest,
+    ) -> Result<CrmCampaignDto, DomainError> {
+        if req.name.as_deref().is_some_and(|n| n.trim().is_empty())
+            || req.budget.is_some_and(|b| b < Decimal::ZERO)
+            || req
+                .start_date
+                .zip(req.end_date)
+                .is_some_and(|(start, end)| start > end)
+        {
+            return Err(DomainError::invalid("Dados da campanha inválidos."));
+        }
+        let status = req.status.as_deref().map(|s| s.trim().to_uppercase());
+        if status.as_deref().is_some_and(|s| {
+            !matches!(
+                s,
+                "PLANNED" | "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED"
+            )
+        }) {
+            return Err(DomainError::invalid("Estado de campanha inválido."));
+        }
+        let affected = sqlx::query(
+            r#"UPDATE kudiba_core.crm_campaigns SET
+               name = COALESCE($1,name), channel = COALESCE($2,channel),
+               status = COALESCE($3,status), start_date = COALESCE($4,start_date),
+               end_date = COALESCE($5,end_date), budget = COALESCE($6,budget),
+               notes = COALESCE($7,notes), updated_at = NOW()
+               WHERE tenant_id = $8 AND id = $9"#,
+        )
+        .bind(req.name.as_deref().map(str::trim))
+        .bind(req.channel.as_deref())
+        .bind(status.as_deref())
+        .bind(req.start_date)
+        .bind(req.end_date)
+        .bind(req.budget)
+        .bind(req.notes.as_deref())
+        .bind(tenant_id)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?
+        .rows_affected();
+        if affected == 0 {
+            return Err(DomainError::invalid("Campanha não encontrada."));
+        }
+        self.list_campaigns(tenant_id)
+            .await?
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| DomainError::invalid("Campanha não encontrada."))
+    }
+
+    pub async fn pay_commission(
+        &self,
+        tenant_id: Uuid,
+        opportunity_id: Uuid,
+        actor: &str,
+    ) -> Result<CrmCommissionDto, DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let opportunity = sqlx::query(
+            "SELECT id, salesperson_id, stage, invoice_id FROM kudiba_core.crm_opportunities WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+        )
+        .bind(tenant_id).bind(opportunity_id).fetch_optional(&mut *tx).await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?
+        .ok_or_else(|| DomainError::invalid("Oportunidade não encontrada."))?;
+        let stage: String = opportunity.get("stage");
+        let invoice_id: Option<Uuid> = opportunity.get("invoice_id");
+        if stage != "WON" || invoice_id.is_none() {
+            return Err(DomainError::invalid(
+                "A comissão só pode ser paga após a emissão da fatura da oportunidade ganha.",
+            ));
+        }
+        let invoice = sqlx::query(
+            "SELECT net_total, gross_total FROM kudiba_core.invoices WHERE tenant_id=$1 AND id=$2 FOR SHARE",
+        )
+        .bind(tenant_id).bind(invoice_id).fetch_optional(&mut *tx).await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?
+        .ok_or_else(|| DomainError::invalid("Fatura associada não encontrada."))?;
+        let net: Decimal = invoice.get("net_total");
+        let gross: Decimal = invoice.get("gross_total");
+        let collected: Decimal = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(amount),0) FROM kudiba_core.invoice_payments WHERE tenant_id=$1 AND invoice_id=$2",
+        )
+        .bind(tenant_id).bind(invoice_id).fetch_one(&mut *tx).await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let rate: Decimal = sqlx::query_scalar(
+            "SELECT commission_rate_pct FROM kudiba_core.crm_opportunities WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant_id).bind(opportunity_id).fetch_one(&mut *tx).await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let earned = Self::commission_from_collections(net, gross, collected, rate);
+        let paid: Decimal = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(amount),0) FROM kudiba_core.crm_commission_payouts WHERE tenant_id=$1 AND opportunity_id=$2",
+        )
+        .bind(tenant_id).bind(opportunity_id).fetch_one(&mut *tx).await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let amount = (earned - paid).max(Decimal::ZERO).round_dp(2);
+        if amount > Decimal::ZERO {
+            sqlx::query(
+                "INSERT INTO kudiba_core.crm_commission_payouts (tenant_id, opportunity_id, salesperson_id, amount, paid_by) VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(tenant_id).bind(opportunity_id).bind(opportunity.get::<Option<Uuid>,_>("salesperson_id"))
+            .bind(amount).bind(actor).execute(&mut *tx).await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        self.commission_row(tenant_id, opportunity_id).await
+    }
+
+    async fn commission_row(
+        &self,
+        tenant_id: Uuid,
+        opportunity_id: Uuid,
+    ) -> Result<CrmCommissionDto, DomainError> {
+        let row = sqlx::query(
+            r#"SELECT o.id AS opportunity_id, o.opportunity_code, o.title, o.salesperson_id,
+                s.name AS salesperson_name, i.id AS invoice_id, i.document_number AS invoice_number,
+                o.currency, o.commission_rate_pct,
+                CASE WHEN i.gross_total>0 THEN i.net_total*LEAST(COALESCE(p.collected,0),i.gross_total)/i.gross_total ELSE 0 END AS collected_net,
+                CASE WHEN i.gross_total>0 THEN ROUND((i.net_total*LEAST(COALESCE(p.collected,0),i.gross_total)/i.gross_total)*o.commission_rate_pct/100,2) ELSE 0 END AS commission_earned,
+                COALESCE(cp.paid,0) AS commission_paid,
+                GREATEST(CASE WHEN i.gross_total>0 THEN ROUND((i.net_total*LEAST(COALESCE(p.collected,0),i.gross_total)/i.gross_total)*o.commission_rate_pct/100,2) ELSE 0 END-COALESCE(cp.paid,0),0) AS commission_pending
+            FROM kudiba_core.crm_opportunities o
+            JOIN kudiba_core.invoices i ON i.tenant_id=o.tenant_id AND i.id=o.invoice_id
+            LEFT JOIN kudiba_core.crm_salespeople s ON s.tenant_id=o.tenant_id AND s.id=o.salesperson_id
+            LEFT JOIN LATERAL (SELECT SUM(amount) AS collected FROM kudiba_core.invoice_payments
+                WHERE tenant_id=i.tenant_id AND invoice_id=i.id) p ON TRUE
+            LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM kudiba_core.crm_commission_payouts
+                WHERE tenant_id=o.tenant_id AND opportunity_id=o.id) cp ON TRUE
+            WHERE o.tenant_id=$1 AND o.id=$2 AND o.stage='WON'"#,
+        ).bind(tenant_id).bind(opportunity_id).fetch_optional(&self.pool).await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?
+            .ok_or_else(|| DomainError::invalid("Comissão não encontrada."))?;
+        Ok(CrmCommissionDto {
+            opportunity_id: row.get("opportunity_id"),
+            opportunity_code: row.get("opportunity_code"),
+            title: row.get("title"),
+            salesperson_id: row.get("salesperson_id"),
+            salesperson_name: row.get("salesperson_name"),
+            invoice_id: row.get("invoice_id"),
+            invoice_number: row.get("invoice_number"),
+            currency: row.get("currency"),
+            commission_rate_pct: row.get("commission_rate_pct"),
+            collected_net: row.get("collected_net"),
+            commission_earned: row.get("commission_earned"),
+            commission_paid: row.get("commission_paid"),
+            commission_pending: row.get("commission_pending"),
+        })
+    }
+
+    pub async fn list_commissions(
+        &self,
+        tenant_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<CrmCommissionDto>, DomainError> {
+        if from > to {
+            return Err(DomainError::invalid(
+                "A data inicial deve ser anterior ou igual à data final.",
+            ));
+        }
+        let rows = sqlx::query(
+            r#"
+            SELECT o.id AS opportunity_id, o.opportunity_code, o.title, o.salesperson_id,
+                   s.name AS salesperson_name, i.id AS invoice_id, i.document_number AS invoice_number,
+                   o.currency, o.commission_rate_pct,
+                   CASE WHEN i.gross_total>0 THEN i.net_total*LEAST(COALESCE(pp.collected,0),GREATEST(i.gross_total-COALESCE(prior.collected,0),0))/i.gross_total ELSE 0 END AS collected_net,
+                   CASE WHEN i.gross_total>0 THEN ROUND((i.net_total*LEAST(COALESCE(pp.collected,0),GREATEST(i.gross_total-COALESCE(prior.collected,0),0))/i.gross_total)*o.commission_rate_pct/100,2) ELSE 0 END AS commission_earned,
+                   COALESCE(paid_period.paid,0) AS commission_paid,
+                   GREATEST(CASE WHEN i.gross_total>0 THEN ROUND((i.net_total*LEAST(COALESCE(allp.collected,0),i.gross_total)/i.gross_total)*o.commission_rate_pct/100,2) ELSE 0 END-COALESCE(paid_all.paid,0),0) AS commission_pending
+            FROM kudiba_core.crm_opportunities o
+            JOIN kudiba_core.invoices i ON i.tenant_id=o.tenant_id AND i.id=o.invoice_id
+            LEFT JOIN kudiba_core.crm_salespeople s ON s.tenant_id=o.tenant_id AND s.id=o.salesperson_id
+            LEFT JOIN LATERAL (SELECT SUM(amount) AS collected FROM kudiba_core.invoice_payments p
+              WHERE p.tenant_id=i.tenant_id AND p.invoice_id=i.id AND p.received_at >= $2::date AND p.received_at < ($3::date + INTERVAL '1 day')) pp ON TRUE
+            LEFT JOIN LATERAL (SELECT SUM(amount) AS collected FROM kudiba_core.invoice_payments p
+              WHERE p.tenant_id=i.tenant_id AND p.invoice_id=i.id AND p.received_at < $2::date) prior ON TRUE
+            LEFT JOIN LATERAL (SELECT SUM(amount) AS collected FROM kudiba_core.invoice_payments p
+              WHERE p.tenant_id=i.tenant_id AND p.invoice_id=i.id) allp ON TRUE
+            LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM kudiba_core.crm_commission_payouts cp
+              WHERE cp.tenant_id=o.tenant_id AND cp.opportunity_id=o.id AND cp.paid_at >= $2::date AND cp.paid_at < ($3::date + INTERVAL '1 day')) paid_period ON TRUE
+            LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM kudiba_core.crm_commission_payouts cp
+              WHERE cp.tenant_id=o.tenant_id AND cp.opportunity_id=o.id) paid_all ON TRUE
+            WHERE o.tenant_id=$1 AND o.stage='WON' AND
+              (COALESCE(pp.collected,0)>0 OR COALESCE(paid_period.paid,0)>0)
+            ORDER BY o.title
+            "#,
+        )
+        .bind(tenant_id).bind(from).bind(to).fetch_all(&self.pool).await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| CrmCommissionDto {
+                opportunity_id: r.get("opportunity_id"),
+                opportunity_code: r.get("opportunity_code"),
+                title: r.get("title"),
+                salesperson_id: r.get("salesperson_id"),
+                salesperson_name: r.get("salesperson_name"),
+                invoice_id: r.get("invoice_id"),
+                invoice_number: r.get("invoice_number"),
+                currency: r.get("currency"),
+                commission_rate_pct: r.get("commission_rate_pct"),
+                collected_net: r.get("collected_net"),
+                commission_earned: r.get("commission_earned"),
+                commission_paid: r.get("commission_paid"),
+                commission_pending: r.get("commission_pending"),
+            })
+            .collect())
+    }
+
+    pub async fn get_report(
+        &self,
+        tenant_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<CrmReportDto, DomainError> {
+        if from > to {
+            return Err(DomainError::invalid(
+                "A data inicial deve ser anterior ou igual à data final.",
+            ));
+        }
+        let summary_row = sqlx::query(
+            r#"SELECT
+                (SELECT COUNT(*) FROM kudiba_core.crm_contacts c WHERE c.tenant_id=$1 AND c.created_at >= $2::date AND c.created_at < ($3::date + INTERVAL '1 day')) AS leads_count,
+                COUNT(*) FILTER (WHERE o.created_at >= $2::date AND o.created_at < ($3::date + INTERVAL '1 day')) AS opportunities_count,
+                COUNT(*) FILTER (WHERE o.stage='WON' AND o.closed_at >= $2::date AND o.closed_at < ($3::date + INTERVAL '1 day')) AS won_count,
+                COUNT(*) FILTER (WHERE o.stage='LOST' AND o.closed_at >= $2::date AND o.closed_at < ($3::date + INTERVAL '1 day')) AS lost_count,
+                COALESCE(SUM(o.expected_value) FILTER (WHERE o.stage NOT IN ('WON','LOST') AND o.created_at >= $2::date AND o.created_at < ($3::date + INTERVAL '1 day')),0) AS pipeline_value,
+                COALESCE(SUM(o.expected_value) FILTER (WHERE o.stage='WON' AND o.closed_at >= $2::date AND o.closed_at < ($3::date + INTERVAL '1 day')),0) AS won_value
+              FROM kudiba_core.crm_opportunities o WHERE o.tenant_id=$1"#,
+        ).bind(tenant_id).bind(from).bind(to).fetch_one(&self.pool).await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let leads_count: i64 = summary_row.get("leads_count");
+        let opportunities_count: i64 = summary_row.get("opportunities_count");
+        let won_count: i64 = summary_row.get("won_count");
+        let won_rate = if opportunities_count > 0 {
+            Decimal::from(won_count) * Decimal::from(100) / Decimal::from(opportunities_count)
+        } else {
+            Decimal::ZERO
+        };
+        let summary = CrmReportSummaryDto {
+            leads_count,
+            opportunities_count,
+            won_count,
+            lost_count: summary_row.get("lost_count"),
+            pipeline_value: summary_row.get("pipeline_value"),
+            won_value: summary_row.get("won_value"),
+            conversion_rate_pct: won_rate.round_dp(2),
+        };
+        let campaign_rows = sqlx::query(
+            r#"SELECT c.id AS campaign_id, c.name AS campaign_name, c.budget,
+                (SELECT COUNT(*) FROM kudiba_core.crm_contacts x WHERE x.tenant_id=c.tenant_id AND x.campaign_id=c.id AND x.created_at >= $2::date AND x.created_at < ($3::date + INTERVAL '1 day')) AS leads_count,
+                (SELECT COUNT(*) FROM kudiba_core.crm_opportunities x WHERE x.tenant_id=c.tenant_id AND x.campaign_id=c.id AND x.created_at >= $2::date AND x.created_at < ($3::date + INTERVAL '1 day')) AS opportunities_count,
+                (SELECT COUNT(*) FROM kudiba_core.crm_opportunities x WHERE x.tenant_id=c.tenant_id AND x.campaign_id=c.id AND x.stage='WON' AND x.closed_at >= $2::date AND x.closed_at < ($3::date + INTERVAL '1 day')) AS won_count,
+                COALESCE((SELECT SUM(x.expected_value) FROM kudiba_core.crm_opportunities x WHERE x.tenant_id=c.tenant_id AND x.campaign_id=c.id AND x.stage='WON' AND x.closed_at >= $2::date AND x.closed_at < ($3::date + INTERVAL '1 day')),0) AS won_value
+              FROM kudiba_core.crm_campaigns c WHERE c.tenant_id=$1 ORDER BY c.name"#,
+        ).bind(tenant_id).bind(from).bind(to).fetch_all(&self.pool).await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let by_campaign = campaign_rows
+            .into_iter()
+            .map(|r| CrmReportCampaignDto {
+                campaign_id: r.get("campaign_id"),
+                campaign_name: r.get("campaign_name"),
+                leads_count: r.get("leads_count"),
+                opportunities_count: r.get("opportunities_count"),
+                won_count: r.get("won_count"),
+                won_value: r.get("won_value"),
+                budget: r.get("budget"),
+            })
+            .collect();
+        let source_rows = sqlx::query(
+            r#"SELECT k.source,
+                (SELECT COUNT(*) FROM kudiba_core.crm_contacts c WHERE c.tenant_id=$1 AND c.source=k.source
+                    AND c.created_at >= $2::date AND c.created_at < ($3::date + INTERVAL '1 day')) AS leads_count,
+                (SELECT COUNT(*) FROM kudiba_core.crm_opportunities o JOIN kudiba_core.crm_contacts c
+                    ON c.tenant_id=o.tenant_id AND c.id=o.contact_id
+                    WHERE o.tenant_id=$1 AND c.source=k.source AND o.created_at >= $2::date
+                      AND o.created_at < ($3::date + INTERVAL '1 day')) AS opportunities_count,
+                (SELECT COUNT(*) FROM kudiba_core.crm_opportunities o JOIN kudiba_core.crm_contacts c
+                    ON c.tenant_id=o.tenant_id AND c.id=o.contact_id
+                    WHERE o.tenant_id=$1 AND c.source=k.source AND o.stage='WON'
+                      AND o.closed_at >= $2::date AND o.closed_at < ($3::date + INTERVAL '1 day')) AS won_count,
+                COALESCE((SELECT SUM(o.expected_value) FROM kudiba_core.crm_opportunities o
+                    JOIN kudiba_core.crm_contacts c ON c.tenant_id=o.tenant_id AND c.id=o.contact_id
+                    WHERE o.tenant_id=$1 AND c.source=k.source AND o.stage='WON'
+                      AND o.closed_at >= $2::date AND o.closed_at < ($3::date + INTERVAL '1 day')),0) AS won_value
+              FROM (SELECT DISTINCT source FROM kudiba_core.crm_contacts
+                    WHERE tenant_id=$1 AND created_at >= $2::date AND created_at < ($3::date + INTERVAL '1 day')) k
+              ORDER BY k.source"#,
+        ).bind(tenant_id).bind(from).bind(to).fetch_all(&self.pool).await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let by_source = source_rows
+            .into_iter()
+            .map(|r| CrmReportSourceDto {
+                source: r.get("source"),
+                leads_count: r.get("leads_count"),
+                opportunities_count: r.get("opportunities_count"),
+                won_count: r.get("won_count"),
+                won_value: r.get("won_value"),
+            })
+            .collect();
+        let salesperson_rows = sqlx::query(
+            r#"SELECT s.id AS salesperson_id, s.name AS salesperson_name,
+                COUNT(o.id) FILTER (WHERE o.created_at >= $2::date AND o.created_at < ($3::date + INTERVAL '1 day')) AS opportunities_count,
+                COUNT(o.id) FILTER (WHERE o.stage='WON' AND o.closed_at >= $2::date AND o.closed_at < ($3::date + INTERVAL '1 day')) AS won_count,
+                COALESCE(SUM(o.expected_value) FILTER (WHERE o.stage='WON' AND o.closed_at >= $2::date AND o.closed_at < ($3::date + INTERVAL '1 day')),0) AS won_value
+              FROM kudiba_core.crm_salespeople s
+              LEFT JOIN kudiba_core.crm_opportunities o ON o.tenant_id=s.tenant_id AND o.salesperson_id=s.id
+              WHERE s.tenant_id=$1 GROUP BY s.id ORDER BY s.name"#,
+        ).bind(tenant_id).bind(from).bind(to).fetch_all(&self.pool).await
+            .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        let commission_rows = self.list_commissions(tenant_id, from, to).await?;
+        let mut by_salesperson = Vec::new();
+        for r in salesperson_rows {
+            let id: Uuid = r.get("salesperson_id");
+            let rows: Vec<_> = commission_rows
+                .iter()
+                .filter(|c| c.salesperson_id == Some(id))
+                .collect();
+            by_salesperson.push(CrmReportSalespersonDto {
+                salesperson_id: id,
+                salesperson_name: r.get("salesperson_name"),
+                opportunities_count: r.get("opportunities_count"),
+                won_count: r.get("won_count"),
+                won_value: r.get("won_value"),
+                commission_earned: rows.iter().map(|c| c.commission_earned).sum(),
+                commission_paid: rows.iter().map(|c| c.commission_paid).sum(),
+                commission_pending: rows.iter().map(|c| c.commission_pending).sum(),
+            });
+        }
+        Ok(CrmReportDto {
+            from,
+            to,
+            summary,
+            by_salesperson,
+            by_campaign,
+            by_source,
+        })
     }
 
     fn compute_items_totals(items: &[InvoiceLineInput]) -> (Decimal, Decimal, Decimal) {
@@ -995,6 +1596,7 @@ impl CrmService {
             customer_city: r.get("customer_city"),
             salesperson_id: r.get("salesperson_id"),
             salesperson_name: r.get("salesperson_name"),
+            campaign_id: r.try_get("campaign_id").ok().flatten(),
             stage,
             probability_pct,
             expected_value,
@@ -1441,6 +2043,27 @@ impl CrmService {
         relationship_type: Option<&str>,
         scope: Option<&CrmAccessScope>,
     ) -> Result<Vec<CrmContactDto>, DomainError> {
+        self.list_contacts_scoped_page(
+            tenant_id,
+            stage,
+            relationship_type,
+            scope,
+            Some(500),
+            Some(0),
+        )
+        .await
+    }
+
+    pub async fn list_contacts_scoped_page(
+        &self,
+        tenant_id: Uuid,
+        stage: Option<&str>,
+        relationship_type: Option<&str>,
+        scope: Option<&CrmAccessScope>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<Vec<CrmContactDto>, DomainError> {
+        let (limit, offset) = Self::page_bounds(limit, offset, 100);
         let scoped_sp = match scope {
             Some(sc) => self.resolve_scoped_salesperson_id(tenant_id, sc).await?,
             None => None,
@@ -1457,7 +2080,7 @@ impl CrmService {
                    COALESCE(c.relationship_type, 'CUSTOMER') AS relationship_type,
                    c.external_entity_id, c.account_id, a.name AS account_name,
                    c.role_in_account, COALESCE(c.is_primary, FALSE) AS is_primary,
-                   c.salesperson_id, s.name AS salesperson_name,
+                   c.salesperson_id, s.name AS salesperson_name, c.campaign_id,
                    COALESCE(c.tags, '{}') AS tags,
                    COALESCE(c.lead_score, 0) AS lead_score,
                    COALESCE(c.consent_email, FALSE) AS consent_email,
@@ -1478,13 +2101,15 @@ impl CrmService {
               )
               AND ($4::uuid IS NULL OR c.salesperson_id = $4 OR c.salesperson_id IS NULL)
             ORDER BY c.created_at DESC
-            LIMIT 500
+            LIMIT $5 OFFSET $6
             "#,
         )
         .bind(tenant_id)
         .bind(stage.filter(|v| !v.trim().is_empty() && *v != "ALL"))
         .bind(rel_filter.as_deref())
         .bind(scoped_sp)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| DomainError::Persistence(e.to_string()))?;
@@ -1512,6 +2137,7 @@ impl CrmService {
                 is_primary: r.try_get("is_primary").unwrap_or(false),
                 salesperson_id: r.get("salesperson_id"),
                 salesperson_name: r.get("salesperson_name"),
+                campaign_id: r.try_get("campaign_id").ok().flatten(),
                 tags: r.try_get("tags").unwrap_or_default(),
                 lead_score: r.try_get("lead_score").unwrap_or(0),
                 consent_email: r.try_get("consent_email").unwrap_or(false),
@@ -1534,6 +2160,7 @@ impl CrmService {
         actor: &str,
         req: CreateCrmContactRequest,
     ) -> Result<CrmContactDto, DomainError> {
+        self.validate_campaign(tenant_id, req.campaign_id).await?;
         if req.full_name.trim().is_empty() {
             return Err(DomainError::invalid("O nome do contacto é obrigatório."));
         }
@@ -1581,8 +2208,8 @@ impl CrmService {
                 id, tenant_id, contact_code, full_name, company_name, job_title, nif, email, phone,
                 address, city, source, stage, relationship_type, external_entity_id,
                 account_id, role_in_account, is_primary,
-                salesperson_id, tags, lead_score, notes, created_by
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+                salesperson_id, tags, lead_score, notes, created_by, campaign_id
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
             RETURNING created_at
             "#,
         )
@@ -1609,6 +2236,7 @@ impl CrmService {
         .bind(lead_score)
         .bind(req.notes.as_deref())
         .bind(actor)
+        .bind(req.campaign_id)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| DomainError::Persistence(e.to_string()))?;
@@ -1671,6 +2299,7 @@ impl CrmService {
             is_primary,
             salesperson_id: req.salesperson_id,
             salesperson_name,
+            campaign_id: req.campaign_id,
             tags,
             lead_score,
             consent_email: false,
@@ -1692,6 +2321,7 @@ impl CrmService {
         contact_id: Uuid,
         req: UpdateCrmContactRequest,
     ) -> Result<(), DomainError> {
+        self.validate_campaign(tenant_id, req.campaign_id).await?;
         let stage = req.stage.as_deref().map(|s| s.trim().to_uppercase());
         if let Some(ref st) = stage {
             if !matches!(
@@ -1729,8 +2359,9 @@ impl CrmService {
                 tags = COALESCE($17, tags),
                 lead_score = COALESCE($18, lead_score),
                 notes = COALESCE($19, notes),
+                campaign_id = COALESCE($20, campaign_id),
                 updated_at = NOW()
-            WHERE tenant_id = $20 AND id = $21
+            WHERE tenant_id = $21 AND id = $22
             "#,
         )
         .bind(req.full_name.as_deref())
@@ -1752,6 +2383,7 @@ impl CrmService {
         .bind(tags)
         .bind(req.lead_score.map(|s| s.clamp(0, 100)))
         .bind(req.notes.as_deref())
+        .bind(req.campaign_id)
         .bind(tenant_id)
         .bind(contact_id)
         .execute(&self.pool)
@@ -2143,6 +2775,7 @@ impl CrmService {
                     is_primary: false,
                     salesperson_id: None,
                     salesperson_name: None,
+                    campaign_id: None,
                     tags: Vec::new(),
                     lead_score: 0,
                     consent_email: false,
@@ -2179,7 +2812,7 @@ impl CrmService {
     ) -> Result<CrmOpportunityDto, DomainError> {
         let row = sqlx::query(
             r#"
-            SELECT full_name, company_name, nif, address, city, salesperson_id, account_id
+            SELECT full_name, company_name, nif, address, city, salesperson_id, account_id, campaign_id
             FROM kudiba_core.crm_contacts
             WHERE tenant_id = $1 AND id = $2
             "#,
@@ -2201,6 +2834,7 @@ impl CrmService {
         let city: Option<String> = c.get("city");
         let sp_id: Option<Uuid> = req.salesperson_id.or_else(|| c.get("salesperson_id"));
         let account_id: Option<Uuid> = c.try_get("account_id").ok().flatten();
+        let campaign_id: Option<Uuid> = c.try_get("campaign_id").ok().flatten();
 
         let customer_name = company_name
             .filter(|s| !s.trim().is_empty())
@@ -2223,6 +2857,7 @@ impl CrmService {
                     customer_address: address,
                     customer_city: city,
                     salesperson_id: sp_id,
+                    campaign_id,
                     stage: Some("QUALIFIED".to_string()),
                     probability_pct: Some(40),
                     expected_value: req.expected_value,
@@ -2254,12 +2889,32 @@ impl CrmService {
         salesperson_id: Option<Uuid>,
         scope: Option<&CrmAccessScope>,
     ) -> Result<Vec<CrmOpportunityDto>, DomainError> {
+        self.list_opportunities_scoped_page(
+            tenant_id,
+            stage,
+            salesperson_id,
+            scope,
+            Some(500),
+            Some(0),
+        )
+        .await
+    }
+
+    pub async fn list_opportunities_scoped_page(
+        &self,
+        tenant_id: Uuid,
+        stage: Option<&str>,
+        salesperson_id: Option<Uuid>,
+        scope: Option<&CrmAccessScope>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<Vec<CrmOpportunityDto>, DomainError> {
         let scoped_sp = match scope {
             Some(sc) => self.resolve_scoped_salesperson_id(tenant_id, sc).await?,
             None => None,
         };
         let effective_sp = scoped_sp.or(salesperson_id);
-        self.list_opportunities(tenant_id, stage, effective_sp)
+        self.list_opportunities_page(tenant_id, stage, effective_sp, limit, offset)
             .await
     }
 
@@ -2269,11 +2924,24 @@ impl CrmService {
         stage: Option<&str>,
         salesperson_id: Option<Uuid>,
     ) -> Result<Vec<CrmOpportunityDto>, DomainError> {
+        self.list_opportunities_page(tenant_id, stage, salesperson_id, Some(300), Some(0))
+            .await
+    }
+
+    pub async fn list_opportunities_page(
+        &self,
+        tenant_id: Uuid,
+        stage: Option<&str>,
+        salesperson_id: Option<Uuid>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<Vec<CrmOpportunityDto>, DomainError> {
+        let (limit, offset) = Self::page_bounds(limit, offset, 100);
         let rows = sqlx::query(
             r#"
             SELECT o.id, o.opportunity_code, o.title, o.account_id, o.contact_id, o.customer_name,
                    o.customer_nif, o.customer_address, o.customer_city, o.salesperson_id,
-                   s.name AS salesperson_name, o.stage, o.probability_pct, o.expected_value,
+                   s.name AS salesperson_name, o.campaign_id, o.stage, o.probability_pct, o.expected_value,
                    o.currency, o.expected_close_date, o.commission_rate_pct, o.commission_amount,
                    o.proforma_id, o.proforma_number, o.invoice_id, o.invoice_number,
                    o.lost_reason_code, o.lost_reason,
@@ -2286,12 +2954,14 @@ impl CrmService {
               AND ($2::text IS NULL OR o.stage = $2)
               AND ($3::uuid IS NULL OR o.salesperson_id = $3)
             ORDER BY o.created_at DESC
-            LIMIT 300
+            LIMIT $4 OFFSET $5
             "#,
         )
         .bind(tenant_id)
         .bind(stage.filter(|v| !v.trim().is_empty() && *v != "ALL"))
         .bind(salesperson_id)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| DomainError::Persistence(e.to_string()))?;
@@ -2305,6 +2975,7 @@ impl CrmService {
         actor: &str,
         req: CreateCrmOpportunityRequest,
     ) -> Result<CrmOpportunityDto, DomainError> {
+        self.validate_campaign(tenant_id, req.campaign_id).await?;
         if req.title.trim().is_empty() {
             return Err(DomainError::invalid(
                 "O título da oportunidade é obrigatório.",
@@ -2370,12 +3041,12 @@ impl CrmService {
                 id, tenant_id, opportunity_code, title, account_id, contact_id, customer_name, customer_nif,
                 customer_address, customer_city, salesperson_id, stage, probability_pct,
                 expected_value, currency, expected_close_date, commission_rate_pct,
-                commission_amount, stage_changed_at, tags, items, notes, created_by, closed_at
+                commission_amount, stage_changed_at, tags, items, notes, created_by, closed_at, campaign_id
             ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8,
                 $9, $10, $11, $12, $13,
                 $14, $15, $16, $17,
-                $18, NOW(), $19, $20, $21, $22, $23
+                $18, NOW(), $19, $20, $21, $22, $23, $24
             )
             "#,
         )
@@ -2402,6 +3073,7 @@ impl CrmService {
         .bind(req.notes.as_deref())
         .bind(actor)
         .bind(closed_at)
+        .bind(req.campaign_id)
         .execute(&self.pool)
         .await
         .map_err(|e| DomainError::Persistence(e.to_string()))?;
@@ -2431,7 +3103,7 @@ impl CrmService {
             r#"
             SELECT o.id, o.opportunity_code, o.title, o.account_id, o.contact_id, o.customer_name,
                    o.customer_nif, o.customer_address, o.customer_city, o.salesperson_id,
-                   s.name AS salesperson_name, o.stage, o.probability_pct, o.expected_value,
+                   s.name AS salesperson_name, o.campaign_id, o.stage, o.probability_pct, o.expected_value,
                    o.currency, o.expected_close_date, o.commission_rate_pct, o.commission_amount,
                    o.proforma_id, o.proforma_number, o.invoice_id, o.invoice_number,
                    o.lost_reason_code, o.lost_reason,
@@ -2461,6 +3133,7 @@ impl CrmService {
         opp_id: Uuid,
         req: UpdateCrmOpportunityRequest,
     ) -> Result<CrmOpportunityDto, DomainError> {
+        self.validate_campaign(tenant_id, req.campaign_id).await?;
         let items_json = match req.items {
             Some(ref lines) => Some(
                 serde_json::to_value(lines)
@@ -2495,8 +3168,9 @@ impl CrmService {
                 tags = COALESCE($11, tags),
                 items = COALESCE($12, items),
                 notes = COALESCE($13, notes),
+                campaign_id = COALESCE($14, campaign_id),
                 updated_at = NOW()
-            WHERE tenant_id = $14 AND id = $15
+            WHERE tenant_id = $15 AND id = $16
             "#,
         )
         .bind(req.title.as_deref())
@@ -2512,6 +3186,7 @@ impl CrmService {
         .bind(tags)
         .bind(items_json)
         .bind(req.notes.as_deref())
+        .bind(req.campaign_id)
         .bind(tenant_id)
         .bind(opp_id)
         .execute(&self.pool)
@@ -3213,6 +3888,19 @@ impl CrmService {
         opportunity_id: Option<Uuid>,
         status: Option<&str>,
     ) -> Result<Vec<CrmActivityDto>, DomainError> {
+        self.list_activities_page(tenant_id, opportunity_id, status, Some(250), Some(0))
+            .await
+    }
+
+    pub async fn list_activities_page(
+        &self,
+        tenant_id: Uuid,
+        opportunity_id: Option<Uuid>,
+        status: Option<&str>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<Vec<CrmActivityDto>, DomainError> {
+        let (limit, offset) = Self::page_bounds(limit, offset, 100);
         let rows = sqlx::query(
             r#"
             SELECT a.id, a.contact_id, c.full_name AS contact_name, a.opportunity_id,
@@ -3228,12 +3916,14 @@ impl CrmService {
                 CASE a.status WHEN 'OPEN' THEN 0 ELSE 1 END,
                 a.due_at ASC NULLS LAST,
                 a.created_at DESC
-            LIMIT 250
+            LIMIT $4 OFFSET $5
             "#,
         )
         .bind(tenant_id)
         .bind(opportunity_id)
         .bind(status.filter(|v| !v.trim().is_empty() && *v != "ALL"))
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| DomainError::Persistence(e.to_string()))?;
@@ -3338,12 +4028,61 @@ impl CrmService {
         Ok(())
     }
 
+    pub async fn cancel_activity(
+        &self,
+        tenant_id: Uuid,
+        activity_id: Uuid,
+    ) -> Result<(), DomainError> {
+        let affected = sqlx::query(
+            "UPDATE kudiba_core.crm_activities SET status='CANCELLED' WHERE tenant_id=$1 AND id=$2 AND status='OPEN'",
+        )
+        .bind(tenant_id)
+        .bind(activity_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?
+        .rows_affected();
+        if affected > 0 {
+            return Ok(());
+        }
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM kudiba_core.crm_activities WHERE tenant_id=$1 AND id=$2)",
+        )
+        .bind(tenant_id)
+        .bind(activity_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| DomainError::Persistence(e.to_string()))?;
+        if exists {
+            Err(DomainError::invalid(
+                "A interação já está concluída ou cancelada.",
+            ))
+        } else {
+            Err(DomainError::NotFound(
+                "Interação não encontrada.".to_string(),
+            ))
+        }
+    }
+
     pub async fn list_accounts(
         &self,
         tenant_id: Uuid,
         relationship_type: Option<&str>,
         scope: Option<&CrmAccessScope>,
     ) -> Result<Vec<CrmAccountDto>, DomainError> {
+        self.list_accounts_page(tenant_id, relationship_type, scope, Some(500), Some(0))
+            .await
+    }
+
+    pub async fn list_accounts_page(
+        &self,
+        tenant_id: Uuid,
+        relationship_type: Option<&str>,
+        scope: Option<&CrmAccessScope>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<Vec<CrmAccountDto>, DomainError> {
+        let (limit, offset) = Self::page_bounds(limit, offset, 100);
         let scoped_sp = match scope {
             Some(sc) => self.resolve_scoped_salesperson_id(tenant_id, sc).await?,
             None => None,
@@ -3381,12 +4120,14 @@ impl CrmService {
               )
               AND ($3::uuid IS NULL OR a.owner_salesperson_id = $3 OR a.owner_salesperson_id IS NULL)
             ORDER BY open_pipeline_value DESC, a.created_at DESC
-            LIMIT 500
+            LIMIT $4 OFFSET $5
             "#,
         )
         .bind(tenant_id)
         .bind(rel_filter.as_deref())
         .bind(scoped_sp)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| DomainError::Persistence(e.to_string()))?;
@@ -4266,7 +5007,7 @@ impl CrmService {
         .bind(tenant_id)
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default();
+        .map_err(|e| DomainError::Persistence(e.to_string()))?;
 
         let mut contract_renewals_count = 0;
         for r in contract_rows {
@@ -4452,6 +5193,7 @@ impl CrmService {
                         customer_address: address,
                         customer_city: Some("Luanda".to_string()),
                         salesperson_id: None,
+                        campaign_id: None,
                         stage: Some("QUALIFIED".to_string()),
                         probability_pct: Some(75),
                         expected_value: Some(amount_net),
@@ -4516,6 +5258,47 @@ mod tests {
             compute_commission_amount(Decimal::ZERO, Decimal::new(55, 1)),
             Decimal::ZERO
         );
+    }
+
+    #[test]
+    fn computes_collected_commissions_pro_rata_and_caps_overpayment() {
+        assert_eq!(
+            CrmService::commission_from_collections(
+                Decimal::from(1000),
+                Decimal::from(1100),
+                Decimal::from(550),
+                Decimal::from(10),
+            ),
+            Decimal::from(50)
+        );
+        assert_eq!(
+            CrmService::commission_from_collections(
+                Decimal::from(1000),
+                Decimal::from(1100),
+                Decimal::from(2200),
+                Decimal::from(10),
+            ),
+            Decimal::from(100)
+        );
+        assert_eq!(
+            CrmService::commission_from_collections(
+                Decimal::from(1000),
+                Decimal::ZERO,
+                Decimal::from(1000),
+                Decimal::from(10),
+            ),
+            Decimal::ZERO
+        );
+    }
+
+    #[test]
+    fn clamps_crm_page_size_and_negative_offset() {
+        assert_eq!(CrmService::page_bounds(None, None, 100), (100, 0));
+        assert_eq!(
+            CrmService::page_bounds(Some(1000), Some(-10), 100),
+            (200, 0)
+        );
+        assert_eq!(CrmService::page_bounds(Some(0), Some(25), 100), (1, 25));
     }
 
     #[test]
@@ -4642,6 +5425,7 @@ mod tests {
             is_primary: false,
             salesperson_id: None,
             salesperson_name: None,
+            campaign_id: None,
             tags: Vec::new(),
             lead_score: 0,
             consent_email: false,

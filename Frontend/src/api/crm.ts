@@ -1,5 +1,26 @@
 import { apiClient } from './client';
 
+const CRM_PAGE_SIZE = 200;
+
+async function listAllCrmPages<T>(
+  path: string,
+  query?: Record<string, string | number | undefined>
+): Promise<T[]> {
+  const items: T[] = [];
+  let offset = 0;
+
+  while (true) {
+    const page = (
+      await apiClient.get<T[]>(path, {
+        params: { ...query, limit: CRM_PAGE_SIZE, offset },
+      })
+    ).data;
+    items.push(...page);
+    if (page.length < CRM_PAGE_SIZE) return items;
+    offset += CRM_PAGE_SIZE;
+  }
+}
+
 export type OpportunityStage = 'LEAD' | 'QUALIFIED' | 'PROPOSAL' | 'NEGOTIATION' | 'WON' | 'LOST';
 export type ContactStage = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'DISQUALIFIED';
 export type RelationshipType = 'CUSTOMER' | 'SUPPLIER' | 'BOTH' | 'LEAD';
@@ -35,6 +56,7 @@ export type ConsentLegalBasis =
   | 'CONTRACT'
   | 'LEGAL_OBLIGATION'
   | 'LEGITIMATE_INTEREST';
+export type CrmCampaignStatus = 'PLANNED' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
 
 export interface CrmSalesperson {
   id: string;
@@ -73,6 +95,8 @@ export interface CrmContact {
   is_primary?: boolean;
   salesperson_id?: string | null;
   salesperson_name?: string | null;
+  campaign_id?: string | null;
+  campaign_name?: string | null;
   tags?: string[];
   lead_score?: number;
   consent_email?: boolean;
@@ -133,6 +157,8 @@ export interface CrmOpportunity {
   customer_city?: string | null;
   salesperson_id?: string | null;
   salesperson_name?: string | null;
+  campaign_id?: string | null;
+  campaign_name?: string | null;
   stage: OpportunityStage;
   probability_pct: number;
   expected_value: string | number;
@@ -363,6 +389,79 @@ export interface GenerateRenewalsResult {
   opportunities: CrmOpportunity[];
 }
 
+export interface CrmCampaign {
+  id: string;
+  campaign_code: string;
+  name: string;
+  channel?: string | null;
+  status: CrmCampaignStatus;
+  budget: string | number;
+  start_date?: string | null;
+  end_date?: string | null;
+  notes?: string | null;
+  leads_count: number;
+  opportunities_count: number;
+  won_count: number;
+  won_value: string | number;
+  created_at: string;
+}
+
+export interface CrmPerformanceReport {
+  from: string;
+  to: string;
+  summary: {
+    leads_count: number;
+    opportunities_count: number;
+    won_count: number;
+    lost_count: number;
+    pipeline_value: string | number;
+    won_value: string | number;
+    conversion_rate_pct: string | number;
+  };
+  by_salesperson: Array<{
+    salesperson_id?: string | null;
+    salesperson_name: string;
+    opportunities_count: number;
+    won_count: number;
+    won_value: string | number;
+    commission_earned: string | number;
+    commission_paid: string | number;
+    commission_pending: string | number;
+  }>;
+  by_campaign: Array<{
+    campaign_id?: string | null;
+    campaign_name: string;
+    leads_count: number;
+    opportunities_count: number;
+    won_count: number;
+    won_value: string | number;
+    budget: string | number;
+  }>;
+  by_source: Array<{
+    source: string;
+    leads_count: number;
+    opportunities_count: number;
+    won_count: number;
+    won_value: string | number;
+  }>;
+}
+
+export interface CrmCommission {
+  opportunity_id: string;
+  opportunity_code: string;
+  title: string;
+  salesperson_id?: string | null;
+  salesperson_name?: string | null;
+  invoice_id?: string | null;
+  invoice_number?: string | null;
+  currency: string;
+  commission_rate_pct: string | number;
+  collected_net: string | number;
+  commission_earned: string | number;
+  commission_paid: string | number;
+  commission_pending: string | number;
+}
+
 export const crmApi = {
   getDashboard: async (): Promise<CrmDashboard> =>
     (await apiClient.get<CrmDashboard>('/api/v1/fiscal/crm/dashboard')).data,
@@ -410,11 +509,7 @@ export const crmApi = {
                 ? params.relationship_type
                 : undefined,
           };
-    return (
-      await apiClient.get<CrmContact[]>('/api/v1/fiscal/crm/contacts', {
-        params: query,
-      })
-    ).data;
+    return listAllCrmPages<CrmContact>('/api/v1/fiscal/crm/contacts', query);
   },
 
   listInvoicingCustomers: async (): Promise<InvoicingCustomerSummary[]> =>
@@ -442,6 +537,7 @@ export const crmApi = {
     role_in_account?: RoleInAccount | null;
     is_primary?: boolean;
     salesperson_id?: string | null;
+    campaign_id?: string | null;
     tags?: string[];
     notes?: string | null;
   }): Promise<CrmContact> =>
@@ -464,6 +560,7 @@ export const crmApi = {
       role_in_account?: RoleInAccount | null;
       is_primary?: boolean;
       salesperson_id?: string | null;
+      campaign_id?: string | null;
       tags?: string[];
       notes?: string | null;
     }
@@ -495,17 +592,13 @@ export const crmApi = {
     stage?: string;
     salesperson_id?: string;
   }): Promise<CrmOpportunity[]> =>
-    (
-      await apiClient.get<CrmOpportunity[]>('/api/v1/fiscal/crm/opportunities', {
-        params: {
-          stage: params?.stage && params.stage !== 'ALL' ? params.stage : undefined,
-          salesperson_id:
-            params?.salesperson_id && params.salesperson_id !== 'ALL'
-              ? params.salesperson_id
-              : undefined,
-        },
-      })
-    ).data,
+    listAllCrmPages<CrmOpportunity>('/api/v1/fiscal/crm/opportunities', {
+      stage: params?.stage && params.stage !== 'ALL' ? params.stage : undefined,
+      salesperson_id:
+        params?.salesperson_id && params.salesperson_id !== 'ALL'
+          ? params.salesperson_id
+          : undefined,
+    }),
 
   createOpportunity: async (payload: {
     title: string;
@@ -515,6 +608,7 @@ export const crmApi = {
     customer_address?: string | null;
     customer_city?: string | null;
     salesperson_id?: string | null;
+    campaign_id?: string | null;
     stage?: OpportunityStage;
     probability_pct?: number;
     expected_value?: string;
@@ -536,6 +630,7 @@ export const crmApi = {
       customer_address?: string | null;
       customer_city?: string | null;
       salesperson_id?: string | null;
+      campaign_id?: string | null;
       probability_pct?: number;
       expected_value?: string;
       expected_close_date?: string | null;
@@ -595,14 +690,10 @@ export const crmApi = {
     opportunity_id?: string;
     status?: string;
   }): Promise<CrmActivity[]> =>
-    (
-      await apiClient.get<CrmActivity[]>('/api/v1/fiscal/crm/activities', {
-        params: {
-          opportunity_id: params?.opportunity_id || undefined,
-          status: params?.status && params.status !== 'ALL' ? params.status : undefined,
-        },
-      })
-    ).data,
+    listAllCrmPages<CrmActivity>('/api/v1/fiscal/crm/activities', {
+      opportunity_id: params?.opportunity_id,
+      status: params?.status && params.status !== 'ALL' ? params.status : undefined,
+    }),
 
   createActivity: async (payload: {
     contact_id?: string | null;
@@ -619,15 +710,15 @@ export const crmApi = {
     await apiClient.post(`/api/v1/fiscal/crm/activities/${id}/complete`);
   },
 
+  cancelActivity: async (id: string): Promise<void> => {
+    await apiClient.post(`/api/v1/fiscal/crm/activities/${id}/cancel`);
+  },
+
   listAccounts: async (relationship_type?: string): Promise<CrmAccount[]> =>
-    (
-      await apiClient.get<CrmAccount[]>('/api/v1/fiscal/crm/accounts', {
-        params:
-          relationship_type && relationship_type !== 'ALL'
-            ? { relationship_type }
-            : undefined,
-      })
-    ).data,
+    listAllCrmPages<CrmAccount>(
+      '/api/v1/fiscal/crm/accounts',
+      relationship_type && relationship_type !== 'ALL' ? { relationship_type } : undefined
+    ),
 
   createAccount: async (payload: {
     name: string;
@@ -726,4 +817,54 @@ export const crmApi = {
   generateRenewalOpportunities: async (): Promise<GenerateRenewalsResult> =>
     (await apiClient.post<GenerateRenewalsResult>('/api/v1/fiscal/crm/alerts/generate-renewals'))
       .data,
+
+  listCampaigns: async (): Promise<CrmCampaign[]> =>
+    (await apiClient.get<CrmCampaign[]>('/api/v1/fiscal/crm/campaigns')).data,
+
+  createCampaign: async (payload: {
+    name: string;
+    channel: string;
+    status?: CrmCampaignStatus;
+    budget?: string | number;
+    start_date?: string | null;
+    end_date?: string | null;
+    notes?: string | null;
+  }): Promise<CrmCampaign> =>
+    (await apiClient.post<CrmCampaign>('/api/v1/fiscal/crm/campaigns', payload)).data,
+
+  updateCampaign: async (
+    id: string,
+    payload: {
+      name?: string;
+      channel?: string;
+      status?: CrmCampaignStatus;
+      budget?: string | number;
+      start_date?: string | null;
+      end_date?: string | null;
+      notes?: string | null;
+    }
+  ): Promise<void> => {
+    await apiClient.put(`/api/v1/fiscal/crm/campaigns/${id}`, payload);
+  },
+
+  getPerformanceReport: async (from: string, to: string): Promise<CrmPerformanceReport> =>
+    (
+      await apiClient.get<CrmPerformanceReport>('/api/v1/fiscal/crm/reports', {
+        params: { from, to },
+      })
+    ).data,
+
+  listCommissions: async (from: string, to: string): Promise<CrmCommission[]> =>
+    (
+      await apiClient.get<CrmCommission[]>('/api/v1/fiscal/crm/commissions', {
+        params: { from, to },
+      })
+    ).data,
+
+  payCommission: async (opportunityId: string): Promise<CrmCommission> =>
+    (
+      await apiClient.post<CrmCommission>(
+        `/api/v1/fiscal/crm/commissions/${opportunityId}/pay`
+      )
+    ).data,
 };

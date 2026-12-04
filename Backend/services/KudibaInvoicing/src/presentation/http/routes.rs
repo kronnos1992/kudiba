@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
-use chrono::{Datelike, Utc};
+use chrono::{Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -21,11 +21,11 @@ use crate::application::commands::commercial_contracts::{
 use crate::application::commands::coordinate_checkout::PosCheckoutRequest;
 use crate::application::commands::crm::{
     is_crm_manager_role, ConvertContactToOpportunityRequest, ConvertOpportunityToInvoiceRequest,
-    CreateCrmAccountRequest, CreateCrmActivityRequest, CreateCrmContactRequest,
-    CreateCrmOpportunityRequest, CreateSalespersonRequest, CrmAccessScope, MergeCrmContactsRequest,
-    SyncCrmContactsRequest, UpdateContactConsentRequest, UpdateCrmAccountRequest,
-    UpdateCrmContactRequest, UpdateCrmOpportunityRequest, UpdateOpportunityStageRequest,
-    UpdateSalespersonRequest,
+    CreateCrmAccountRequest, CreateCrmActivityRequest, CreateCrmCampaignRequest,
+    CreateCrmContactRequest, CreateCrmOpportunityRequest, CreateSalespersonRequest, CrmAccessScope,
+    MergeCrmContactsRequest, SyncCrmContactsRequest, UpdateContactConsentRequest,
+    UpdateCrmAccountRequest, UpdateCrmCampaignRequest, UpdateCrmContactRequest,
+    UpdateCrmOpportunityRequest, UpdateOpportunityStageRequest, UpdateSalespersonRequest,
 };
 use crate::application::commands::scheduler::{
     CreateScheduledJobRequest, UpdateScheduledJobRequest,
@@ -348,6 +348,23 @@ pub fn router(state: AppState) -> Router {
         )
         // REST: CRM — Contactos, Oportunidades, Vendedores & Follow-ups
         .route("/api/v1/fiscal/crm/dashboard", get(crm_dashboard_handler))
+        .route(
+            "/api/v1/fiscal/crm/campaigns",
+            get(list_crm_campaigns_handler).post(create_crm_campaign_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/campaigns/{id}",
+            axum::routing::put(update_crm_campaign_handler),
+        )
+        .route("/api/v1/fiscal/crm/reports", get(crm_report_handler))
+        .route(
+            "/api/v1/fiscal/crm/commissions",
+            get(list_crm_commissions_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/commissions/{opportunity_id}/pay",
+            post(pay_crm_commission_handler),
+        )
         .route("/api/v1/fiscal/crm/forecast", get(crm_forecast_handler))
         .route("/api/v1/fiscal/crm/alerts", get(list_crm_alerts_handler))
         .route(
@@ -449,6 +466,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/fiscal/crm/activities/{id}/complete",
             post(complete_crm_activity_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/activities/{id}/cancel",
+            post(cancel_crm_activity_handler),
         )
         // REST: Motor & Painel de Tarefas Agendadas (Scheduler)
         .route(
@@ -4840,6 +4861,9 @@ fn domain_error(err: DomainError) -> Response {
             )
                 .into_response();
         }
+        DomainError::NotFound(message) => {
+            return (StatusCode::NOT_FOUND, Json(json!({ "error": message }))).into_response();
+        }
         other => {
             tracing::error!(error = %other, "Falha ao processar operação fiscal");
             problem_detail(
@@ -4910,6 +4934,8 @@ fn extract_crm_scope(headers: &HeaderMap) -> CrmAccessScope {
 #[derive(Debug, Deserialize, Default)]
 struct CrmAccountsFilterQuery {
     relationship_type: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -4933,18 +4959,30 @@ struct BillingsFilterQuery {
 struct CrmContactsFilterQuery {
     stage: Option<String>,
     relationship_type: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, Default)]
 struct CrmOpportunitiesFilterQuery {
     stage: Option<String>,
     salesperson_id: Option<Uuid>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CrmPeriodQuery {
+    from: NaiveDate,
+    to: NaiveDate,
 }
 
 #[derive(Debug, Deserialize, Default)]
 struct CrmActivitiesFilterQuery {
     opportunity_id: Option<Uuid>,
     status: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
 }
 
 async fn contracts_dashboard_handler(
@@ -5138,6 +5176,109 @@ async fn crm_dashboard_handler(State(state): State<AppState>, headers: HeaderMap
     }
 }
 
+async fn list_crm_campaigns_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.list_campaigns(tenant_id).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_campaign_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCrmCampaignRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.create_campaign(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_campaign_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCrmCampaignRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.update_campaign(tenant_id, id, req).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn crm_report_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmPeriodQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_report(tenant_id, q.from, q.to).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_commissions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmPeriodQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.list_commissions(tenant_id, q.from, q.to).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn pay_crm_commission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(opportunity_id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let roles = headers
+        .get("X-Resolved-Roles")
+        .and_then(|value| value.to_str().ok());
+    if !is_crm_manager_role(roles) || roles.is_none() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "Apenas gestores podem pagar comissões." })),
+        )
+            .into_response();
+    }
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .pay_commission(tenant_id, opportunity_id, &actor)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
 async fn crm_forecast_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
         Ok(id) => id,
@@ -5249,7 +5390,13 @@ async fn list_crm_accounts_handler(
     let scope = extract_crm_scope(&headers);
     match state
         .crm
-        .list_accounts(tenant_id, q.relationship_type.as_deref(), Some(&scope))
+        .list_accounts_page(
+            tenant_id,
+            q.relationship_type.as_deref(),
+            Some(&scope),
+            q.limit,
+            q.offset,
+        )
         .await
     {
         Ok(items) => Json(items).into_response(),
@@ -5392,11 +5539,13 @@ async fn list_crm_contacts_handler(
     let scope = extract_crm_scope(&headers);
     match state
         .crm
-        .list_contacts_scoped(
+        .list_contacts_scoped_page(
             tenant_id,
             q.stage.as_deref(),
             q.relationship_type.as_deref(),
             Some(&scope),
+            q.limit,
+            q.offset,
         )
         .await
     {
@@ -5524,11 +5673,13 @@ async fn list_crm_opportunities_handler(
     let scope = extract_crm_scope(&headers);
     match state
         .crm
-        .list_opportunities_scoped(
+        .list_opportunities_scoped_page(
             tenant_id,
             q.stage.as_deref(),
             q.salesperson_id,
             Some(&scope),
+            q.limit,
+            q.offset,
         )
         .await
     {
@@ -5654,7 +5805,13 @@ async fn list_crm_activities_handler(
     };
     match state
         .crm
-        .list_activities(tenant_id, q.opportunity_id, q.status.as_deref())
+        .list_activities_page(
+            tenant_id,
+            q.opportunity_id,
+            q.status.as_deref(),
+            q.limit,
+            q.offset,
+        )
         .await
     {
         Ok(items) => Json(items).into_response(),
@@ -5688,6 +5845,21 @@ async fn complete_crm_activity_handler(
         Err(err) => return err.into_response(),
     };
     match state.crm.complete_activity(tenant_id, id).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn cancel_crm_activity_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.cancel_activity(tenant_id, id).await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(err) => domain_error(err),
     }

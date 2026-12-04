@@ -13,11 +13,13 @@ import {
   AlertTriangle,
   Receipt,
   FileText,
+  Pencil,
 } from 'lucide-react';
 import { GlassCard } from '../../components/common/GlassCard';
 import { KzAmount } from '../../components/common/KzAmount';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import {
+  CrmAccount,
   CrmSalesperson,
   RelationshipType,
   RoleInAccount,
@@ -53,6 +55,7 @@ export const AccountsB2BTab: React.FC<{
   const [relFilter, setRelFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<CrmAccount | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [linkContactForm, setLinkContactForm] = useState({
     full_name: '',
@@ -128,6 +131,33 @@ export const AccountsB2BTab: React.FC<{
     },
     onError: (err: any) =>
       toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao criar conta B2B.'),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      crmApi.updateAccount(editingAccount!.id, {
+        name: form.name,
+        trade_name: form.trade_name || null,
+        nif: form.nif || null,
+        relationship_type: form.relationship_type,
+        industry: form.industry || null,
+        company_size: form.company_size || null,
+        credit_limit: form.credit_limit || '0',
+        email: form.email || null,
+        phone: form.phone || null,
+        city: form.city || null,
+        owner_salesperson_id: form.owner_salesperson_id || null,
+        notes: form.notes || null,
+      }),
+    onSuccess: () => {
+      accountsQuery.refetch();
+      onUpdated();
+      setShowCreate(false);
+      setEditingAccount(null);
+      toast.success(`Conta B2B ${editingAccount?.account_code || ''} atualizada.`);
+    },
+    onError: (err: any) =>
+      toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao atualizar conta B2B.'),
   });
 
   const addAccountContactMutation = useMutation({
@@ -207,7 +237,24 @@ export const AccountsB2BTab: React.FC<{
             </select>
           </div>
           <button
-            onClick={() => setShowCreate(true)}
+            onClick={() => {
+              setEditingAccount(null);
+              setForm({
+                name: '',
+                trade_name: '',
+                nif: '',
+                relationship_type: 'CUSTOMER',
+                industry: '',
+                company_size: 'MEDIUM',
+                credit_limit: '0',
+                email: '',
+                phone: '',
+                city: 'Luanda',
+                owner_salesperson_id: '',
+                notes: '',
+              });
+              setShowCreate(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
           >
             <PlusCircle className="w-4 h-4" />
@@ -270,6 +317,30 @@ export const AccountsB2BTab: React.FC<{
                     </td>
                     <td className="py-3 text-right">
                       <button
+                        onClick={() => {
+                          setEditingAccount(acc);
+                          setForm({
+                            name: acc.name,
+                            trade_name: acc.trade_name || '',
+                            nif: acc.nif || '',
+                            relationship_type: acc.relationship_type,
+                            industry: acc.industry || '',
+                            company_size: acc.company_size || 'MEDIUM',
+                            credit_limit: String(acc.credit_limit || 0),
+                            email: acc.email || '',
+                            phone: acc.phone || '',
+                            city: acc.city || '',
+                            owner_salesperson_id: acc.owner_salesperson_id || '',
+                            notes: acc.notes || '',
+                          });
+                          setShowCreate(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 mr-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Editar
+                      </button>
+                      <button
                         onClick={() => setSelectedAccountId(acc.id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
                       >
@@ -290,7 +361,7 @@ export const AccountsB2BTab: React.FC<{
           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Building2 className="w-5 h-5 text-emerald-600" />
-              Nova Conta / Empresa B2B
+              {editingAccount ? 'Editar Conta B2B' : 'Nova Conta / Empresa B2B'}
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               <input
@@ -374,17 +445,24 @@ export const AccountsB2BTab: React.FC<{
             </div>
             <div className="flex justify-end gap-2">
               <button
-                onClick={() => setShowCreate(false)}
+                onClick={() => {
+                  setShowCreate(false);
+                  setEditingAccount(null);
+                }}
                 className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm"
               >
                 Cancelar
               </button>
               <button
-                onClick={() => createMutation.mutate()}
-                disabled={!form.name.trim() || createMutation.isPending}
+                onClick={() =>
+                  editingAccount ? updateMutation.mutate() : createMutation.mutate()
+                }
+                disabled={
+                  !form.name.trim() || createMutation.isPending || updateMutation.isPending
+                }
                 className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
               >
-                Criar Conta
+                {editingAccount ? 'Guardar Alterações' : 'Criar Conta'}
               </button>
             </div>
           </div>

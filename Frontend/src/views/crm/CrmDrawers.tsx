@@ -157,15 +157,22 @@ export const LostReasonModal: React.FC<{
 
 export const OpportunityDrawer360: React.FC<{
   opportunityId: string;
+  tenantId?: string;
   salespeople: CrmSalesperson[];
   products: Product[];
   onClose: () => void;
   onUpdated: () => void;
   onRequestLost: (opp: CrmOpportunity) => void;
-}> = ({ opportunityId, salespeople, products, onClose, onUpdated, onRequestLost }) => {
+}> = ({ opportunityId, tenantId, salespeople, products, onClose, onUpdated, onRequestLost }) => {
   const timelineQuery = useQuery({
     queryKey: ['crm_opportunity_timeline', opportunityId],
     queryFn: () => crmApi.getOpportunityTimeline(opportunityId),
+  });
+
+  const campaignsQuery = useQuery({
+    queryKey: ['crm_campaigns', tenantId],
+    queryFn: crmApi.listCampaigns,
+    enabled: Boolean(tenantId),
   });
 
   const opp = timelineQuery.data?.opportunity;
@@ -177,6 +184,7 @@ export const OpportunityDrawer360: React.FC<{
     customer_address: '',
     customer_city: '',
     salesperson_id: '',
+    campaign_id: '',
     probability_pct: 20,
     expected_value: '',
     expected_close_date: '',
@@ -201,6 +209,7 @@ export const OpportunityDrawer360: React.FC<{
       customer_address: opp.customer_address || '',
       customer_city: opp.customer_city || '',
       salesperson_id: opp.salesperson_id || '',
+      campaign_id: opp.campaign_id || '',
       probability_pct: opp.probability_pct,
       expected_value: String(opp.expected_value || ''),
       expected_close_date: opp.expected_close_date || '',
@@ -224,6 +233,7 @@ export const OpportunityDrawer360: React.FC<{
         customer_address: form.customer_address || null,
         customer_city: form.customer_city || null,
         salesperson_id: form.salesperson_id || null,
+        campaign_id: form.campaign_id || null,
         probability_pct: form.probability_pct,
         expected_value: validItems.length > 0 ? undefined : form.expected_value || '0',
         expected_close_date: form.expected_close_date || null,
@@ -376,6 +386,19 @@ export const OpportunityDrawer360: React.FC<{
                     <option key={sp.id} value={sp.id}>
                       {sp.name}
                     </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1">Campanha</label>
+                <select
+                  value={form.campaign_id}
+                  onChange={(e) => setForm({ ...form, campaign_id: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  <option value="">Sem campanha</option>
+                  {(campaignsQuery.data || []).map((campaign) => (
+                    <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
                   ))}
                 </select>
               </div>
@@ -681,12 +704,13 @@ export const OpportunityDrawer360: React.FC<{
 
 export const ContactDrawer360: React.FC<{
   contactId: string;
+  tenantId?: string;
   salespeople: CrmSalesperson[];
   receivables: InvoiceReceivable[];
   onClose: () => void;
   onUpdated: () => void;
   onOpenOpportunity: (oppId: string) => void;
-}> = ({ contactId, salespeople, receivables, onClose, onUpdated, onOpenOpportunity }) => {
+}> = ({ contactId, tenantId, salespeople, receivables, onClose, onUpdated, onOpenOpportunity }) => {
   const [innerTab, setInnerTab] = useState<'docs' | 'opps' | 'activities' | 'edit' | 'privacy'>('docs');
   const [confirmAnon, setConfirmAnon] = useState(false);
   const [consentForm, setConsentForm] = useState({
@@ -700,6 +724,12 @@ export const ContactDrawer360: React.FC<{
   const profileQuery = useQuery({
     queryKey: ['crm_contact_profile', contactId],
     queryFn: () => crmApi.getContactProfile(contactId),
+  });
+
+  const campaignsQuery = useQuery({
+    queryKey: ['crm_campaigns', tenantId],
+    queryFn: crmApi.listCampaigns,
+    enabled: Boolean(tenantId),
   });
 
   const profile = profileQuery.data;
@@ -716,6 +746,7 @@ export const ContactDrawer360: React.FC<{
     stage: 'NEW' as ContactStage,
     relationship_type: 'CUSTOMER' as RelationshipType,
     salesperson_id: '',
+    campaign_id: '',
     tagsText: '',
     notes: '',
   });
@@ -733,6 +764,7 @@ export const ContactDrawer360: React.FC<{
       stage: contact.stage,
       relationship_type: contact.relationship_type || 'CUSTOMER',
       salesperson_id: contact.salesperson_id || '',
+      campaign_id: contact.campaign_id || '',
       tagsText: (contact.tags || []).join(', '),
       notes: contact.notes || '',
     });
@@ -779,6 +811,7 @@ export const ContactDrawer360: React.FC<{
         stage: editForm.stage,
         relationship_type: editForm.relationship_type,
         salesperson_id: editForm.salesperson_id || null,
+        campaign_id: editForm.campaign_id || null,
         tags: editForm.tagsText
           .split(',')
           .map((t) => t.trim())
@@ -1127,6 +1160,16 @@ export const ContactDrawer360: React.FC<{
                       <option key={sp.id} value={sp.id}>
                         {sp.name}
                       </option>
+                    ))}
+                  </select>
+                  <select
+                    value={editForm.campaign_id}
+                    onChange={(e) => setEditForm({ ...editForm, campaign_id: e.target.value })}
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  >
+                    <option value="">Sem campanha</option>
+                    {(campaignsQuery.data || []).map((campaign) => (
+                      <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
                     ))}
                   </select>
                   <input

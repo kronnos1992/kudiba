@@ -1058,6 +1058,37 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         ALTER TABLE kudiba_core.crm_opportunities
             ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES kudiba_core.crm_accounts(id) ON DELETE SET NULL;
 
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_campaigns (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            campaign_code VARCHAR(64) NOT NULL,
+            name VARCHAR(200) NOT NULL,
+            channel VARCHAR(48),
+            status VARCHAR(24) NOT NULL DEFAULT 'PLANNED',
+            start_date DATE,
+            end_date DATE,
+            budget NUMERIC(18, 2) NOT NULL DEFAULT 0,
+            notes TEXT,
+            created_by VARCHAR(160),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_crm_campaigns_tenant_code
+            ON kudiba_core.crm_campaigns(tenant_id, campaign_code);
+        ALTER TABLE kudiba_core.crm_contacts
+            ADD COLUMN IF NOT EXISTS campaign_id UUID REFERENCES kudiba_core.crm_campaigns(id) ON DELETE SET NULL;
+        ALTER TABLE kudiba_core.crm_opportunities
+            ADD COLUMN IF NOT EXISTS campaign_id UUID REFERENCES kudiba_core.crm_campaigns(id) ON DELETE SET NULL;
+        CREATE TABLE IF NOT EXISTS kudiba_core.crm_commission_payouts (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
+            opportunity_id UUID NOT NULL REFERENCES kudiba_core.crm_opportunities(id) ON DELETE RESTRICT,
+            salesperson_id UUID REFERENCES kudiba_core.crm_salespeople(id) ON DELETE SET NULL,
+            amount NUMERIC(18, 2) NOT NULL CHECK (amount > 0),
+            paid_by VARCHAR(160) NOT NULL,
+            paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
         CREATE TABLE IF NOT EXISTS kudiba_core.crm_opportunity_stage_history (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             tenant_id UUID NOT NULL REFERENCES kudiba_core.tenants(id) ON DELETE RESTRICT,
@@ -1149,6 +1180,14 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
             ON kudiba_core.crm_contacts(tenant_id, stage, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_crm_opportunities_tenant
             ON kudiba_core.crm_opportunities(tenant_id, stage, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_crm_campaigns_tenant
+            ON kudiba_core.crm_campaigns(tenant_id, status, start_date);
+        CREATE INDEX IF NOT EXISTS idx_crm_contacts_campaign
+            ON kudiba_core.crm_contacts(tenant_id, campaign_id);
+        CREATE INDEX IF NOT EXISTS idx_crm_opportunities_campaign
+            ON kudiba_core.crm_opportunities(tenant_id, campaign_id);
+        CREATE INDEX IF NOT EXISTS idx_crm_commission_payouts_tenant_opportunity
+            ON kudiba_core.crm_commission_payouts(tenant_id, opportunity_id, paid_at DESC);
         CREATE INDEX IF NOT EXISTS idx_crm_activities_tenant
             ON kudiba_core.crm_activities(tenant_id, status, due_at);
         CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_tenant_next
@@ -1166,6 +1205,8 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
                 'crm_contacts',
                 'crm_opportunities',
                 'crm_activities',
+                'crm_campaigns',
+                'crm_commission_payouts',
                 'scheduled_jobs',
                 'scheduled_job_runs'
             ];
