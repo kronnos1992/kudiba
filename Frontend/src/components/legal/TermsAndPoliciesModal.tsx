@@ -258,7 +258,7 @@ export const TermsAndPoliciesModal: React.FC<TermsAndPoliciesModalProps> = ({
                   5. Direitos dos Titulares de Dados
                 </h4>
                 <p>
-                  Nos termos da Lei n.º 22/11 de Angola, os titulares dos dados têm o direito de aceder, solicitar retificação ou exigir a exportação dos seus dados pessoais através do canal oficial de privacidade: <strong className="text-slate-900 dark:text-white">privacidade@kudiba.ao</strong>.
+                  Nos termos da Lei n.º 22/11 de Angola, os titulares dos dados têm o direito de aceder, solicitar retificação ou exigir a exportação dos seus dados pessoais através do canal oficial de privacidade: <strong className="text-slate-900 dark:text-white">privacidade@kudiba.mona-it.ao</strong>.
                 </p>
               </div>
             </div>

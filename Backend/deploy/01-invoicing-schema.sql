@@ -632,7 +632,7 @@ VALUES (
     'Luanda',
     'AO',
     '+244 923 000 000',
-    'geral@kudiba.ao',
+    'geral@kudiba.mona-it.ao',
     'https://kudiba.ao',
     'CRC Luanda n.º 2026-00412',
     '2.000.000,00 Kz',

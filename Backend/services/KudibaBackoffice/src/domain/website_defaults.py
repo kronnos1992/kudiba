@@ -10,7 +10,7 @@ DEFAULT_WEBSITE_CONTENT: Dict[str, Any] = {
         "topBarText": "Angola · 100% em Kwanzas",
         "phone": "+244 923 000 000",
         "whatsappNumber": "244923000000",
-        "email": "comercial@kudiba.ao",
+        "email": "comercial@kudiba.mona-it.ao",
         "location": "Luanda, Angola",
         "supportHours": "Segunda a sexta, 9h às 18h.",
         "agtCertNumber": "FE/528/AGT/2026",

@@ -207,11 +207,11 @@ impl InvoicePdfGenerator {
         let email = tenant
             .and_then(|t| t.email.as_deref())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("geral@kudiba.ao");
+            .unwrap_or("geral@kudiba.mona-it.ao");
         let website = tenant
             .and_then(|t| t.website.as_deref())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("https://kudiba.ao");
+            .unwrap_or("https://kudiba.mona-it.ao");
         Self::add_text(
             &mut operations,
             "F1",

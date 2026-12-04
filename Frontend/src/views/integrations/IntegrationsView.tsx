@@ -343,7 +343,7 @@ export const IntegrationsView: React.FC = () => {
   };
 
   const getWebhookUrl = (webhookKey?: string | null) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://api.kudiba.ao';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kudiba.mona-it.ao';
     return `${origin}/api/v1/integrations/webhooks/${webhookKey || 'CHAVE_DO_WEBHOOK'}`;
   };
 
