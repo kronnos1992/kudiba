@@ -15,8 +15,6 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
 import { authApi } from '../../api/auth';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
 
 const formatCountdown = (totalSeconds: number): string => {
   const m = Math.floor(totalSeconds / 60);
@@ -38,10 +36,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lockSeconds, setLockSeconds] = useState<number | null>(null);
-  const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
-  const [legalModalTab, setLegalModalTab] = useState<
-    'terms' | 'privacy' | 'data_processing' | 'subscription' | 'fiscal'
-  >('terms');
 
   useEffect(() => {
     if (lockSeconds === null) return;
@@ -342,59 +336,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
             </div>
           </div>
 
-          <footer className="border-t border-slate-100 pt-5 dark:border-slate-800">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-2">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                Serviço disponível
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setLegalModalTab('fiscal');
-                  setIsLegalModalOpen(true);
-                }}
-                className="transition-opacity hover:opacity-80"
-              >
-                <StatusBadge status="ok" label="FE/528/AGT/2026" size="small" />
-              </button>
-            </div>
-            <nav
-              aria-label="Informação legal"
-              className="flex flex-wrap justify-center gap-x-3 gap-y-2 text-[11px] text-slate-400 dark:text-slate-500"
-            >
-              {(
-                [
-                  ['terms', 'Termos de Uso'],
-                  ['privacy', 'Privacidade (Lei 22/11)'],
-                  ['data_processing', 'Tratamento de Dados'],
-                  ['subscription', 'Contrato de Subscrição'],
-                ] as const
-              ).map(([tab, label], index) => (
-                <React.Fragment key={tab}>
-                  {index > 0 && <span aria-hidden="true">·</span>}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLegalModalTab(tab);
-                      setIsLegalModalOpen(true);
-                    }}
-                    className="underline underline-offset-2 transition-colors hover:text-emerald-700 dark:hover:text-emerald-400"
-                  >
-                    {label}
-                  </button>
-                </React.Fragment>
-              ))}
-            </nav>
-          </footer>
         </section>
       </div>
-
-      <TermsAndPoliciesModal
-        isOpen={isLegalModalOpen}
-        onClose={() => setIsLegalModalOpen(false)}
-        defaultTab={legalModalTab}
-      />
     </main>
   );
 };
