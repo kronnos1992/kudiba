@@ -270,9 +270,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
               <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[34px]">
                 Entre na sua conta
               </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                Introduza os seus dados para continuar para o Kudiba ERP.
-              </p>
             </div>
 
             {error && (
