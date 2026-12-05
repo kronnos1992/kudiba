@@ -1485,6 +1485,7 @@ export const PayrollView: React.FC = () => {
                                   </div>
                                   {c.components && c.components.length > 0 ? (
                                     <div className="rounded border border-slate-200 dark:border-slate-800 overflow-hidden">
+                                      <div className="overflow-x-auto">
                                       <table className="w-full text-xs">
                                         <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-semibold">
                                           <tr>
@@ -1525,6 +1526,7 @@ export const PayrollView: React.FC = () => {
                                           ))}
                                         </tbody>
                                       </table>
+                                      </div>
                                     </div>
                                   ) : (
                                     <p className="text-xs text-slate-400 italic">

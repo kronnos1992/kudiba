@@ -929,6 +929,7 @@ export const InventoryView: React.FC = () => {
               Fornecedores e Entradas de Compra
             </h4>
             <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 uppercase">
                   <tr>
@@ -970,6 +971,7 @@ export const InventoryView: React.FC = () => {
                   )}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
 
@@ -2184,6 +2186,7 @@ export const InventoryView: React.FC = () => {
                   Saldos por Armazém
                 </h4>
                 <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 uppercase">
                       <tr>
@@ -2220,6 +2223,7 @@ export const InventoryView: React.FC = () => {
                       )}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               </div>
 
@@ -2229,6 +2233,7 @@ export const InventoryView: React.FC = () => {
                     Lotes &amp; Validades Registados
                   </h4>
                   <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 uppercase">
                         <tr>
@@ -2269,6 +2274,7 @@ export const InventoryView: React.FC = () => {
                         )}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 </div>
               )}
@@ -3080,6 +3086,7 @@ export const InventoryView: React.FC = () => {
             </div>
 
             <div className="overflow-hidden border border-slate-200 dark:border-slate-700 rounded-xl print:border-black">
+              <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-100 dark:bg-slate-800 print:bg-slate-200 font-bold text-slate-700 dark:text-slate-300 print:text-black border-b border-slate-200 dark:border-slate-700 print:border-black">
                   <tr>
@@ -3096,6 +3103,7 @@ export const InventoryView: React.FC = () => {
                   </tr>
                 </tbody>
               </table>
+              </div>
             </div>
 
             {cargoNoteMovement.notes && (

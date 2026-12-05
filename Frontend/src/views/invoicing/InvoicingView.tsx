@@ -3464,6 +3464,7 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
                     Resumo de Incidência de IVA
                   </span>
                   <div className="rounded-lg border border-slate-200 overflow-hidden">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-[11px] text-left">
                       <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                         <tr>
@@ -3504,6 +3505,7 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
                         })()}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 </div>
 

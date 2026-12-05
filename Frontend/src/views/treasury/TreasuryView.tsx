@@ -1231,6 +1231,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                                     </h4>
                                     {r.lines && r.lines.length > 0 ? (
                                       <div className="rounded border border-slate-200 dark:border-slate-800 overflow-hidden">
+                                        <div className="overflow-x-auto">
                                         <table className="w-full text-xs">
                                           <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-semibold">
                                             <tr>
@@ -1259,6 +1260,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                                             ))}
                                           </tbody>
                                         </table>
+                                        </div>
                                       </div>
                                     ) : (
                                       <p className="text-xs text-slate-400 italic">
@@ -2023,6 +2025,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                     Movimentos Registados na Sessão
                   </h4>
                   <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 uppercase">
                         <tr>
@@ -2057,6 +2060,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                         )}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2541,6 +2545,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                   Faturas Liquidadas
                 </h5>
                 <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                  <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
                       <tr>
@@ -2575,6 +2580,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                       )}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               </div>
 

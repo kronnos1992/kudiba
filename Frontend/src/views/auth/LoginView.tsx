@@ -112,8 +112,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
 
   return (
     <main className="min-h-dvh bg-[#f3f6f3] p-0 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100 sm:p-4 lg:p-8">
-      <div className="mx-auto flex min-h-dvh max-w-[1440px] overflow-hidden bg-white shadow-xl shadow-slate-900/5 dark:bg-slate-900 sm:min-h-[min(900px,calc(100dvh-2rem))] sm:rounded-[28px] lg:min-h-[min(900px,calc(100dvh-4rem))]">
-        <section className="relative hidden w-[52%] flex-col justify-between overflow-hidden bg-[#073b2c] p-10 text-white lg:flex xl:p-14">
+      <div className="mx-auto flex min-h-dvh max-w-[1440px] overflow-hidden bg-white shadow-xl shadow-slate-900/5 dark:bg-slate-900 sm:min-h-[min(900px,calc(100dvh-2rem))] sm:rounded-[28px] lg:h-[calc(100dvh-4rem)] lg:min-h-0">
+        <section className="relative hidden w-[52%] min-h-0 flex-col justify-between overflow-y-auto overflow-x-hidden bg-[#073b2c] p-10 text-white lg:flex xl:p-14">
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_15%_15%,rgba(52,211,153,0.22),transparent_38%),radial-gradient(ellipse_at_85%_90%,rgba(20,184,166,0.2),transparent_35%)]" />
           <div
             className="absolute inset-0 opacity-[0.07]"
@@ -210,7 +210,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
           </p>
         </section>
 
-        <section className="flex min-h-dvh w-full flex-col px-6 py-6 dark:bg-slate-900 sm:min-h-0 sm:px-10 lg:w-[48%] lg:px-12 xl:px-20">
+        <section className="flex min-h-dvh w-full flex-col overflow-y-auto px-6 py-6 dark:bg-slate-900 sm:min-h-0 sm:px-10 lg:w-[48%] lg:px-12 xl:px-20">
           <header className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {onBackToLanding && (

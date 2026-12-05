@@ -328,6 +328,7 @@ export const InternalLogisticsTab: React.FC<InternalLogisticsTabProps> = ({
               </div>
             )}
           </div>
+          <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse border border-slate-300 mb-6">
             <thead>
               <tr className="bg-slate-100">
@@ -348,6 +349,7 @@ export const InternalLogisticsTab: React.FC<InternalLogisticsTabProps> = ({
               ))}
             </tbody>
           </table>
+          </div>
           <div className="grid grid-cols-2 gap-12 pt-10 text-xs text-center">
             <div className="border-t border-slate-400 pt-2">Entregue por (Armazém)</div>
             <div className="border-t border-slate-400 pt-2">Recebido por (Destino / Transportador)</div>

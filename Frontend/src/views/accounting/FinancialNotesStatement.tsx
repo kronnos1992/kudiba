@@ -502,6 +502,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                     <p className="text-slate-500 text-[11px]">
                       Quadro oficial de composição e amortizações acumuladas (Decreto 82/01, Pág. 16):
                     </p>
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 font-sans">
@@ -522,6 +523,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -552,6 +554,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                     <p className="text-slate-500 text-[11px]">
                       Composição das imobilizações incorpóreas (Decreto 82/01, Pág. 16):
                     </p>
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 font-sans">
@@ -568,6 +571,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -595,6 +599,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
 
                 {expandedNotes.nota8 && (
                   <div className="p-4 text-xs bg-white dark:bg-slate-900">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 font-sans">
@@ -617,6 +622,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -644,6 +650,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
 
                 {expandedNotes.nota9 && (
                   <div className="p-4 text-xs bg-white dark:bg-slate-900">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 font-sans">
@@ -666,6 +673,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -693,6 +701,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
 
                 {expandedNotes.nota10 && (
                   <div className="p-4 text-xs bg-white dark:bg-slate-900">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 font-sans">
@@ -719,6 +728,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -836,6 +846,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
 
                 {expandedNotes.nota20 && (
                   <div className="p-4 text-xs bg-white dark:bg-slate-900">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 font-sans">
@@ -866,6 +877,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -902,6 +914,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
 
                 {expandedNotes.nota22 && (
                   <div className="p-4 text-xs bg-white dark:bg-slate-900">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 font-sans">
@@ -924,6 +937,7 @@ export const FinancialNotesStatement: React.FC<FinancialNotesStatementProps> = (
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>

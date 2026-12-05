@@ -242,6 +242,7 @@ export const VatSettlementTab: React.FC<VatSettlementTabProps> = ({
 
         {/* Reconciliation table */}
         <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-xs font-mono">
             <thead className="bg-slate-100 dark:bg-slate-800 font-bold font-sans">
               <tr>
@@ -285,6 +286,7 @@ export const VatSettlementTab: React.FC<VatSettlementTabProps> = ({
               </tr>
             </tbody>
           </table>
+          </div>
         </div>
       </GlassCard>
     </div>

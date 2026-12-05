@@ -1601,6 +1601,7 @@ export const IntegrationsView: React.FC = () => {
                 </div>
 
                 <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs font-mono">
                     <thead className="bg-slate-50 dark:bg-slate-800 font-sans font-bold text-slate-600 dark:text-slate-300">
                       <tr>
@@ -1713,6 +1714,7 @@ export const IntegrationsView: React.FC = () => {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               </div>
 

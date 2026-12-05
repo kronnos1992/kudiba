@@ -1827,6 +1827,7 @@ export const AccountingView: React.FC = () => {
                                   </div>
                                   {e.lines && e.lines.length > 0 ? (
                                     <div className="rounded border border-slate-200 dark:border-slate-800 overflow-hidden font-mono text-xs">
+                                      <div className="overflow-x-auto">
                                       <table className="w-full text-left">
                                         <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px]">
                                           <tr>
@@ -1867,6 +1868,7 @@ export const AccountingView: React.FC = () => {
                                           ))}
                                         </tbody>
                                       </table>
+                                      </div>
                                     </div>
                                   ) : (
                                     <p className="text-xs text-slate-400 italic">
@@ -3065,6 +3067,7 @@ export const AccountingView: React.FC = () => {
               </div>
 
               <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/60 font-bold text-slate-600 dark:text-slate-300">
                     <tr>
@@ -3192,6 +3195,7 @@ export const AccountingView: React.FC = () => {
                     </tr>
                   </tfoot>
                 </table>
+                </div>
               </div>
             </div>
 
@@ -3612,6 +3616,7 @@ export const AccountingView: React.FC = () => {
 
             {/* Lines */}
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-xs font-mono">
                 <thead className="bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 font-sans">
                   <tr>
@@ -3673,6 +3678,7 @@ export const AccountingView: React.FC = () => {
                   </tr>
                 </tfoot>
               </table>
+              </div>
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -3826,6 +3832,7 @@ export const AccountingView: React.FC = () => {
               </div>
 
               <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/60 font-bold text-slate-600 dark:text-slate-300">
                     <tr>
@@ -3932,6 +3939,7 @@ export const AccountingView: React.FC = () => {
                     </tr>
                   </tfoot>
                 </table>
+                </div>
               </div>
             </div>
 

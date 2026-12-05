@@ -430,7 +430,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule }
 
       {/* Sidebar Desktop (>= lg) */}
       <aside
-        className={`no-print hidden lg:flex h-full min-h-dvh self-stretch flex-shrink-0 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-all duration-200 ${
+        className={`no-print hidden lg:flex h-full min-h-0 self-stretch flex-shrink-0 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-all duration-200 ${
           sidebarCollapsed ? 'w-20' : 'w-64'
         }`}
       >
