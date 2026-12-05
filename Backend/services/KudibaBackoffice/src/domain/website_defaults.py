@@ -7,6 +7,7 @@ DEFAULT_WEBSITE_CONTENT: Dict[str, Any] = {
         "name": "Kudiba",
         "accent": "ERP",
         "tagline": "por MONAIT",
+        "logoUrl": "",
         "topBarText": "Angola · 100% em Kwanzas",
         "phone": "+244 923 000 000",
         "whatsappNumber": "244923000000",
@@ -18,6 +19,7 @@ DEFAULT_WEBSITE_CONTENT: Dict[str, Any] = {
     },
     "sections": {
         "clients": True,
+        "gallery": True,
         "solutions": True,
         "features": True,
         "calculator": True,
@@ -264,6 +266,12 @@ DEFAULT_WEBSITE_CONTENT: Dict[str, Any] = {
                 "active": True,
             },
         ],
+    },
+    "gallerySection": {
+        "eyebrow": "Kudiba em imagens",
+        "title": "Bastidores da equipa e das soluções",
+        "subtitle": "Conheça a equipa, os escritórios e momentos que fazem o Kudiba crescer.",
+        "items": [],
     },
     "pricingSection": {
         "eyebrow": "Planos e Preços",

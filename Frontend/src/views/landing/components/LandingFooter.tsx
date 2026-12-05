@@ -44,7 +44,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ brand, onOpenLogin
         <div className="grid grid-cols-2 gap-8 lg:grid-cols-6">
           <div className="col-span-2 lg:col-span-2">
             <div className="flex items-center gap-3">
-              <img src="/favicon.svg" alt="Kudiba" className="h-10 w-10 rounded-xl" />
+              <img src={brand.logoUrl || "/favicon.svg"} alt={brand.name} className="h-10 w-10 rounded-xl" />
               <span className="flex flex-col">
                 <span className="text-xl font-extrabold leading-none tracking-tight text-white">
                   {brand.name}

@@ -34,6 +34,7 @@ import type {
   WebsiteClientSector,
   WebsiteContent,
   WebsiteFaqItem,
+  WebsiteGalleryItem,
   WebsiteHeroSlide,
   WebsiteHeroVisual,
   WebsiteLeadStatus,
@@ -45,6 +46,8 @@ import type {
 
 type EditorTab =
   | 'general'
+  | 'contacts'
+  | 'gallery'
   | 'hero'
   | 'clients'
   | 'pricing'
@@ -63,6 +66,7 @@ const SECTOR_OPTIONS: { value: WebsiteClientSector; label: string }[] = [
 
 const SECTION_LABELS: { key: keyof WebsiteSectionsVisibility; label: string; desc: string }[] = [
   { key: 'clients', label: 'Quem já usa o Kudiba', desc: 'Lista de empresas clientes com filtros por setor' },
+  { key: 'gallery', label: 'Galeria', desc: 'Fotos da equipa, escritórios, eventos e instalações' },
   { key: 'solutions', label: 'Soluções por tipo de negócio', desc: 'Cartões Comercial, Integrado e Contabilistas' },
   { key: 'features', label: 'Funcionalidades por módulo', desc: 'Abas interativas de Faturação, Contas, Stock, RH' },
   { key: 'calculator', label: 'Simulador de Poupança', desc: 'Calculadora interativa de poupança em Kwanzas' },
@@ -256,6 +260,8 @@ export const WebsiteBackofficeView: React.FC = () => {
 
   const tabs: { id: EditorTab; label: string; icon: typeof Globe; badge?: number }[] = [
     { id: 'general', label: 'Geral & Secções', icon: Globe },
+    { id: 'contacts', label: 'Contactos & Redes', icon: MessageCircle },
+    { id: 'gallery', label: 'Galeria', icon: ImagePlus, badge: draft.gallerySection.items.length },
     { id: 'hero', label: 'Hero & Banners', icon: LayoutTemplate, badge: draft.hero.slides.length },
     { id: 'clients', label: 'Clientes', icon: Building2, badge: draft.clientsSection.items.length },
     { id: 'pricing', label: 'Planos & Preços', icon: CreditCard, badge: draft.pricingSection.plans.length },
@@ -319,6 +325,61 @@ export const WebsiteBackofficeView: React.FC = () => {
       }));
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleBrandLogoUpload = (file?: File | null) => {
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      toast.error('O logótipo da marca deve ter no máximo 500 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (result) updateBrand('logoUrl', result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleGalleryUpload = (index: number, file?: File | null) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('A imagem da galeria deve ter no máximo 2 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) return;
+      setDraft((prev) => ({
+        ...prev,
+        gallerySection: {
+          ...prev.gallerySection,
+          items: prev.gallerySection.items.map((item, i) =>
+            i === index ? { ...item, imageUrl: result } : item
+          ),
+        },
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const addGalleryItem = () => {
+    const item: WebsiteGalleryItem = {
+      id: `gallery-${Date.now()}`,
+      title: 'Nova imagem',
+      caption: 'Descreva esta fotografia.',
+      category: 'Equipa',
+      imageUrl: '',
+      active: true,
+    };
+    setDraft((prev) => ({
+      ...prev,
+      gallerySection: {
+        ...prev.gallerySection,
+        items: [item, ...prev.gallerySection.items],
+      },
+    }));
   };
 
   const addClient = () => {
@@ -657,6 +718,158 @@ export const WebsiteBackofficeView: React.FC = () => {
                   })}
                 </div>
               </GlassCard>
+            </div>
+          )}
+
+          {activeTab === 'contacts' && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <GlassCard className="space-y-4 p-6 lg:col-span-7">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    Dados de Contacto
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Estes dados aparecem na barra superior, no rodapé e nas opções de contacto do website.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">Telefone</label>
+                    <input className="input-field" value={draft.brand.phone} onChange={(e) => updateBrand('phone', e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">WhatsApp (só dígitos)</label>
+                    <input className="input-field font-mono" value={draft.brand.whatsappNumber} onChange={(e) => updateBrand('whatsappNumber', e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">Email comercial</label>
+                    <input className="input-field" type="email" value={draft.brand.email} onChange={(e) => updateBrand('email', e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">Localização</label>
+                    <input className="input-field" value={draft.brand.location} onChange={(e) => updateBrand('location', e.target.value)} />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">Horário de atendimento</label>
+                  <input className="input-field" value={draft.brand.supportHours} onChange={(e) => updateBrand('supportHours', e.target.value)} />
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {([
+                    ['facebookUrl', 'Facebook'],
+                    ['instagramUrl', 'Instagram'],
+                    ['linkedinUrl', 'LinkedIn'],
+                    ['youtubeUrl', 'YouTube'],
+                  ] as const).map(([key, label]) => (
+                    <div key={key}>
+                      <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">{label}</label>
+                      <input
+                        className="input-field"
+                        type="url"
+                        placeholder="https://..."
+                        value={draft.brand[key] || ''}
+                        onChange={(e) => updateBrand(key, e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </GlassCard>
+
+              <GlassCard className="space-y-4 p-6 lg:col-span-5">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900 dark:text-white">Logótipo da Marca</h2>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">PNG, JPG, SVG ou WebP até 500 KB.</p>
+                </div>
+                <div className="flex h-32 items-center justify-center overflow-hidden rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950">
+                  {draft.brand.logoUrl ? (
+                    <img src={draft.brand.logoUrl} alt="Logótipo da marca" className="max-h-24 w-auto max-w-full object-contain" />
+                  ) : (
+                    <span className="text-xs font-semibold text-slate-400">Sem logótipo personalizado</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <label className="btn-secondary cursor-pointer text-xs">
+                    <ImagePlus className="h-4 w-4" />
+                    Carregar Logótipo
+                    <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={(e) => handleBrandLogoUpload(e.target.files?.[0])} />
+                  </label>
+                  {draft.brand.logoUrl && (
+                    <button type="button" onClick={() => updateBrand('logoUrl', '')} className="btn-ghost text-xs text-rose-500">
+                      Remover
+                    </button>
+                  )}
+                </div>
+              </GlassCard>
+            </div>
+          )}
+
+          {activeTab === 'gallery' && (
+            <div className="space-y-5">
+              <GlassCard className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">Título da Secção</label>
+                  <input className="input-field" value={draft.gallerySection.title} onChange={(e) => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, title: e.target.value } }))} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">Etiqueta</label>
+                  <input className="input-field" value={draft.gallerySection.eyebrow} onChange={(e) => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, eyebrow: e.target.value } }))} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">Subtítulo</label>
+                  <input className="input-field" value={draft.gallerySection.subtitle} onChange={(e) => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, subtitle: e.target.value } }))} />
+                </div>
+              </GlassCard>
+
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  Imagens da Galeria ({draft.gallerySection.items.length})
+                </h2>
+                <button type="button" onClick={addGalleryItem} className="btn-primary text-xs">
+                  <Plus className="h-4 w-4" /> Adicionar Imagem
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {draft.gallerySection.items.map((item, index) => (
+                  <GlassCard key={item.id} className="space-y-3 p-4">
+                    <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
+                      {item.imageUrl ? (
+                        <img src={item.imageUrl} alt={item.title} className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="text-xs font-semibold text-slate-400">Nenhuma imagem carregada</span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <label className="btn-secondary cursor-pointer text-[11px]">
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        Carregar Imagem
+                        <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => handleGalleryUpload(index, e.target.files?.[0])} />
+                      </label>
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        <input type="checkbox" checked={item.active} onChange={(e) => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, items: prev.gallerySection.items.map((g, i) => i === index ? { ...g, active: e.target.checked } : g) } }))} className="accent-emerald-700" />
+                        Visível
+                      </label>
+                      <button type="button" onClick={() => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, items: prev.gallerySection.items.filter((_, i) => i !== index) } }))} className="btn-ghost ml-auto p-1.5 text-rose-500" title="Remover imagem">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-slate-500">Título</label>
+                        <input className="input-field text-xs" value={item.title} onChange={(e) => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, items: prev.gallerySection.items.map((g, i) => i === index ? { ...g, title: e.target.value } : g) } }))} />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-slate-500">Categoria</label>
+                        <input className="input-field text-xs" value={item.category} onChange={(e) => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, items: prev.gallerySection.items.map((g, i) => i === index ? { ...g, category: e.target.value } : g) } }))} />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-500">Descrição</label>
+                      <textarea rows={2} className="input-field text-xs" value={item.caption} onChange={(e) => setDraft((prev) => ({ ...prev, gallerySection: { ...prev.gallerySection, items: prev.gallerySection.items.map((g, i) => i === index ? { ...g, caption: e.target.value } : g) } }))} />
+                    </div>
+                  </GlassCard>
+                ))}
+              </div>
             </div>
           )}
 

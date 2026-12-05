@@ -13,18 +13,24 @@ export interface WebsiteBrandConfig {
   name: string;
   accent: string;
   tagline: string;
+  logoUrl?: string;
   topBarText: string;
   phone: string;
   whatsappNumber: string;
   email: string;
   location: string;
   supportHours: string;
+  facebookUrl?: string;
+  instagramUrl?: string;
+  linkedinUrl?: string;
+  youtubeUrl?: string;
   agtCertNumber: string;
   footerDescription: string;
 }
 
 export interface WebsiteSectionsVisibility {
   clients: boolean;
+  gallery: boolean;
   solutions: boolean;
   features: boolean;
   calculator: boolean;
@@ -113,6 +119,15 @@ export interface WebsiteFaqItem {
   a: string;
 }
 
+export interface WebsiteGalleryItem {
+  id: string;
+  title: string;
+  caption: string;
+  category: string;
+  imageUrl: string;
+  active: boolean;
+}
+
 export interface WebsiteContent {
   brand: WebsiteBrandConfig;
   sections: WebsiteSectionsVisibility;
@@ -128,6 +143,12 @@ export interface WebsiteContent {
     ctaSubtitle: string;
     ctaButton: string;
     items: WebsiteClientItem[];
+  };
+  gallerySection: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    items: WebsiteGalleryItem[];
   };
   pricingSection: {
     eyebrow: string;

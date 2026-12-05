@@ -231,8 +231,8 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
             className="group flex items-center gap-2.5 transition-opacity duration-200 ease-in-out hover:opacity-90"
           >
             <img
-              src="/favicon.svg"
-              alt="Kudiba"
+              src={brand.logoUrl || "/favicon.svg"}
+              alt={brand.name}
               className="h-9 w-9 rounded-xl shadow-sm transition-transform duration-300 ease-in-out group-hover:scale-105"
             />
             <span className="flex flex-col text-left">

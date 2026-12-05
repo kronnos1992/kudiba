@@ -2,20 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  BadgeCheck,
-  Boxes,
-  Calculator,
   Eye,
   EyeOff,
   Loader2,
   Lock,
   Mail,
   Moon,
-  Receipt,
   ShieldCheck,
   Sun,
   Timer,
-  Users,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -28,13 +23,6 @@ const formatCountdown = (totalSeconds: number): string => {
   const s = totalSeconds % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 };
-
-const highlights = [
-  { icon: Receipt, label: 'Faturação e POS', detail: 'Operações fiscais num só lugar' },
-  { icon: Calculator, label: 'Contabilidade', detail: 'Controlo financeiro simplificado' },
-  { icon: Boxes, label: 'Inventário', detail: 'Stock e armazéns sempre alinhados' },
-  { icon: Users, label: 'Recursos Humanos', detail: 'Equipas, salários e assiduidade' },
-];
 
 export interface LoginViewProps {
   onBackToLanding?: () => void;
@@ -137,12 +125,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
                   className="h-12 w-12 rounded-2xl shadow-lg shadow-black/10"
                 />
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl font-extrabold tracking-tight">Kudiba</span>
-                    <span className="rounded-md border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-100">
-                      ERP
-                    </span>
-                  </div>
+                  <span className="text-2xl font-extrabold tracking-tight">KudibaERP</span>
                   <p className="mt-0.5 text-xs text-emerald-100/70">Gestão simples. Negócios em movimento.</p>
                 </div>
               </button>
@@ -154,60 +137,25 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
                   className="h-12 w-12 rounded-2xl shadow-lg shadow-black/10"
                 />
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl font-extrabold tracking-tight">Kudiba</span>
-                    <span className="rounded-md border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-100">
-                      ERP
-                    </span>
-                  </div>
+                  <span className="text-2xl font-extrabold tracking-tight">KudibaERP</span>
                   <p className="mt-0.5 text-xs text-emerald-100/70">Gestão simples. Negócios em movimento.</p>
                 </div>
               </div>
             )}
 
             <div className="mt-20 max-w-xl xl:mt-24">
-              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-emerald-200/20 bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-emerald-100">
-                <ShieldCheck className="h-4 w-4" />
-                Gestão empresarial integrada
-              </div>
               <h1 className="text-4xl font-semibold leading-[1.15] tracking-tight xl:text-[52px]">
-                Tudo o que a sua empresa precisa,
-                <span className="text-emerald-300"> num só lugar.</span>
+                Gestão empresarial
+                <span className="text-emerald-300"> integrada num só lugar.</span>
               </h1>
-              <p className="mt-5 max-w-lg text-base leading-7 text-emerald-50/75">
-                Simplifique a gestão do dia a dia e tenha mais tempo para fazer o seu negócio crescer.
+              <p className="mt-5 text-base font-medium leading-7 text-emerald-50/85">
+                Faturação • Contabilidade • Inventário • RH • POS
+              </p>
+              <p className="mt-3 text-lg font-semibold text-emerald-300">
+                Simplifique. Controle. Cresça.
               </p>
             </div>
           </div>
-
-          <div className="relative z-10 mt-12 rounded-3xl border border-white/15 bg-white/[0.08] p-5 shadow-2xl shadow-black/10 backdrop-blur-sm xl:p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-emerald-100/65">A sua operação, de forma clara</p>
-                <p className="mt-1 text-sm font-semibold">Uma plataforma. Toda a empresa.</p>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-300/15 text-emerald-200">
-                <BadgeCheck className="h-5 w-5" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              {highlights.map(({ icon: Icon, label, detail }) => (
-                <div key={label} className="flex items-start gap-3 rounded-2xl bg-slate-950/15 p-3.5">
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-emerald-200">
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold">{label}</p>
-                    <p className="mt-1 text-[11px] leading-4 text-emerald-50/65">{detail}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <p className="relative z-10 mt-8 text-xs text-emerald-100/55">
-            Feito para empresas que querem avançar.
-          </p>
         </section>
 
         <section className="flex min-h-dvh w-full flex-col overflow-y-auto px-6 py-6 dark:bg-slate-900 sm:min-h-0 sm:px-10 lg:w-[48%] lg:px-12 xl:px-20">

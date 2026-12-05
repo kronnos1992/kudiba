@@ -100,6 +100,36 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             />
           )}
 
+          {sections.gallery && content.gallerySection.items.some((item) => item.active && item.imageUrl) && (
+            <section id="galeria" className="border-y border-slate-200/70 bg-slate-50 py-16 dark:border-slate-800 dark:bg-slate-950/50">
+              <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                <p className="landing-eyebrow">{content.gallerySection.eyebrow}</p>
+                <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
+                  {content.gallerySection.title}
+                </h2>
+                <p className="mt-2 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
+                  {content.gallerySection.subtitle}
+                </p>
+                <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {content.gallerySection.items
+                    .filter((item) => item.active && item.imageUrl)
+                    .map((item) => (
+                      <article key={item.id} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                        <div className="h-56 overflow-hidden">
+                          <img src={item.imageUrl} alt={item.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                        </div>
+                        <div className="p-4">
+                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">{item.category}</p>
+                          <h3 className="mt-1 text-sm font-extrabold text-slate-900 dark:text-white">{item.title}</h3>
+                          {item.caption && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{item.caption}</p>}
+                        </div>
+                      </article>
+                    ))}
+                </div>
+              </div>
+            </section>
+          )}
+
           {sections.solutions && (
             <SolutionsByAudienceSection
               onSelectModule={handleSelectModule}

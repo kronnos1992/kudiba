@@ -5,6 +5,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
     name: 'Kudiba',
     accent: 'ERP',
     tagline: 'por MONAIT',
+    logoUrl: '',
     topBarText: 'Angola · 100% em Kwanzas',
     phone: '+244 923 000 000',
     whatsappNumber: '244923000000',
@@ -17,6 +18,7 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
   },
   sections: {
     clients: true,
+    gallery: true,
     solutions: true,
     features: true,
     calculator: true,
@@ -267,6 +269,12 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
         active: true,
       },
     ],
+  },
+  gallerySection: {
+    eyebrow: 'Kudiba em imagens',
+    title: 'Bastidores da equipa e das soluções',
+    subtitle: 'Conheça a equipa, os escritórios e momentos que fazem o Kudiba crescer.',
+    items: [],
   },
   pricingSection: {
     eyebrow: 'Planos e Preços',
@@ -534,6 +542,11 @@ export function mergeWebsiteContent(incoming?: Partial<WebsiteContent> | null): 
       ...DEFAULT_WEBSITE_CONTENT.clientsSection,
       ...(incoming.clientsSection ?? {}),
       items: resolvedClients,
+    },
+    gallerySection: {
+      ...DEFAULT_WEBSITE_CONTENT.gallerySection,
+      ...(incoming.gallerySection ?? {}),
+      items: incoming.gallerySection?.items ?? DEFAULT_WEBSITE_CONTENT.gallerySection.items,
     },
     pricingSection: {
       ...DEFAULT_WEBSITE_CONTENT.pricingSection,

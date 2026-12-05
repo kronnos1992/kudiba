@@ -29,6 +29,19 @@ impl CreateFiscalSeriesUseCase {
 
     pub async fn execute(&self, command: CreateFiscalSeriesCommand) -> Result<Uuid, DomainError> {
         DocumentType::parse(&command.document_type)?;
+        let series_code = command.series_code.trim().to_uppercase();
+        if series_code.is_empty() {
+            return Err(DomainError::invalid("O código da série fiscal é obrigatório."));
+        }
+        if series_code.chars().count() > 32 {
+            return Err(DomainError::invalid(
+                "O código da série fiscal não pode exceder 32 caracteres.",
+            ));
+        }
+
+        let mut command = command;
+        command.series_code = series_code;
+
         let mut session = self
             .session_factory
             .open()

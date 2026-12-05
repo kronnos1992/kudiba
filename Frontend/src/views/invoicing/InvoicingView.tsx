@@ -34,6 +34,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { SortableHeader } from '../../components/common/SortableHeader';
 import { useTableSort } from '../../hooks/useTableSort';
 import { validateInvoiceCustomerNif } from '../../utils/validators';
+import { toast } from '../../stores/toastStore';
 import {
   invoicingApi,
   Invoice,
@@ -692,9 +693,18 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
       seriesCode: string;
       fiscalYear: number;
     }) => invoicingApi.createSeries(payload),
-    onSuccess: () => {
+    onSuccess: (_, payload) => {
       queryClient.invalidateQueries({ queryKey: ['series'] });
       setNewSeriesCode('');
+      toast.success(`Série ${payload.seriesCode} criada para o ano fiscal ${payload.fiscalYear}.`);
+    },
+    onError: (err: any) => {
+      toast.error(
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Erro ao criar série fiscal.'
+      );
     },
   });
 
@@ -2284,11 +2294,16 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!activeTenant?.id) return;
+                  const normalizedCode = newSeriesCode.trim().toUpperCase();
+                  if (!normalizedCode) {
+                    toast.error('Informe o código da série fiscal.');
+                    return;
+                  }
                   createSeriesMutation.mutate({
                     tenantId: activeTenant.id,
                     documentType: newSeriesType,
-                    seriesCode: newSeriesCode,
-                    fiscalYear: 2026,
+                    seriesCode: normalizedCode,
+                    fiscalYear: currentYear,
                   });
                 }}
                 className="space-y-3"
