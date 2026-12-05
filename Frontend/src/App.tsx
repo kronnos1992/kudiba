@@ -69,6 +69,12 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticated || (window.location.hash !== '#login' && !/\/login\/?$/.test(window.location.pathname))) return;
+    const basePath = window.location.pathname.replace(/\/login\/?$/, '') || '/';
+    window.history.replaceState(null, '', `${basePath}${window.location.search}`);
+  }, [isAuthenticated]);
+
+  useEffect(() => {
     if (isCashier) {
       setActiveModule('pos');
       return;
