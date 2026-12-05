@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
   Loader2,
@@ -15,6 +16,8 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
 import { authApi } from '../../api/auth';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
 
 const formatCountdown = (totalSeconds: number): string => {
   const m = Math.floor(totalSeconds / 60);
@@ -36,6 +39,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lockSeconds, setLockSeconds] = useState<number | null>(null);
+  const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<
+    'terms' | 'privacy' | 'data_processing' | 'subscription' | 'fiscal'
+  >('terms');
 
   useEffect(() => {
     if (lockSeconds === null) return;
@@ -150,6 +157,52 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
               </p>
             </div>
           </div>
+
+          <footer className="relative z-10 mt-12 border-t border-white/15 pt-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-50/75">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                Serviço disponível
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLegalModalTab('fiscal');
+                  setIsLegalModalOpen(true);
+                }}
+                className="transition-opacity hover:opacity-80"
+              >
+                <StatusBadge status="ok" label="FE/528/AGT/2026" size="small" />
+              </button>
+            </div>
+            <nav
+              aria-label="Informação legal"
+              className="flex flex-wrap gap-x-3 gap-y-2 text-[11px] text-emerald-50/60"
+            >
+              {(
+                [
+                  ['terms', 'Termos de Uso'],
+                  ['privacy', 'Privacidade (Lei 22/11)'],
+                  ['data_processing', 'Tratamento de Dados'],
+                  ['subscription', 'Contrato de Subscrição'],
+                ] as const
+              ).map(([tab, label], index) => (
+                <React.Fragment key={tab}>
+                  {index > 0 && <span aria-hidden="true">·</span>}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLegalModalTab(tab);
+                      setIsLegalModalOpen(true);
+                    }}
+                    className="underline underline-offset-2 transition-colors hover:text-white"
+                  >
+                    {label}
+                  </button>
+                </React.Fragment>
+              ))}
+            </nav>
+          </footer>
         </section>
 
         <section className="flex min-h-dvh w-full flex-col overflow-y-auto px-6 py-6 dark:bg-slate-900 sm:min-h-0 sm:px-10 lg:w-[48%] lg:px-12 xl:px-20">
@@ -338,6 +391,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
 
         </section>
       </div>
+      <TermsAndPoliciesModal
+        isOpen={isLegalModalOpen}
+        onClose={() => setIsLegalModalOpen(false)}
+        defaultTab={legalModalTab}
+      />
     </main>
   );
 };
