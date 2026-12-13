@@ -16,6 +16,7 @@ use crate::application::queries::export_saft::ExportSaftUseCase;
 use crate::application::queries::fiscal_maps::FiscalMapsService;
 use crate::application::queries::fiscal_reports::FiscalReportsUseCase;
 use crate::application::queries::get_invoice::GetInvoiceUseCase;
+use crate::application::queries::search_customers::SearchCustomersUseCase;
 use crate::application::queries::tax_regime::{
     GetTaxRegimeUseCase, ListTaxRegimesUseCase, ValidateExemptionCodeUseCase,
 };
@@ -82,6 +83,7 @@ pub struct AppState {
     pub crm: Arc<CrmService>,
     pub scheduler: Arc<SchedulerService>,
     pub fiscal_maps: Arc<FiscalMapsService>,
+    pub search_customers: Arc<SearchCustomersUseCase>,
 }
 
 impl AppState {
@@ -167,6 +169,7 @@ impl AppState {
             commercial_contracts.clone(),
         ));
         let fiscal_maps = Arc::new(FiscalMapsService::new(pool.clone()));
+        let search_customers = Arc::new(SearchCustomersUseCase::new(pool.clone()));
 
         Ok(Self {
             pool: pool.clone(),
@@ -284,6 +287,7 @@ impl AppState {
             crm,
             scheduler,
             fiscal_maps,
+            search_customers,
             agt_client,
             signer,
             config,

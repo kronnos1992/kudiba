@@ -133,6 +133,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/fiscal/invoices",
             post(issue_invoice_handler).get(list_invoices_handler),
         )
+        .route("/api/v1/fiscal/customers", get(search_customers_handler))
         .route("/api/v1/fiscal/pos/checkout", post(pos_checkout_handler))
         .route(
             "/api/v1/fiscal/pos/print-jobs/{id}",
@@ -919,6 +920,49 @@ async fn list_invoices_handler(
         .await
     {
         Ok(invoices) => Json(invoices).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchCustomersParams {
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+}
+
+async fn search_customers_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<SearchCustomersParams>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(
+        &headers,
+        &[
+            "SYSADMIN",
+            "SUPER_ADMIN",
+            "ADMIN",
+            "ADMINISTRADOR",
+            "GESTOR",
+            "CONTABILISTA",
+            "ACCOUNTANT",
+            "OPERADOR_FACTURACAO",
+            "BILLING_OPERATOR",
+            "OPERADOR_CAIXA",
+            "CASHIER",
+            "VENDEDOR",
+            "SALES",
+        ],
+    ) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .search_customers
+        .search(tenant_id, params.q.as_deref(), params.limit)
+        .await
+    {
+        Ok(customers) => Json(customers).into_response(),
         Err(err) => domain_error(err),
     }
 }

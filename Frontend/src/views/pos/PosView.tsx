@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ShoppingCart,
@@ -21,6 +21,7 @@ import {
   Store,
   RefreshCw,
   Users,
+  UserPlus,
   Coins,
   Banknote,
   WifiOff,
@@ -41,6 +42,12 @@ import { invoicingApi, Invoice, PosDailyReportResult, PosZReportSummary } from '
 import { treasuryApi, MovementType, PosPanelResponse } from '../../api/treasury';
 import { authApi, TenantMember } from '../../api/auth';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import {
+  CustomerLookupOption,
+  isGenericCustomerInput,
+  normalizeLookupText,
+  useCustomerLookup,
+} from '../../hooks/useCustomerLookup';
 import { validateInvoiceCustomerNif } from '../../utils/validators';
 import {
   bridgeCatalog,
@@ -112,6 +119,10 @@ export const PosView: React.FC = () => {
   const [customerName, setCustomerName] = useState<string>('Consumidor Final');
   const [customerNif, setCustomerNif] = useState<string>('999999999');
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
+  const [highlightedCustomerIdx, setHighlightedCustomerIdx] = useState<number>(-1);
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerLookupOption | null>(null);
+  const customerDropdownRef = useRef<HTMLDivElement | null>(null);
+  const customerNifInputRef = useRef<HTMLInputElement | null>(null);
   const [seriesCode, setSeriesCode] = useState<string>('2026A');
   const [selectedRegisterId, setSelectedRegisterId] = useState<string>('');
 
@@ -388,21 +399,74 @@ export const PosView: React.FC = () => {
 
   const { data: customerEntities = [] } = useQuery({
     queryKey: ['pos_customer_entities', activeTenant?.id],
-    queryFn: () => inventoryApi.listEntities({ limit: 150 }),
+    queryFn: () => inventoryApi.listEntities({ limit: 150 }).catch(() => []),
     enabled: Boolean(activeTenant?.id),
     staleTime: 60_000,
+    retry: false,
   });
 
-  const matchingCustomers = React.useMemo(() => {
-    if (!customerName || customerName.trim().length === 0 || customerName === 'Consumidor Final') {
-      return [];
+  const {
+    suggestions: matchingCustomers,
+    isSearching: isSearchingCustomers,
+    isSearchable: isCustomerSearchable,
+    hasExactNameMatch: hasExactCustomerNameMatch,
+    findByNif: findCustomerByNif,
+  } = useCustomerLookup({
+    tenantId: activeTenant?.id,
+    searchText: customerName,
+    entities: customerEntities,
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        customerDropdownRef.current &&
+        !customerDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowCustomerSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    setHighlightedCustomerIdx(-1);
+  }, [customerName, showCustomerSuggestions]);
+
+  const handleSelectPosCustomer = (option: CustomerLookupOption) => {
+    setCustomerName(option.name);
+    setCustomerNif(option.nif);
+    setSelectedCustomer(option);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+  };
+
+  const handleStartNewPosCustomer = () => {
+    const trimmedNif = customerNif.trim().toUpperCase();
+    if (
+      trimmedNif === '999999999' ||
+      (selectedCustomer && trimmedNif === selectedCustomer.nif)
+    ) {
+      setCustomerNif('');
     }
-    const term = customerName.toLowerCase().trim();
-    return customerEntities.filter((c) => {
-      const isClient = c.entity_type === 'CUSTOMER' || c.entity_type === 'BOTH';
-      return isClient && (c.name.toLowerCase().includes(term) || c.tax_id.includes(term));
-    });
-  }, [customerEntities, customerName]);
+    setSelectedCustomer(null);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+    customerNifInputRef.current?.focus();
+  };
+
+  const matchedExistingPosCustomer = React.useMemo(() => {
+    if (isGenericCustomerInput(customerName, customerNif)) return null;
+    if (
+      selectedCustomer &&
+      normalizeLookupText(selectedCustomer.name) === normalizeLookupText(customerName)
+    ) {
+      return selectedCustomer;
+    }
+    return findCustomerByNif(customerNif) || null;
+  }, [customerName, customerNif, selectedCustomer, findCustomerByNif]);
 
   const getOperatorDisplayName = (operatorId?: string | null) => {
     if (!operatorId) return '—';
@@ -726,6 +790,9 @@ export const PosView: React.FC = () => {
       const customerNifVal = customerNif.trim() || '999999999';
       const isGenericCustomer = customerNifVal === '999999999' || customerNameVal === 'Consumidor Final';
       const matchedEntity = !isGenericCustomer ? customerEntities.find((e) => e.tax_id === customerNifVal) : undefined;
+      const matchedLookup = !isGenericCustomer
+        ? (selectedCustomer?.nif === customerNifVal.toUpperCase() ? selectedCustomer : findCustomerByNif(customerNifVal))
+        : undefined;
 
       const payload = {
         tenantId: activeTenant!.id,
@@ -735,9 +802,9 @@ export const PosView: React.FC = () => {
         cashSessionId: currentSession?.id,
         customerName: customerNameVal,
         customerNif: customerNifVal,
-        customerAddress: isGenericCustomer ? undefined : (matchedEntity?.address_detail || undefined),
-        customerCity: isGenericCustomer ? undefined : (matchedEntity?.city || undefined),
-        customerCountry: isGenericCustomer ? 'AO' : (matchedEntity?.country_code || 'AO'),
+        customerAddress: isGenericCustomer ? undefined : (matchedEntity?.address_detail || matchedLookup?.address || undefined),
+        customerCity: isGenericCustomer ? undefined : (matchedEntity?.city || matchedLookup?.city || undefined),
+        customerCountry: isGenericCustomer ? 'AO' : (matchedEntity?.country_code || matchedLookup?.country || 'AO'),
         paymentMethods,
         paymentAmounts,
         lines: cartSnapshot.map((item) => ({
@@ -950,6 +1017,7 @@ export const PosView: React.FC = () => {
       setAmountTendered('');
       setExtraPayments([]);
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_customers'] });
       queryClient.invalidateQueries({ queryKey: ['fiscal_audit_trail'] });
       queryClient.invalidateQueries({ queryKey: ['pos_products'] });
       queryClient.invalidateQueries({ queryKey: ['pos_current_session'] });
@@ -1780,7 +1848,7 @@ export const PosView: React.FC = () => {
                       )}
                     </select>
                   </div>
-                  <div className="relative">
+                  <div className="relative" ref={customerDropdownRef}>
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-bold text-slate-500 uppercase">Cliente</label>
                       {customerNif !== '999999999' && (
@@ -1789,6 +1857,7 @@ export const PosView: React.FC = () => {
                           onClick={() => {
                             setCustomerName('Consumidor Final');
                             setCustomerNif('999999999');
+                            setSelectedCustomer(null);
                             setShowCustomerSuggestions(false);
                           }}
                           className="text-[10px] text-emerald-600 hover:underline font-semibold"
@@ -1797,41 +1866,116 @@ export const PosView: React.FC = () => {
                         </button>
                       )}
                     </div>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => {
-                        setCustomerName(e.target.value);
-                        setShowCustomerSuggestions(true);
-                      }}
-                      onFocus={() => setShowCustomerSuggestions(true)}
-                      placeholder="Pesquisar ou digitar cliente..."
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
-                    />
-                    {/* Autocomplete Dropdown para clientes pré-registados */}
-                    {showCustomerSuggestions && matchingCustomers.length > 0 && (
-                      <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                        {matchingCustomers.slice(0, 5).map((c) => (
+                    <div className="relative">
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={customerName}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setCustomerName(nextVal);
+                          setShowCustomerSuggestions(true);
+                          if (
+                            selectedCustomer &&
+                            normalizeLookupText(nextVal) !== normalizeLookupText(selectedCustomer.name)
+                          ) {
+                            setSelectedCustomer(null);
+                          }
+                        }}
+                        onFocus={() => setShowCustomerSuggestions(true)}
+                        onKeyDown={(e) => {
+                          if (!showCustomerSuggestions || !isCustomerSearchable) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              matchingCustomers.length === 0
+                                ? -1
+                                : (prev + 1) % matchingCustomers.length
+                            );
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              matchingCustomers.length === 0
+                                ? -1
+                                : prev <= 0
+                                  ? matchingCustomers.length - 1
+                                  : prev - 1
+                            );
+                          } else if (e.key === 'Enter' && highlightedCustomerIdx >= 0) {
+                            e.preventDefault();
+                            const chosen = matchingCustomers[highlightedCustomerIdx];
+                            if (chosen) {
+                              handleSelectPosCustomer(chosen);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowCustomerSuggestions(false);
+                          }
+                        }}
+                        placeholder="Pesquisar ou digitar cliente..."
+                        className="w-full px-2.5 py-1.5 pr-6 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                      />
+                      {isSearchingCustomers && (
+                        <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      )}
+                    </div>
+                    {showCustomerSuggestions && isCustomerSearchable && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                        {isSearchingCustomers && matchingCustomers.length === 0 && (
+                          <div className="px-2.5 py-2 text-[11px] text-slate-500 flex items-center gap-1.5">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            A pesquisar clientes...
+                          </div>
+                        )}
+                        {matchingCustomers.slice(0, 6).map((c, idx) => (
                           <button
-                            key={c.id}
+                            key={c.nif}
                             type="button"
-                            onClick={() => {
-                              setCustomerName(c.name);
-                              setCustomerNif(c.tax_id);
-                              setShowCustomerSuggestions(false);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs transition-colors flex items-center justify-between"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSelectPosCustomer(c)}
+                            className={`w-full text-left px-2.5 py-1.5 text-xs transition-colors flex items-center justify-between gap-2 ${
+                              idx === highlightedCustomerIdx
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
                           >
                             <span className="font-semibold text-slate-900 dark:text-white truncate">{c.name}</span>
-                            <span className="font-mono text-[10px] text-slate-500 shrink-0 ml-2">{c.tax_id}</span>
+                            <span className="font-mono text-[10px] text-slate-500 shrink-0">{c.nif}</span>
                           </button>
                         ))}
+                        {!isSearchingCustomers && matchingCustomers.length === 0 && (
+                          <div className="p-2 space-y-1.5">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Cliente não encontrado.
+                            </p>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={handleStartNewPosCustomer}
+                              className="w-full px-2 py-1.5 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1"
+                            >
+                              <UserPlus className="w-3 h-3" />
+                              Novo registo (inserir NIF)
+                            </button>
+                          </div>
+                        )}
+                        {!isSearchingCustomers && matchingCustomers.length > 0 && !hasExactCustomerNameMatch && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={handleStartNewPosCustomer}
+                            className="w-full text-left px-2.5 py-1.5 bg-slate-50/80 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold flex items-center gap-1"
+                          >
+                            <UserPlus className="w-3 h-3 shrink-0" />
+                            <span className="truncate">Novo registo: &ldquo;{customerName.trim()}&rdquo;</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
                   <div>
                     <label className="text-[11px] font-bold text-slate-500 uppercase">NIF</label>
                     <input
+                      ref={customerNifInputRef}
                       type="text"
                       value={customerNif}
                       onChange={(e) => setCustomerNif(e.target.value.trim())}
@@ -1845,12 +1989,18 @@ export const PosView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Trigger Automático: Notificação visual */}
-                {customerNif !== '999999999' && customerName !== 'Consumidor Final' && !customerEntities.some((e) => e.tax_id === customerNif) && (
-                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-0.5">
-                    <Sparkles className="w-3.5 h-3.5 flex-shrink-0" />
-                    Novo cliente: será guardado automaticamente no catálogo após a venda.
-                  </p>
+                {!isGenericCustomerInput(customerName, customerNif) && customerName.trim().length > 0 && (
+                  matchedExistingPosCustomer ? (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-0.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+                      Cliente existente ({matchedExistingPosCustomer.nif}) selecionado.
+                    </p>
+                  ) : !isSearchingCustomers ? (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-0.5">
+                      <Sparkles className="w-3.5 h-3.5 flex-shrink-0" />
+                      Novo cliente: será guardado automaticamente após a venda.
+                    </p>
+                  ) : null
                 )}
 
                 <div>

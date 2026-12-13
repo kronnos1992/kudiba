@@ -186,6 +186,16 @@ export interface Proforma {
   createdAt: string;
 }
 
+export interface FiscalCustomerSuggestion {
+  customerName: string;
+  customerNif: string;
+  customerAddress?: string | null;
+  customerCity?: string | null;
+  customerCountry?: string | null;
+  invoicesCount: number;
+  lastInvoiceAt?: string | null;
+}
+
 export interface RecordedInvoicePayment {
   id: string;
   invoiceId: string;
@@ -422,6 +432,16 @@ export const invoicingApi = {
     limit?: number;
   }): Promise<Invoice[]> => {
     const response = await apiClient.get<Invoice[]>('/api/v1/fiscal/invoices', { params });
+    return response.data;
+  },
+
+  searchCustomers: async (params?: {
+    q?: string;
+    limit?: number;
+  }): Promise<FiscalCustomerSuggestion[]> => {
+    const response = await apiClient.get<FiscalCustomerSuggestion[]>('/api/v1/fiscal/customers', {
+      params,
+    });
     return response.data;
   },
 

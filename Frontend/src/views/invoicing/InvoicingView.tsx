@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FileText,
@@ -21,6 +21,8 @@ import {
   RotateCcw,
   PackageMinus,
   Percent,
+  UserPlus,
+  Loader2,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { GlassCard } from '../../components/common/GlassCard';
@@ -33,6 +35,12 @@ import { KzAmount } from '../../components/common/KzAmount';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { SortableHeader } from '../../components/common/SortableHeader';
 import { useTableSort } from '../../hooks/useTableSort';
+import {
+  CustomerLookupOption,
+  isGenericCustomerInput,
+  normalizeLookupText,
+  useCustomerLookup,
+} from '../../hooks/useCustomerLookup';
 import { validateInvoiceCustomerNif } from '../../utils/validators';
 import { toast } from '../../stores/toastStore';
 import {
@@ -42,7 +50,7 @@ import {
   Proforma,
   RecordedInvoicePayment,
 } from '../../api/invoicing';
-import { inventoryApi, StockBalance } from '../../api/inventory';
+import { CommercialEntity, inventoryApi, StockBalance } from '../../api/inventory';
 import { exportProformaPdf } from './proformaPdfExporter';
 import { AgtElectronicInvoicingTab } from './AgtElectronicInvoicingTab';
 
@@ -179,6 +187,88 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
   const [customerName, setCustomerName] = useState<string>('');
   const [customerNif, setCustomerNif] = useState<string>('');
   const [customerAddress, setCustomerAddress] = useState<string>('');
+  const [customerCity, setCustomerCity] = useState<string>('');
+  const [customerCountry, setCustomerCountry] = useState<string>('AO');
+  const [showCustomerSuggestions, setShowCustomerSuggestions] = useState<boolean>(false);
+  const [highlightedCustomerIdx, setHighlightedCustomerIdx] = useState<number>(-1);
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerLookupOption | null>(null);
+  const customerDropdownRef = useRef<HTMLDivElement | null>(null);
+  const customerNifInputRef = useRef<HTMLInputElement | null>(null);
+
+  const { data: catalogEntities = [] } = useQuery<CommercialEntity[]>({
+    queryKey: ['invoicing_customer_entities', activeTenant?.id],
+    queryFn: () => inventoryApi.listEntities({ limit: 150 }).catch(() => []),
+    enabled: Boolean(activeTenant?.id) && activeTab === 'new_invoice',
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const {
+    suggestions: customerSuggestions,
+    isSearching: isSearchingCustomers,
+    isSearchable: isCustomerSearchable,
+    hasExactNameMatch: hasExactCustomerNameMatch,
+    findByNif: findCustomerByNif,
+  } = useCustomerLookup({
+    tenantId: activeTenant?.id,
+    searchText: customerName,
+    entities: catalogEntities,
+    invoices,
+    proformas,
+    enabled: activeTab === 'new_invoice',
+  });
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        customerDropdownRef.current &&
+        !customerDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowCustomerSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    setHighlightedCustomerIdx(-1);
+  }, [customerName, showCustomerSuggestions]);
+
+  const handleSelectCustomerSuggestion = (option: CustomerLookupOption) => {
+    setCustomerName(option.name);
+    setCustomerNif(option.nif);
+    setCustomerAddress(option.address || '');
+    setCustomerCity(option.city || '');
+    setCustomerCountry(option.country || 'AO');
+    setSelectedCustomer(option);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+  };
+
+  const handleStartNewCustomerRegistration = () => {
+    if (selectedCustomer && customerNif.trim().toUpperCase() === selectedCustomer.nif) {
+      setCustomerNif('');
+      setCustomerAddress('');
+      setCustomerCity('');
+      setCustomerCountry('AO');
+    }
+    setSelectedCustomer(null);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+    customerNifInputRef.current?.focus();
+  };
+
+  const matchedExistingCustomer = React.useMemo(() => {
+    if (isGenericCustomerInput(customerName, customerNif)) return null;
+    if (
+      selectedCustomer &&
+      normalizeLookupText(selectedCustomer.name) === normalizeLookupText(customerName)
+    ) {
+      return selectedCustomer;
+    }
+    return findCustomerByNif(customerNif) || null;
+  }, [customerName, customerNif, selectedCustomer, findCustomerByNif]);
   const [paymentMethod, setPaymentMethod] = useState<string>('NUMERARIO');
   const [paymentAmount, setPaymentAmount] = useState<string>('');
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
@@ -384,10 +474,48 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
       };
     },
     onSuccess: (data) => {
+      const registerNewCustomerIfMissing = () => {
+        const trimmedNif = customerNif.trim();
+        const trimmedName = customerName.trim();
+        if (!trimmedNif || trimmedNif === '999999999' || !trimmedName || trimmedName === 'Consumidor Final') {
+          return;
+        }
+        inventoryApi
+          .getEntityByTaxId(trimmedNif)
+          .catch((err: any) => {
+            if (err?.response?.status !== 404) return;
+            return inventoryApi
+              .registerEntity({
+                entity_type: 'CUSTOMER',
+                tax_id_kind:
+                  trimmedNif.length === 10
+                    ? 'LEGAL_ENTITY'
+                    : /^\d{9}[A-Z]{2}\d{3}$/i.test(trimmedNif)
+                    ? 'NATURAL_PERSON_BI'
+                    : 'FOREIGN',
+                tax_id: trimmedNif,
+                name: trimmedName,
+                address_detail: customerAddress.trim() || undefined,
+                city: customerCity.trim() || 'Luanda',
+                province: customerCity.trim() || 'Luanda',
+                country_code: customerCountry || 'AO',
+              })
+              .then(() => {
+                queryClient.invalidateQueries({ queryKey: ['inventory_entities'] });
+                queryClient.invalidateQueries({ queryKey: ['invoicing_customer_entities'] });
+                queryClient.invalidateQueries({ queryKey: ['pos_customer_entities'] });
+              })
+              .catch(() => {});
+          });
+      };
+
+      queryClient.invalidateQueries({ queryKey: ['fiscal_customers'] });
+
       if (data.kind === 'proforma') {
         queryClient.invalidateQueries({ queryKey: ['proformas'] });
         setSelectedProforma(data.proforma);
         setActiveTab('proformas');
+        registerNewCustomerIfMissing();
         return;
       }
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
@@ -410,40 +538,7 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
         alert(data.paymentError);
       }
 
-      // Trigger Automático: Regista novo cliente no catálogo se não for Consumidor Final
-      const trimmedNif = customerNif.trim();
-      const trimmedName = customerName.trim();
-      if (trimmedNif && trimmedNif !== '999999999' && trimmedName) {
-        inventoryApi
-          .listEntities({ limit: 100 })
-          .then((entities) => {
-            const exists = entities.some((e) => e.tax_id === trimmedNif);
-            if (!exists) {
-              inventoryApi
-                .registerEntity({
-                  entity_type: 'CUSTOMER',
-                  tax_id_kind:
-                    trimmedNif.length === 10
-                      ? 'LEGAL_ENTITY'
-                      : /^\d{9}[A-Z]{2}\d{3}$/i.test(trimmedNif)
-                      ? 'NATURAL_PERSON_BI'
-                      : 'FOREIGN',
-                  tax_id: trimmedNif,
-                  name: trimmedName,
-                  address_detail: customerAddress || undefined,
-                  city: 'Luanda',
-                  province: 'Luanda',
-                  country_code: 'AO',
-                })
-                .then(() => {
-                  queryClient.invalidateQueries({ queryKey: ['inventory_entities'] });
-                  queryClient.invalidateQueries({ queryKey: ['pos_customer_entities'] });
-                })
-                .catch(() => {});
-            }
-          })
-          .catch(() => {});
-      }
+      registerNewCustomerIfMissing();
     },
   });
 
@@ -917,8 +1012,8 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
       customerName: trimmedName || 'Consumidor Final',
       customerNif: trimmedNif || undefined,
       customerAddress: isGenericCustomer ? undefined : (customerAddress.trim() || undefined),
-      customerCity: isGenericCustomer ? undefined : 'Luanda',
-      customerCountry: 'AO',
+      customerCity: isGenericCustomer ? undefined : (customerCity.trim() || 'Luanda'),
+      customerCountry: customerCountry || 'AO',
       sourceDocumentNumber: sourceDocNumber || undefined,
       paymentMethods: [paymentMethod],
       applyWithholding: docType !== 'RC' && applyWithholding,
@@ -1776,6 +1871,10 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
                       setCustomerName('Consumidor Final');
                       setCustomerNif('999999999');
                       setCustomerAddress('Luanda');
+                      setCustomerCity('Luanda');
+                      setCustomerCountry('AO');
+                      setSelectedCustomer(null);
+                      setShowCustomerSuggestions(false);
                     }}
                     className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
                   >
@@ -1784,18 +1883,144 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 relative" ref={customerDropdownRef}>
                     <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
                       Nome / Razão Social
                     </label>
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Ex: Sonangol Distribuidora, S.A."
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type="text"
+                        required
+                        autoComplete="off"
+                        value={customerName}
+                        onChange={(e) => {
+                          const nextValue = e.target.value;
+                          setCustomerName(nextValue);
+                          setShowCustomerSuggestions(true);
+                          if (
+                            selectedCustomer &&
+                            normalizeLookupText(nextValue) !== normalizeLookupText(selectedCustomer.name)
+                          ) {
+                            setSelectedCustomer(null);
+                          }
+                        }}
+                        onFocus={() => {
+                          if (customerName.trim().length > 0) {
+                            setShowCustomerSuggestions(true);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (!showCustomerSuggestions || !isCustomerSearchable) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              customerSuggestions.length === 0
+                                ? -1
+                                : (prev + 1) % customerSuggestions.length
+                            );
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              customerSuggestions.length === 0
+                                ? -1
+                                : prev <= 0
+                                  ? customerSuggestions.length - 1
+                                  : prev - 1
+                            );
+                          } else if (e.key === 'Enter' && highlightedCustomerIdx >= 0) {
+                            e.preventDefault();
+                            const chosen = customerSuggestions[highlightedCustomerIdx];
+                            if (chosen) {
+                              handleSelectCustomerSuggestion(chosen);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowCustomerSuggestions(false);
+                          }
+                        }}
+                        placeholder="Escreva o nome ou NIF para pesquisar ou registar novo..."
+                        className="w-full px-3 py-2 pr-8 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      {isSearchingCustomers && (
+                        <Loader2 className="w-4 h-4 text-slate-400 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      )}
+                    </div>
+
+                    {showCustomerSuggestions && isCustomerSearchable && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                        {isSearchingCustomers && customerSuggestions.length === 0 && (
+                          <div className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            A pesquisar clientes em facturas anteriores...
+                          </div>
+                        )}
+
+                        {customerSuggestions.map((option, idx) => (
+                          <button
+                            key={option.nif}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSelectCustomerSuggestion(option)}
+                            className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-start justify-between gap-3 ${
+                              idx === highlightedCustomerIdx
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 dark:text-white truncate">
+                                {option.name}
+                              </p>
+                              {(option.address || option.city) && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {[option.address, option.city].filter(Boolean).join(' · ')}
+                                </p>
+                              )}
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200 block">
+                                {option.nif}
+                              </span>
+                              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
+                                {option.invoicesCount > 0
+                                  ? `${option.invoicesCount} doc${option.invoicesCount === 1 ? '' : 's'}`
+                                  : 'Catálogo'}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+
+                        {!isSearchingCustomers && customerSuggestions.length === 0 && (
+                          <div className="p-3 space-y-2">
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Nenhum cliente encontrado com &ldquo;{customerName.trim()}&rdquo;.
+                            </p>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={handleStartNewCustomerRegistration}
+                              className="w-full px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              Fazer novo registo (preencher NIF e morada)
+                            </button>
+                          </div>
+                        )}
+
+                        {!isSearchingCustomers && customerSuggestions.length > 0 && !hasExactCustomerNameMatch && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={handleStartNewCustomerRegistration}
+                            className="w-full text-left px-3 py-2 bg-slate-50/80 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                          >
+                            <UserPlus className="w-3.5 h-3.5 flex-shrink-0" />
+                            <span className="truncate">
+                              Novo registo: &ldquo;{customerName.trim()}&rdquo;
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1803,6 +2028,7 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
                       NIF / BI (Angola) *
                     </label>
                     <input
+                      ref={customerNifInputRef}
                       type="text"
                       required
                       value={customerNif}
@@ -1830,6 +2056,20 @@ export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
                     )}
                   </div>
                 </div>
+
+                {!isGenericCustomerInput(customerName, customerNif) && customerName.trim().length > 0 && (
+                  matchedExistingCustomer ? (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+                      Cliente existente ({matchedExistingCustomer.nif}) — dados preenchidos automaticamente.
+                    </p>
+                  ) : !isSearchingCustomers ? (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
+                      <UserPlus className="w-3.5 h-3.5 flex-shrink-0" />
+                      Novo registo de cliente: preencha o NIF e a morada — será guardado automaticamente ao emitir o documento.
+                    </p>
+                  ) : null
+                )}
 
                 <div>
                   <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
