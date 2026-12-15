@@ -42,7 +42,9 @@ import type {
   WebsiteNewsItem,
   WebsitePlanItem,
   WebsiteSectionsVisibility,
+  WebsiteSeoConfig,
 } from '../../types/website';
+import { DEFAULT_SEO, SITE_URL } from '../../utils/seo';
 
 type EditorTab =
   | 'general'
@@ -276,6 +278,20 @@ export const WebsiteBackofficeView: React.FC = () => {
     value: WebsiteContent['brand'][K]
   ) => {
     setDraft((prev) => ({ ...prev, brand: { ...prev.brand, [key]: value } }));
+  };
+
+  const updateSeo = <K extends keyof WebsiteSeoConfig>(
+    key: K,
+    value: WebsiteSeoConfig[K]
+  ) => {
+    setDraft((prev) => ({
+      ...prev,
+      seo: {
+        ...DEFAULT_SEO,
+        ...(prev.seo ?? {}),
+        [key]: value,
+      },
+    }));
   };
 
   const toggleSection = (key: keyof WebsiteSectionsVisibility) => {
@@ -717,6 +733,133 @@ export const WebsiteBackofficeView: React.FC = () => {
                     );
                   })}
                 </div>
+              </GlassCard>
+
+              <GlassCard className="space-y-4 p-6 lg:col-span-12">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                      SEO & Partilha Social (Google / WhatsApp)
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Configure como o Kudiba ERP aparece nos resultados do Google e nos cartões de partilha no WhatsApp, LinkedIn e Facebook.
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    {SITE_URL}
+                  </span>
+                </div>
+
+                {(() => {
+                  const seo = { ...DEFAULT_SEO, ...(draft.seo ?? {}) };
+                  const titleLen = seo.title.length;
+                  const descLen = seo.description.length;
+                  return (
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                      <div className="space-y-4 lg:col-span-7">
+                        <div>
+                          <div className="mb-1 flex items-center justify-between">
+                            <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                              Título SEO (Title Tag)
+                            </label>
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                titleLen > 65
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                              }`}
+                            >
+                              {titleLen}/60 recomendados
+                            </span>
+                          </div>
+                          <input
+                            className="input-field"
+                            value={seo.title}
+                            onChange={(e) => updateSeo('title', e.target.value)}
+                            placeholder={DEFAULT_SEO.title}
+                          />
+                        </div>
+
+                        <div>
+                          <div className="mb-1 flex items-center justify-between">
+                            <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                              Meta Descrição (Description)
+                            </label>
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                descLen > 165
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                              }`}
+                            >
+                              {descLen}/160 recomendados
+                            </span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            className="input-field"
+                            value={seo.description}
+                            onChange={(e) => updateSeo('description', e.target.value)}
+                            placeholder={DEFAULT_SEO.description}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                              Palavras-chave (separadas por vírgula)
+                            </label>
+                            <input
+                              className="input-field"
+                              value={seo.keywords}
+                              onChange={(e) => updateSeo('keywords', e.target.value)}
+                              placeholder={DEFAULT_SEO.keywords}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                              URL da Imagem Open Graph (1200×630)
+                            </label>
+                            <input
+                              className="input-field font-mono text-xs"
+                              value={seo.ogImageUrl ?? ''}
+                              onChange={(e) => updateSeo('ogImageUrl', e.target.value)}
+                              placeholder={DEFAULT_SEO.ogImageUrl}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-5">
+                        <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Pré-visualização no Google
+                        </p>
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-950">
+                          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-extrabold text-white">
+                              K
+                            </span>
+                            <div className="leading-tight">
+                              <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                {draft.brand.name} {draft.brand.accent}
+                              </p>
+                              <p className="text-[11px] text-slate-500">{SITE_URL}/</p>
+                            </div>
+                          </div>
+                          <p className="mt-2 line-clamp-1 text-base font-semibold text-blue-700 dark:text-blue-400">
+                            {seo.title || DEFAULT_SEO.title}
+                          </p>
+                          <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {seo.description || DEFAULT_SEO.description}
+                          </p>
+                        </div>
+                        <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          Os dados estruturados (JSON-LD de Organização, Software, Planos em AOA e FAQ) atualizam automaticamente com o conteúdo publicado no website.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
               </GlassCard>
             </div>
           )}

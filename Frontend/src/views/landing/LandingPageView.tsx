@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { websiteApi } from '../../api/website';
 import type { WebsiteContent } from '../../types/website';
 import { DEFAULT_WEBSITE_CONTENT } from './defaultWebsiteContent';
+import { applySeoMetadata, DEFAULT_SEO, SITE_URL, syncStructuredData } from '../../utils/seo';
 import { LandingNavbar } from './components/LandingNavbar';
 import { HeroSection } from './components/HeroSection';
 import { ClientsSection } from './components/ClientsSection';
@@ -49,6 +50,19 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
   const content = previewContent ?? liveContent ?? DEFAULT_WEBSITE_CONTENT;
   const { sections } = content;
+
+  useEffect(() => {
+    if (previewContent) return;
+    applySeoMetadata({
+      title: content.seo?.title || DEFAULT_SEO.title,
+      description: content.seo?.description || DEFAULT_SEO.description,
+      keywords: content.seo?.keywords || DEFAULT_SEO.keywords,
+      ogImageUrl: content.seo?.ogImageUrl || DEFAULT_SEO.ogImageUrl,
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+      canonicalUrl: `${SITE_URL}/`,
+    });
+    syncStructuredData(content, SITE_URL);
+  }, [content, previewContent]);
 
   const handleOpenDemoWithPlan = (plan: string) => {
     setSelectedPlanDetails(plan);

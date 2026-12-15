@@ -45,18 +45,22 @@ export const FaqSection: React.FC<FaqSectionProps> = ({ section }) => {
                     : 'border-slate-200 hover:border-emerald-300 dark:border-slate-800 dark:hover:border-emerald-700'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => setOpenIndex(isOpen ? null : index)}
-                  className="flex w-full items-center justify-between p-5 text-left text-sm font-bold text-slate-900 transition-colors duration-200 ease-in-out hover:text-emerald-800 dark:text-white dark:hover:text-emerald-400 sm:p-6 sm:text-base"
-                >
-                  <span className="pr-4">{faq.q}</span>
-                  <ChevronDown
-                    className={`h-5 w-5 shrink-0 text-slate-400 transition-transform duration-300 ease-in-out ${
-                      isOpen ? 'rotate-180 text-emerald-700 dark:text-emerald-400' : ''
-                    }`}
-                  />
-                </button>
+                <h3 className="m-0">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenIndex(isOpen ? null : index)}
+                    className="flex w-full items-center justify-between p-5 text-left text-sm font-bold text-slate-900 transition-colors duration-200 ease-in-out hover:text-emerald-800 dark:text-white dark:hover:text-emerald-400 sm:p-6 sm:text-base"
+                  >
+                    <span className="pr-4">{faq.q}</span>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`h-5 w-5 shrink-0 text-slate-400 transition-transform duration-300 ease-in-out ${
+                        isOpen ? 'rotate-180 text-emerald-700 dark:text-emerald-400' : ''
+                      }`}
+                    />
+                  </button>
+                </h3>
                 <AnimatePresence initial={false}>
                   {isOpen && (
                     <motion.div

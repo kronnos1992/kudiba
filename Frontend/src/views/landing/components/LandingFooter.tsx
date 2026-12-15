@@ -29,13 +29,16 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ brand, onOpenLogin
   };
 
   const link = (label: string, id: string) => (
-    <button
-      type="button"
-      onClick={() => scrollTo(id)}
-      className="text-left transition-all duration-200 ease-in-out hover:translate-x-0.5 hover:text-emerald-400"
+    <a
+      href={`#${id}`}
+      onClick={(e) => {
+        e.preventDefault();
+        scrollTo(id);
+      }}
+      className="inline-block text-left transition-all duration-200 ease-in-out hover:translate-x-0.5 hover:text-emerald-400"
     >
       {label}
-    </button>
+    </a>
   );
 
   return (
@@ -113,7 +116,12 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ brand, onOpenLogin
               </p>
               <p className="flex items-start gap-2">
                 <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                {brand.email}
+                <a
+                  href={`mailto:${brand.email}`}
+                  className="transition-colors duration-200 ease-in-out hover:text-emerald-400"
+                >
+                  {brand.email}
+                </a>
               </p>
               <p className="flex items-start gap-2">
                 <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />

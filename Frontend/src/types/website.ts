@@ -128,8 +128,16 @@ export interface WebsiteGalleryItem {
   active: boolean;
 }
 
+export interface WebsiteSeoConfig {
+  title: string;
+  description: string;
+  keywords: string;
+  ogImageUrl?: string;
+}
+
 export interface WebsiteContent {
   brand: WebsiteBrandConfig;
+  seo?: WebsiteSeoConfig;
   sections: WebsiteSectionsVisibility;
   hero: {
     slides: WebsiteHeroSlide[];

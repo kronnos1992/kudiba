@@ -17,6 +17,12 @@ DEFAULT_WEBSITE_CONTENT: Dict[str, Any] = {
         "agtCertNumber": "FE/528/AGT/2026",
         "footerDescription": "Sistema de faturação e gestão feito para empresas em Angola. Simples de usar, pago em Kwanzas e pronto para a AGT.",
     },
+    "seo": {
+        "title": "Kudiba ERP — Software de Faturação AGT, POS Offline e Gestão em Angola",
+        "description": "Software ERP e faturação certificado pela AGT (FE/528/AGT/2026) em Angola. Emita faturas com QR Code e SAF-T (AO), venda em POS offline, controle stocks, salários (IRT/INSS) e contabilidade PGC — 100% em Kwanzas.",
+        "keywords": "Kudiba ERP, software de faturação Angola, faturação certificada AGT, Decreto 71/25, SAF-T AO, POS offline Angola, ERP em Kwanzas, contabilidade PGC Angola, folha de salários IRT INSS, gestão comercial Luanda, MONAIT",
+        "ogImageUrl": "https://kudiba.mona-it.ao/og-image.png",
+    },
     "sections": {
         "clients": True,
         "gallery": True,

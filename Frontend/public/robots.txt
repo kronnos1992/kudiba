@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /login
+Disallow: /health
+Disallow: /ready
+Disallow: /status
+
+Sitemap: https://kudiba.mona-it.ao/sitemap.xml

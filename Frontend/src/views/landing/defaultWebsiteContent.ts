@@ -16,6 +16,14 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContent = {
     footerDescription:
       'Sistema de faturação e gestão feito para empresas em Angola. Simples de usar, pago em Kwanzas e pronto para a AGT.',
   },
+  seo: {
+    title: 'Kudiba ERP — Software de Faturação AGT, POS Offline e Gestão em Angola',
+    description:
+      'Software ERP e faturação certificado pela AGT (FE/528/AGT/2026) em Angola. Emita faturas com QR Code e SAF-T (AO), venda em POS offline, controle stocks, salários (IRT/INSS) e contabilidade PGC — 100% em Kwanzas.',
+    keywords:
+      'Kudiba ERP, software de faturação Angola, faturação certificada AGT, Decreto 71/25, SAF-T AO, POS offline Angola, ERP em Kwanzas, contabilidade PGC Angola, folha de salários IRT INSS, gestão comercial Luanda, MONAIT',
+    ogImageUrl: 'https://kudiba.mona-it.ao/og-image.png',
+  },
   sections: {
     clients: true,
     gallery: true,
@@ -533,6 +541,15 @@ export function mergeWebsiteContent(incoming?: Partial<WebsiteContent> | null): 
   }));
   return {
     brand: { ...DEFAULT_WEBSITE_CONTENT.brand, ...(incoming.brand ?? {}) },
+    seo: {
+      ...(DEFAULT_WEBSITE_CONTENT.seo ?? {
+        title: '',
+        description: '',
+        keywords: '',
+        ogImageUrl: '',
+      }),
+      ...(incoming.seo ?? {}),
+    },
     sections: { ...DEFAULT_WEBSITE_CONTENT.sections, ...(incoming.sections ?? {}) },
     hero: {
       slides: incoming.hero?.slides?.length ? incoming.hero.slides : DEFAULT_WEBSITE_CONTENT.hero.slides,

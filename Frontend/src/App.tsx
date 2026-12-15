@@ -7,8 +7,9 @@ import { AppLayout } from './components/layout/AppLayout';
 import { SessionIdleWatcher } from './components/session/SessionIdleWatcher';
 import { ModuleKey } from './components/layout/Sidebar';
 import { CompanyOnboardingModal } from './components/onboarding/CompanyOnboardingModal';
+import { LandingPageView } from './views/landing/LandingPageView';
+import { applySeoMetadata, SITE_URL } from './utils/seo';
 
-const LandingPageView = lazy(() => import('./views/landing/LandingPageView').then((module) => ({ default: module.LandingPageView })));
 const LoginView = lazy(() => import('./views/auth/LoginView').then((module) => ({ default: module.LoginView })));
 const DashboardView = lazy(() => import('./views/dashboard/DashboardView').then((module) => ({ default: module.DashboardView })));
 const PosView = lazy(() => import('./views/pos/PosView').then((module) => ({ default: module.PosView })));
@@ -30,6 +31,23 @@ const ModuleLoading: React.FC = () => (
     A carregar módulo...
   </div>
 );
+
+const MODULE_SEO_TITLES: Record<ModuleKey, string> = {
+  dashboard: 'Painel Principal',
+  pos: 'Ponto de Venda (POS)',
+  invoicing: 'Faturação AGT',
+  crm: 'Clientes & CRM',
+  inventory: 'Stocks & Armazéns',
+  purchases: 'Compras & Fornecedores',
+  treasury: 'Tesouraria',
+  payroll: 'Salários & RH',
+  accounting: 'Contabilidade PGC',
+  mobile: 'Mobile Hub',
+  integrations: 'Integrações',
+  settings: 'Configurações',
+  clients: 'Gestão de Clientes',
+  website: 'Gestão do Website',
+};
 
 const isCashierOnly = (roles?: string[]): boolean =>
   Boolean(roles && roles.length > 0 && roles.every((r) => r.toUpperCase() === 'OPERADOR_CAIXA'));
@@ -96,6 +114,25 @@ export const App: React.FC = () => {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    if (isAuthenticated) {
+      const moduleLabel = MODULE_SEO_TITLES[activeModule] ?? 'ERP';
+      applySeoMetadata({
+        title: `${moduleLabel} — Kudiba ERP`,
+        description: 'Área autenticada do sistema Kudiba ERP.',
+        robots: 'noindex, nofollow',
+        canonicalUrl: `${SITE_URL}/`,
+      });
+    } else if (publicViewMode === 'login') {
+      applySeoMetadata({
+        title: 'Entrar — Kudiba ERP',
+        description: 'Acesso à área reservada do Kudiba ERP para emissão de faturas AGT, POS e gestão empresarial.',
+        robots: 'noindex, nofollow',
+        canonicalUrl: `${SITE_URL}/login`,
+      });
+    }
+  }, [isAuthenticated, publicViewMode, activeModule]);
+
+  useEffect(() => {
     if (themeMode === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
@@ -145,13 +182,12 @@ export const App: React.FC = () => {
   };
 
   if (!isAuthenticated) {
+    if (publicViewMode === 'landing') {
+      return <LandingPageView onOpenLogin={handleOpenLogin} />;
+    }
     return (
       <Suspense fallback={<ModuleLoading />}>
-        {publicViewMode === 'landing' ? (
-          <LandingPageView onOpenLogin={handleOpenLogin} />
-        ) : (
-          <LoginView onBackToLanding={handleBackToLanding} />
-        )}
+        <LoginView onBackToLanding={handleBackToLanding} />
       </Suspense>
     );
   }

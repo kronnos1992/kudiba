@@ -36,7 +36,7 @@ self.addEventListener('fetch', (event) => {
   if (
     request.method !== 'GET' ||
     url.origin !== self.location.origin ||
-    /\/(?:api|auth|health|ready|metrics)(?:\/|$)/.test(url.pathname)
+    /\/(?:api|auth|health|ready|metrics|robots\.txt|sitemap\.xml)(?:\/|$)/.test(url.pathname)
   ) {
     return;
   }
