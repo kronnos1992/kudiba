@@ -572,10 +572,7 @@ mod tests {
 
         let single_line_pem = format!(
             "\"{}\"",
-            kp.private_key_pem
-                .lines()
-                .collect::<Vec<_>>()
-                .join(" ")
+            kp.private_key_pem.lines().collect::<Vec<_>>().join(" ")
         );
         let from_single_line =
             normalize_and_validate_private_key_pem(&single_line_pem).expect("pem numa linha");

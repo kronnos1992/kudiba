@@ -243,10 +243,12 @@ impl IssueInvoiceUseCase {
             .lines
             .iter()
             .any(|l| l.subject_to_withholding.is_some());
-        let has_explicit_service = command
-            .lines
-            .iter()
-            .any(|l| l.is_service == Some(true) || l.service_type.as_deref().is_some_and(|s| !s.trim().is_empty()));
+        let has_explicit_service = command.lines.iter().any(|l| {
+            l.is_service == Some(true)
+                || l.service_type
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+        });
         let default_withholding_rate = command
             .withholding_rate
             .unwrap_or(STANDARD_SERVICE_WITHHOLDING_RATE);

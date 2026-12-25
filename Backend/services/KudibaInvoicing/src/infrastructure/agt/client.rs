@@ -687,10 +687,19 @@ impl AgtClient {
                 .iter()
                 .map(|l| {
                     let qty = l.quantity.to_f64().unwrap_or(0.0);
-                    let unit_price = l.unit_price.to_f64().unwrap_or(0.0);
-                    let line_base = l.line_base().to_f64().unwrap_or(0.0);
+                    let unit_price_base = l.unit_price.to_f64().unwrap_or(0.0);
+                    let line_base_dec = l.line_base();
+                    let line_base = line_base_dec.to_f64().unwrap_or(0.0);
                     let line_tax = l.line_tax().to_f64().unwrap_or(0.0);
                     let discount = l.discount_amount.to_f64().unwrap_or(0.0);
+                    let unit_price = if discount > 0.0 && l.quantity > rust_decimal::Decimal::ZERO {
+                        (line_base_dec / l.quantity)
+                            .round_dp(4)
+                            .to_f64()
+                            .unwrap_or(unit_price_base)
+                    } else {
+                        unit_price_base
+                    };
                     let rate = l.tax_rate.to_f64().unwrap_or(0.0);
 
                     let (tax_code, tax_exemption_code) = if rate <= 0.0 {
@@ -722,7 +731,7 @@ impl AgtClient {
                         quantity: qty,
                         unit_of_measure: "UN".to_string(),
                         unit_price,
-                        unit_price_base: unit_price,
+                        unit_price_base,
                         debit_amount: if is_credit { line_base } else { 0.0 },
                         credit_amount: if is_credit { 0.0 } else { line_base },
                         taxes: vec![AgtTaxItem {
@@ -2576,5 +2585,43 @@ mod tests {
         assert_eq!(listed.series[0].series_code, "FT7826S14544N");
 
         server_handle.abort();
+    }
+
+    #[test]
+    fn linha_com_desconto_envia_unit_price_liquido_e_unit_price_base_bruto() {
+        let signer = test_signer();
+        let client = AgtClient::with_options(
+            "https://sifphml.minfin.gov.ao/sigt/fe/v1",
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "FE/528/AGT/2026",
+            "Kudiba ERP",
+            "v1.0",
+            signer,
+            None,
+        )
+        .expect("cliente AGT");
+
+        let tenant = test_tenant();
+        let mut inv = test_invoice(tenant.id, "FT FT7826S14547N/000010");
+        inv.lines[0].quantity = Decimal::from(2);
+        inv.lines[0].unit_price = Decimal::from(50_000);
+        inv.lines[0].discount_amount = Decimal::from(10_000);
+        inv.lines[0].tax_rate = Decimal::from(14);
+        inv.lines[0].line_total = Decimal::from(102_600);
+        inv.net_total = Decimal::from(90_000);
+        inv.tax_total = Decimal::from(12_600);
+        inv.gross_total = Decimal::from(102_600);
+
+        let req = client
+            .build_registar_factura_request(&tenant, &[inv], Uuid::new_v4())
+            .expect("pedido construído");
+        let agt_line = &req.documents[0].lines[0];
+        assert_eq!(agt_line.unit_price_base, 50_000.0);
+        assert_eq!(agt_line.unit_price, 45_000.0);
+        assert_eq!(agt_line.credit_amount, 90_000.0);
+        assert_eq!(agt_line.settlement_amount, 10_000.0);
+        assert_eq!(agt_line.taxes[0].tax_contribution, 12_600.0);
     }
 }
