@@ -62,16 +62,16 @@ impl Config {
         let env_mode = env::var("GATEWAY_ENV").unwrap_or_else(|_| "development".to_string());
 
         let read_timeout_secs = env::var("GATEWAY_READ_TIMEOUT")
-            .unwrap_or_else(|_| "15".to_string())
+            .unwrap_or_else(|_| "65".to_string())
             .trim_end_matches('s')
             .parse::<u64>()
-            .unwrap_or(15);
+            .unwrap_or(65);
 
         let write_timeout_secs = env::var("GATEWAY_WRITE_TIMEOUT")
-            .unwrap_or_else(|_| "30".to_string())
+            .unwrap_or_else(|_| "65".to_string())
             .trim_end_matches('s')
             .parse::<u64>()
-            .unwrap_or(30);
+            .unwrap_or(65);
 
         let max_body_bytes = env::var("GATEWAY_MAX_BODY_BYTES")
             .unwrap_or_else(|_| "10485760".to_string())

@@ -638,7 +638,7 @@ impl AgtClient {
         let timeout_secs = std::env::var("AGT_TIMEOUT_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(15);
+            .unwrap_or(30);
 
         Self::with_options(
             &config.agt_platform_url,

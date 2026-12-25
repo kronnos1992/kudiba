@@ -25,7 +25,8 @@ use crate::domain::ports::tenant_repository::TenantRepository;
 use crate::domain::value_objects::document_type::DocumentType;
 use crate::infrastructure::agt::client::{aggregate_batch_status, parse_status_callback_body};
 use crate::infrastructure::agt::worker::{
-    build_dispatch_update, build_poll_update, resolve_tenant_document_signer,
+    build_dispatch_update, build_poll_update, resolve_retry_submission_uuid,
+    resolve_tenant_document_signer,
 };
 use crate::infrastructure::agt::{
     build_default_agt_series_code, AgtBatchSubmissionSummary, AgtClient, AgtConsultInvoiceOutcome,
@@ -35,7 +36,7 @@ use crate::infrastructure::agt::{
 use crate::infrastructure::crypto::key_vault::KeyVault;
 use crate::infrastructure::crypto::rsa_signer::normalize_and_validate_private_key_pem;
 
-const DEFAULT_MAX_RETRIES: i32 = 20;
+const DEFAULT_MAX_RETRIES: i32 = 1440;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +124,8 @@ pub struct SyncAgtCommand {
     pub invoice_ids: Option<Vec<Uuid>>,
     #[serde(default)]
     pub force: bool,
+    #[serde(default, alias = "async_dispatch", alias = "queueOnly")]
+    pub async_dispatch: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -321,6 +324,8 @@ impl SyncAgtUseCase {
         let mut batches = Vec::new();
         let mut first_batch_id = String::new();
 
+        let queue_only = command.async_dispatch || eligible.len() > MAX_AGT_BATCH_SIZE;
+
         for chunk in eligible.chunks(MAX_AGT_BATCH_SIZE) {
             let now = Utc::now();
             let submission_id = Uuid::new_v4();
@@ -336,15 +341,26 @@ impl SyncAgtUseCase {
                 request_id: None,
                 fiscal_year: command.fiscal_year,
                 fiscal_month: command.fiscal_month.map(|m| m as i32),
-                status: "PENDING".to_string(),
+                status: if queue_only {
+                    "CONTINGENCY_QUEUED".to_string()
+                } else {
+                    "PENDING".to_string()
+                },
                 result_code: None,
                 total_documents: chunk.len() as i32,
                 accepted_count: 0,
                 rejected_count: 0,
                 retry_count: 0,
                 max_retries: DEFAULT_MAX_RETRIES,
-                next_retry_at: None,
-                last_error: None,
+                next_retry_at: if queue_only { Some(now) } else { None },
+                last_error: if queue_only {
+                    Some(
+                        "Lote enfileirado para submissão assíncrona em background pelo AgtSyncWorker."
+                            .to_string(),
+                    )
+                } else {
+                    None
+                },
                 error_list: serde_json::json!([]),
                 submitted_at: None,
                 last_polled_at: None,
@@ -365,6 +381,26 @@ impl SyncAgtUseCase {
                 self.submission_repository
                     .create_submission(&mut *session, &record, &items)
                     .await?;
+            }
+
+            if queue_only {
+                any_contingency = true;
+                let msg =
+                    "Lote enfileirado para submissão assíncrona em background pelo AgtSyncWorker."
+                        .to_string();
+                details_list.push(msg.clone());
+                batches.push(AgtBatchSubmissionSummary {
+                    submission_id,
+                    submission_uuid,
+                    request_id: None,
+                    status: "CONTINGENCY_QUEUED".to_string(),
+                    total_documents: chunk.len(),
+                    accepted_count: 0,
+                    rejected_count: 0,
+                    errors: vec![],
+                    details: Some(msg),
+                });
+                continue;
             }
 
             let outcome = self
@@ -747,13 +783,16 @@ impl SyncAgtUseCase {
             ));
         }
 
-        let new_submission_uuid = Uuid::new_v4();
+        let retry_submission_uuid = resolve_retry_submission_uuid(
+            &existing.submission.status,
+            existing.submission.submission_uuid,
+        );
         let outcome = self
             .agt_client
             .submit_invoice_chunk_with_signer(
                 &tenant,
                 &invoices,
-                new_submission_uuid,
+                retry_submission_uuid,
                 tenant_signer.as_deref(),
             )
             .await

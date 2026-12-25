@@ -1,13 +1,16 @@
+use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
-use tokio::sync::watch;
+use chrono::{DateTime, Datelike, Utc};
+use tokio::sync::{watch, Mutex};
 use uuid::Uuid;
 
+use crate::application::commands::sync_agt::filter_eligible_invoices;
 use crate::domain::error::DomainError;
 use crate::domain::ports::agt_submission_repository::{
-    AgtDispatchUpdate, AgtPollUpdate, AgtSubmissionItemUpdate, AgtSubmissionRepository,
+    AgtDispatchUpdate, AgtPollUpdate, AgtSubmissionItemUpdate, AgtSubmissionRecord,
+    AgtSubmissionRepository, NewAgtSubmissionItem,
 };
 use crate::domain::ports::crypto_signer::CryptoSigner;
 use crate::domain::ports::db_session::{DbSession, DbSessionFactory};
@@ -15,7 +18,7 @@ use crate::domain::ports::invoice_repository::InvoiceRepository;
 use crate::domain::ports::tenant_agt_key_repository::TenantAgtKeyRepository;
 use crate::domain::ports::tenant_repository::TenantRepository;
 use crate::infrastructure::agt::client::{
-    AgtChunkDispatchOutcome, AgtClient, AgtStatusPollOutcome,
+    AgtChunkDispatchOutcome, AgtClient, AgtStatusPollOutcome, MAX_AGT_BATCH_SIZE,
 };
 use crate::infrastructure::crypto::key_vault::KeyVault;
 use crate::infrastructure::crypto::rsa_signer::RsaCryptoSigner;
@@ -25,17 +28,86 @@ const PREMATURE_POLL_DELAY_SECS: i64 = 60;
 const PROCESSING_POLL_DELAY_SECS: i64 = 30;
 const RATE_LIMIT_POLL_DELAY_SECS: i64 = 125;
 const MAX_RETRY_BACKOFF_SECS: i64 = 3600;
+const WORKER_DEFAULT_MAX_RETRIES: i32 = 1440;
+const DEFAULT_CIRCUIT_FAILURE_THRESHOLD: u32 = 3;
+const DEFAULT_CIRCUIT_COOLDOWN_SECS: u64 = 120;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AgtWorkerCycleStats {
+    pub auto_enqueued_batches: usize,
     pub retried_batches: usize,
     pub polled_batches: usize,
+    pub circuit_skipped: bool,
+}
+
+#[derive(Debug, Default)]
+struct CircuitState {
+    consecutive_failures: u32,
+    open_until: Option<Instant>,
+}
+
+pub struct AgtCircuitBreaker {
+    failure_threshold: u32,
+    cooldown: Duration,
+    state: Mutex<CircuitState>,
+}
+
+impl AgtCircuitBreaker {
+    pub fn new(failure_threshold: u32, cooldown: Duration) -> Self {
+        Self {
+            failure_threshold: failure_threshold.max(1),
+            cooldown,
+            state: Mutex::new(CircuitState::default()),
+        }
+    }
+
+    pub async fn is_open(&self) -> bool {
+        let mut guard = self.state.lock().await;
+        if let Some(until) = guard.open_until {
+            if Instant::now() < until {
+                return true;
+            }
+            guard.open_until = None;
+        }
+        false
+    }
+
+    pub async fn record_success(&self) {
+        let mut guard = self.state.lock().await;
+        guard.consecutive_failures = 0;
+        guard.open_until = None;
+    }
+
+    pub async fn record_retryable_failure(&self) -> bool {
+        let mut guard = self.state.lock().await;
+        guard.consecutive_failures = guard.consecutive_failures.saturating_add(1);
+        if guard.consecutive_failures >= self.failure_threshold {
+            guard.open_until = Some(Instant::now() + self.cooldown);
+            return true;
+        }
+        false
+    }
+}
+
+pub fn resolve_retry_submission_uuid(current_status: &str, existing_uuid: Uuid) -> Uuid {
+    if current_status.eq_ignore_ascii_case("CONTINGENCY_QUEUED")
+        || current_status.eq_ignore_ascii_case("PENDING")
+    {
+        existing_uuid
+    } else {
+        Uuid::new_v4()
+    }
 }
 
 pub fn compute_retry_backoff(retry_attempt: i32) -> DateTime<Utc> {
     let shift = retry_attempt.clamp(0, 10) as u32;
-    let secs = (30_i64.saturating_mul(1_i64 << shift)).min(MAX_RETRY_BACKOFF_SECS);
-    Utc::now() + chrono::Duration::seconds(secs)
+    let base_secs = (30_i64.saturating_mul(1_i64 << shift)).min(MAX_RETRY_BACKOFF_SECS);
+    let max_jitter = (base_secs / 5).max(1);
+    let entropy = (Uuid::new_v4().as_u128() % (max_jitter as u128 + 1)) as i64;
+    let total_secs = base_secs
+        .saturating_add(entropy)
+        .min(MAX_RETRY_BACKOFF_SECS);
+    Utc::now() + chrono::Duration::seconds(total_secs)
 }
 
 pub fn build_dispatch_update(
@@ -198,6 +270,8 @@ pub struct AgtSyncWorker {
     require_tenant_key: bool,
     poll_interval: Duration,
     batch_size: i64,
+    auto_enqueue_enabled: bool,
+    circuit_breaker: AgtCircuitBreaker,
 }
 
 impl AgtSyncWorker {
@@ -214,6 +288,16 @@ impl AgtSyncWorker {
         poll_interval: Duration,
         batch_size: i64,
     ) -> Self {
+        let auto_enqueue_enabled = std::env::var("AGT_AUTO_ENQUEUE")
+            .ok()
+            .map(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"))
+            .unwrap_or(true);
+        let cooldown_secs = std::env::var("AGT_CIRCUIT_BREAKER_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&v| v > 0)
+            .unwrap_or(DEFAULT_CIRCUIT_COOLDOWN_SECS);
+
         Self {
             session_factory,
             tenant_repository,
@@ -225,6 +309,11 @@ impl AgtSyncWorker {
             require_tenant_key,
             poll_interval,
             batch_size,
+            auto_enqueue_enabled,
+            circuit_breaker: AgtCircuitBreaker::new(
+                DEFAULT_CIRCUIT_FAILURE_THRESHOLD,
+                Duration::from_secs(cooldown_secs),
+            ),
         }
     }
 
@@ -251,11 +340,97 @@ impl AgtSyncWorker {
             let tenant_stats =
                 crate::config::with_tenant_context(Some(tenant_id), self.process_tenant(tenant_id))
                     .await?;
+            stats.auto_enqueued_batches += tenant_stats.auto_enqueued_batches;
             stats.retried_batches += tenant_stats.retried_batches;
             stats.polled_batches += tenant_stats.polled_batches;
+            stats.circuit_skipped = stats.circuit_skipped || tenant_stats.circuit_skipped;
         }
 
         Ok(stats)
+    }
+
+    async fn auto_enqueue_pending_for_tenant(
+        &self,
+        tenant: &crate::domain::entities::tenant::Tenant,
+    ) -> Result<usize, DomainError> {
+        let now = Utc::now();
+        let current_year = now.year();
+        let current_month = now.month();
+
+        let mut session = self.session_factory.open().await?;
+        let candidates = self
+            .invoice_repository
+            .find_by_period(&mut *session, tenant.id, current_year, Some(current_month))
+            .await?;
+        if candidates.is_empty() {
+            return Ok(0);
+        }
+
+        let candidate_ids: Vec<Uuid> = candidates.iter().map(|i| i.id).collect();
+        let skip_ids: HashSet<Uuid> = self
+            .submission_repository
+            .find_active_or_valid_invoice_ids(&mut *session, tenant.id, &candidate_ids)
+            .await?
+            .into_iter()
+            .collect();
+
+        let (eligible, _) =
+            filter_eligible_invoices(candidates, &skip_ids, tenant.fe_adhesion_date, false);
+        if eligible.is_empty() {
+            return Ok(0);
+        }
+
+        let mut enqueued = 0usize;
+        for chunk in eligible.chunks(MAX_AGT_BATCH_SIZE) {
+            let submission_id = Uuid::new_v4();
+            let submission_uuid = Uuid::new_v4();
+            let record = AgtSubmissionRecord {
+                id: submission_id,
+                tenant_id: tenant.id,
+                submission_uuid,
+                request_id: None,
+                fiscal_year: current_year,
+                fiscal_month: Some(current_month as i32),
+                status: "CONTINGENCY_QUEUED".to_string(),
+                result_code: None,
+                total_documents: chunk.len() as i32,
+                accepted_count: 0,
+                rejected_count: 0,
+                retry_count: 0,
+                max_retries: WORKER_DEFAULT_MAX_RETRIES,
+                next_retry_at: Some(now),
+                last_error: Some(
+                    "Lote auto-enfileirado para submissão assíncrona à AGT.".to_string(),
+                ),
+                error_list: serde_json::json!([]),
+                submitted_at: None,
+                last_polled_at: None,
+                completed_at: None,
+                created_at: now,
+                updated_at: now,
+            };
+            let items: Vec<NewAgtSubmissionItem> = chunk
+                .iter()
+                .map(|inv| NewAgtSubmissionItem {
+                    invoice_id: inv.id,
+                    document_number: inv.document_number.clone(),
+                })
+                .collect();
+            self.submission_repository
+                .create_submission(&mut *session, &record, &items)
+                .await?;
+            enqueued += 1;
+        }
+
+        if enqueued > 0 {
+            tracing::info!(
+                tenant_id = %tenant.id,
+                batches = enqueued,
+                documents = eligible.len(),
+                "Faturas pendentes auto-enfileiradas para submissão assíncrona à AGT"
+            );
+        }
+        Ok(enqueued)
     }
 
     async fn process_tenant(&self, tenant_id: Uuid) -> Result<AgtWorkerCycleStats, DomainError> {
@@ -271,7 +446,23 @@ impl AgtSyncWorker {
         if !tenant.is_electronic_invoicing_enabled() {
             return Ok(AgtWorkerCycleStats::default());
         }
+        drop(session);
 
+        let mut stats = AgtWorkerCycleStats::default();
+        if self.auto_enqueue_enabled {
+            stats.auto_enqueued_batches = self.auto_enqueue_pending_for_tenant(&tenant).await?;
+        }
+
+        if self.circuit_breaker.is_open().await {
+            stats.circuit_skipped = true;
+            tracing::warn!(
+                tenant_id = %tenant_id,
+                "Circuit breaker AGT aberto devido a lentidão/falhas consecutivas; ciclo adiado"
+            );
+            return Ok(stats);
+        }
+
+        let mut session = self.session_factory.open().await?;
         let due_retries = self
             .submission_repository
             .find_due_for_retry(&mut *session, tenant_id, self.batch_size)
@@ -282,7 +473,7 @@ impl AgtSyncWorker {
             .await?;
 
         if due_retries.is_empty() && due_polls.is_empty() {
-            return Ok(AgtWorkerCycleStats::default());
+            return Ok(stats);
         }
 
         let tenant_signer = match resolve_tenant_document_signer(
@@ -301,14 +492,17 @@ impl AgtSyncWorker {
                     error = %err,
                     "Ciclo AGT adiado: chave privada do contribuinte indisponível"
                 );
-                return Ok(AgtWorkerCycleStats::default());
+                return Ok(stats);
             }
         };
         drop(session);
 
-        let mut stats = AgtWorkerCycleStats::default();
-
         for sub in due_retries {
+            if self.circuit_breaker.is_open().await {
+                stats.circuit_skipped = true;
+                break;
+            }
+
             let mut session = self.session_factory.open().await?;
             let invoice_ids = self
                 .submission_repository
@@ -331,18 +525,29 @@ impl AgtSyncWorker {
                 continue;
             }
 
-            let new_submission_uuid = Uuid::new_v4();
+            let submission_uuid = resolve_retry_submission_uuid(&sub.status, sub.submission_uuid);
             match self
                 .agt_client
                 .submit_invoice_chunk_with_signer(
                     &tenant,
                     &invoices,
-                    new_submission_uuid,
+                    submission_uuid,
                     tenant_signer.as_deref(),
                 )
                 .await
             {
                 Ok(outcome) => {
+                    if outcome.retryable {
+                        if self.circuit_breaker.record_retryable_failure().await {
+                            tracing::warn!(
+                                tenant_id = %tenant_id,
+                                submission_id = %sub.id,
+                                "Circuit breaker AGT aberto após falhas consecutivas em registarFactura"
+                            );
+                        }
+                    } else {
+                        self.circuit_breaker.record_success().await;
+                    }
                     let update = build_dispatch_update(sub.id, sub.retry_count, &outcome, true);
                     let mut session = self.session_factory.open().await?;
                     self.submission_repository
@@ -369,6 +574,11 @@ impl AgtSyncWorker {
         }
 
         for sub in due_polls {
+            if self.circuit_breaker.is_open().await {
+                stats.circuit_skipped = true;
+                break;
+            }
+
             let Some(request_id) = sub.request_id.as_deref() else {
                 continue;
             };
@@ -379,6 +589,17 @@ impl AgtSyncWorker {
                 .await
             {
                 Ok(outcome) => {
+                    if outcome.retryable && outcome.result_code.is_none() {
+                        if self.circuit_breaker.record_retryable_failure().await {
+                            tracing::warn!(
+                                tenant_id = %tenant_id,
+                                submission_id = %sub.id,
+                                "Circuit breaker AGT aberto após falhas consecutivas em obterEstado"
+                            );
+                        }
+                    } else {
+                        self.circuit_breaker.record_success().await;
+                    }
                     let update = build_poll_update(sub.id, sub.total_documents, &outcome);
                     let mut session = self.session_factory.open().await?;
                     self.submission_repository
@@ -490,5 +711,32 @@ mod tests {
         assert_eq!(update.item_updates.len(), 2);
         assert_eq!(update.item_updates[0].status, "VALID");
         assert_eq!(update.item_updates[1].status, "INVALID");
+    }
+
+    #[tokio::test]
+    async fn circuit_breaker_abre_apos_falhas_consecutivas_e_fecha_em_sucesso() {
+        let cb = AgtCircuitBreaker::new(3, Duration::from_secs(60));
+        assert!(!cb.is_open().await);
+        assert!(!cb.record_retryable_failure().await);
+        assert!(!cb.record_retryable_failure().await);
+        assert!(cb.record_retryable_failure().await);
+        assert!(cb.is_open().await);
+
+        cb.record_success().await;
+        assert!(!cb.is_open().await);
+    }
+
+    #[test]
+    fn retry_reutiliza_submission_uuid_em_contingencia_e_renova_em_rejeicao() {
+        let original = Uuid::new_v4();
+        assert_eq!(
+            resolve_retry_submission_uuid("CONTINGENCY_QUEUED", original),
+            original
+        );
+        assert_eq!(resolve_retry_submission_uuid("PENDING", original), original);
+        assert_ne!(
+            resolve_retry_submission_uuid("REJECTED", original),
+            original
+        );
     }
 }
