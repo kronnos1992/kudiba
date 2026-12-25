@@ -2,6 +2,7 @@ services:
   gateway:
     security_opt:
       - no-new-privileges:true
+    ports: !reset []
     environment:
       - GATEWAY_ENV=production
       - ENVIRONMENT=production
@@ -37,6 +38,30 @@ services:
   frontend:
     security_opt:
       - no-new-privileges:true
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: kudiba-caddy-tls
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - KUDIBA_DOMAIN=${KUDIBA_DOMAIN:?KUDIBA_DOMAIN must be set for TLS (e.g. app.kudiba.ao)}
+      - KUDIBA_TLS_EMAIL=${KUDIBA_TLS_EMAIL:-admin@kudiba.ao}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/prod/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - gateway
+    networks:
+      - kudiba-perimeter-network
 
   gateway-redis:
     security_opt:
@@ -65,3 +90,7 @@ services:
     security_opt:
       - no-new-privileges:true
     ports: !reset []
+
+volumes:
+  caddy_data:
+  caddy_config:

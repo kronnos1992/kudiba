@@ -1,0 +1,15 @@
+title = "Kudiba ERP Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore explicit placeholder templates and synthetic unit test fixtures"
+paths = [
+    '''\.env\.production\.example$''',
+    '''Backend/services/.*/tests/.*''',
+    '''Backend/.*/tests/.*''',
+]
+regexes = [
+    '''CHANGE_ME_[A-Z0-9_]+''',
+]

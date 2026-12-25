@@ -9,7 +9,8 @@ BRIDGE_RELEASE_VERSION ?= 0.4.0
 .DEFAULT_GOAL := help
 
 .PHONY: help start start-local start-backend stop stop-local restart restart-local status status-local logs logs-local \
-	test-e2e test-integration \
+	test-e2e test-integration test-load-smoke \
+	gen-prod-env monitor-health sync-backups-offsite \
 	seed-master seed-inventory seed-sales seed-invoices simulate-payroll \
 	bridge-install bridge-update bridge-release
 
@@ -51,6 +52,18 @@ test-e2e: ## Executa o teste smoke E2E via Gateway
 
 test-integration: ## Executa o teste de integração E2E
 	$(PYTHON) "$(SCRIPT_DIR)/test_e2e_integration.py"
+
+test-load-smoke: ## Executa validação pré-produção de segurança, smoke e carga
+	$(PYTHON) "$(SCRIPT_DIR)/test-load-smoke.py"
+
+gen-prod-env: ## Gera ficheiro .env.production com segredos criptográficos fortes (chmod 600)
+	bash "$(SCRIPT_DIR)/generate-prod-env.sh"
+
+monitor-health: ## Verifica /health, /ready e uso de disco (com alerta webhook opcional)
+	bash "$(SCRIPT_DIR)/monitor-health.sh"
+
+sync-backups-offsite: ## Valida cabeçalho KDB1 e sincroniza backups cifrados para storage externo
+	bash "$(SCRIPT_DIR)/sync-backups-offsite.sh"
 
 seed-master: ## Faz reset e seed principal da base de dados
 	$(PYTHON) "$(SCRIPT_DIR)/reset_and_seed_master.py"

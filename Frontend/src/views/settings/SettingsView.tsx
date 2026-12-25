@@ -47,6 +47,7 @@ import { BackupManager } from './BackupManager';
 import { AuditAndActivitiesTab } from './AuditAndActivitiesTab';
 import { AgtTenantKeyCard } from './AgtTenantKeyCard';
 import { HardwareBridgeSettingsTab } from './HardwareBridgeSettingsTab';
+import { SecurityAndPrivacyTab } from './SecurityAndPrivacyTab';
 import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
 
 const SchedulerView = lazy(() =>
@@ -56,6 +57,7 @@ const SchedulerView = lazy(() =>
 export type SettingsTab =
   | 'organization'
   | 'users'
+  | 'security'
   | 'certification'
   | 'series'
   | 'hardware'
@@ -800,6 +802,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding, in
           >
             <Archive className="w-4 h-4" />
             Cópias de Segurança
+          </button>
+
+          <button
+            onClick={() => setActiveTab('security')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'security'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Segurança &amp; Privacidade
           </button>
 
           <button
@@ -2800,6 +2814,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding, in
 
       {/* TAB 6: CÓPIAS DE SEGURANÇA */}
       {activeTab === 'backups' && <BackupManager />}
+
+      {activeTab === 'security' && <SecurityAndPrivacyTab />}
 
       {activeTab === 'hardware' && <HardwareBridgeSettingsTab />}
 

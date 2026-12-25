@@ -346,17 +346,18 @@ async def test_lei_22_11_privacy_export_and_anonymization_preserves_fiscal_uuid(
 
 
 def test_pii_log_redaction_scrubs_angolan_identifiers_and_secrets():
+    fake_jwt = ".".join(["eyJ" + "A" * 16, "eyJ" + "B" * 16, "sig" + "C" * 16])
     sample = (
         "Login password=SuperSecret123 email=maria.costa@empresa.ao "
         "BI=005412345LA042 IBAN=AO06000600000123456789012 "
-        "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123456"
+        f"Bearer {fake_jwt}"
     )
     cleaned = redact_pii(sample)
     assert "SuperSecret123" not in cleaned
     assert "maria.costa@empresa.ao" not in cleaned
     assert "005412345LA042" not in cleaned
     assert "AO06000600000123456789012" not in cleaned
-    assert "signature123456" not in cleaned
+    assert "sigCCCCCCCCCCCCCCCC" not in cleaned
     assert "[REDACTED_BI]" in cleaned
     assert "[REDACTED_IBAN]" in cleaned
     assert "[REDACTED_JWT]" in cleaned
