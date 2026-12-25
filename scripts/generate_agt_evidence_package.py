@@ -328,8 +328,8 @@ def main():
     # Talao termico POS da FR + QR Code PNG de amostra
     fr_thermal = http_get("/api/v1/invoices/caff4d2a-ce54-4752-9172-f20593623021/thermal", token, raw=True)
     (pdf_dir / "FR_FR7826S10005N_000004_talao_termico.pdf").write_bytes(fr_thermal)
-    qr_png = http_get("/api/v1/invoices/e87a17eb-14bf-471b-abb2-2bf8f50931bd/qr", token, raw=True)
-    (OUT_DIR / "02_qrcode_FT7826S14547N_000008.png").write_bytes(qr_png)
+    qr_svg = http_get("/api/v1/invoices/e87a17eb-14bf-471b-abb2-2bf8f50931bd/qr?format=svg", token, raw=True)
+    (OUT_DIR / "02_qrcode_FT7826S14547N_000008.svg").write_bytes(qr_svg)
 
     # SAF-T (AO) XML + validacao XSD
     saft_xml = http_get(f"/api/v1/fiscal/saft?tenantId={TENANT_ID}&year=2026&month=12", token, raw=True)

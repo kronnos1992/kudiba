@@ -1,7 +1,7 @@
 {
   "agtStatus": {
     "agtBasicAuthConfigured": true,
-    "checkedAt": "2026-12-25T10:06:27.954783512Z",
+    "checkedAt": "2026-12-25T10:28:14.853094056Z",
     "contingencyActive": false,
     "credentialsConfigured": true,
     "electronicInvoicingMode": "FE_ENABLED",

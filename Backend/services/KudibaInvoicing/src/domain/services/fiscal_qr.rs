@@ -7,57 +7,48 @@
 
 use qrcode::{Color, EcLevel, QrCode};
 
-use crate::domain::entities::invoice::{Invoice, CONSUMIDOR_FINAL};
+use crate::domain::entities::invoice::Invoice;
 use crate::domain::error::DomainError;
+
+pub const DEFAULT_AGT_QR_BASE_URL: &str =
+    "https://quiosqueagt.minfin.gov.ao/facturacao-eletronica/consultar-fe";
 
 pub struct AgtQrCodeService;
 
+fn encode_qr_query_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
 impl AgtQrCodeService {
-    /// Constrói a string canónica do QR Code fiscal nos moldes regulamentares da AGT:
-    ///
-    /// Formato:
-    /// `A:NIF_EMITENTE*B:NIF_ADQUIRENTE*C:PAIS*D:TIPO*E:ESTADO*F:DATA*G:NUMERO*H:ATCUD*I1:PAIS_IMP*I7:BASE*I8:IVA*N:SELO*O:TOTAL*Q:VAL_CHARS*R:CERT_NUM`
-    pub fn build_payload(invoice: &Invoice, software_cert: &str) -> String {
+    pub fn build_payload(invoice: &Invoice, _software_cert: &str) -> String {
+        let base_url = std::env::var("AGT_QR_BASE_URL")
+            .ok()
+            .map(|v| v.trim().trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| DEFAULT_AGT_QR_BASE_URL.to_string());
+        Self::build_verification_url(invoice, &base_url)
+    }
+
+    pub fn build_verification_url(invoice: &Invoice, base_url: &str) -> String {
         let issuer_nif = invoice
             .issuer_nif
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("999999999");
-
-        let customer_nif = {
-            let n = invoice.customer_nif.trim();
-            if n.is_empty() || n.eq_ignore_ascii_case(CONSUMIDOR_FINAL) {
-                "999999999"
-            } else {
-                n
-            }
-        };
-
-        let customer_country = invoice
-            .customer_country
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("AO");
-
-        let doc_type = invoice.document_type.trim().to_uppercase();
-        let status = "N"; // N = Normal
-        let doc_date = invoice.issued_at.format("%Y-%m-%d").to_string();
         let doc_number = invoice.document_number.trim();
-        let atcud = "0";
-        let tax_country = "AO";
-
-        let net_total = format!("{:.2}", invoice.net_total);
-        let tax_total = format!("{:.2}", invoice.tax_total);
-        let stamp_duty = format!("{:.2}", invoice.stamp_duty_total);
-        let gross_total = format!("{:.2}", invoice.gross_total);
-        let validation_chars = invoice.validation_chars.trim();
-        let cert_number = software_cert.trim();
-
-        format!(
-            "A:{issuer_nif}*B:{customer_nif}*C:{customer_country}*D:{doc_type}*E:{status}*F:{doc_date}*G:{doc_number}*H:{atcud}*I1:{tax_country}*I7:{net_total}*I8:{tax_total}*N:{stamp_duty}*O:{gross_total}*Q:{validation_chars}*R:{cert_number}"
-        )
+        let emissor = encode_qr_query_value(issuer_nif);
+        let document = encode_qr_query_value(doc_number);
+        let base = base_url.trim().trim_end_matches('/');
+        format!("{base}?emissor={emissor}&document={document}")
     }
 
     /// Gera a matriz bidimensional de módulos (true = preto, false = branco)
@@ -196,24 +187,30 @@ mod tests {
     }
 
     #[test]
-    fn constroi_payload_canonico_agt() {
-        let invoice = sample_invoice();
-        let payload = AgtQrCodeService::build_payload(&invoice, "999/AGT/2026");
+    fn constroi_url_oficial_verificacao_agt() {
+        let mut invoice = sample_invoice();
+        invoice.issuer_nif = Some("000149233HO017".to_string());
+        invoice.document_number = "FT FT1726S34371N/18".to_string();
 
-        assert!(payload
-            .starts_with("A:5412345678*B:5498765432*C:AO*D:FT*E:N*F:2026-10-07*G:FT KUD26/000042"));
-        assert!(payload.contains(
-            "*H:0*I1:AO*I7:100000.00*I8:14000.00*N:1000.00*O:114000.00*Q:a8b2*R:999/AGT/2026"
-        ));
+        let payload = AgtQrCodeService::build_verification_url(&invoice, DEFAULT_AGT_QR_BASE_URL);
+
+        assert_eq!(
+            payload,
+            "https://quiosqueagt.minfin.gov.ao/facturacao-eletronica/consultar-fe?emissor=000149233HO017&document=FT%20FT1726S34371N/18"
+        );
     }
 
     #[test]
-    fn trata_consumidor_final_com_nif_generico() {
+    fn codifica_espacos_e_usa_nif_padrao_quando_ausente() {
         let mut invoice = sample_invoice();
-        invoice.customer_nif = CONSUMIDOR_FINAL.to_string();
+        invoice.issuer_nif = None;
+        invoice.document_number = "FT FT7826S14547N/000008".to_string();
 
-        let payload = AgtQrCodeService::build_payload(&invoice, "999/AGT/2026");
-        assert!(payload.contains("*B:999999999*"));
+        let payload = AgtQrCodeService::build_verification_url(&invoice, DEFAULT_AGT_QR_BASE_URL);
+        assert_eq!(
+            payload,
+            "https://quiosqueagt.minfin.gov.ao/facturacao-eletronica/consultar-fe?emissor=999999999&document=FT%20FT7826S14547N/000008"
+        );
     }
 
     #[test]
