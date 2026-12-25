@@ -15,10 +15,14 @@ import {
   Settings,
   Calendar,
   PlusCircle,
+  Search,
+  ListFilter,
 } from 'lucide-react';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge, StatusType } from '../../components/common/StatusBadge';
 import {
+  AgtConsultInvoiceResponse,
+  AgtListInvoicesResponse,
   AgtSeriesRequestResult,
   AgtSubmissionRecord,
   AgtSubmissionResult,
@@ -110,6 +114,13 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedDetails, setExpandedDetails] = useState<Record<string, AgtSubmissionWithItems>>({});
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
+  const [consultInvoiceNo, setConsultInvoiceNo] = useState('');
+  const [consultResult, setConsultResult] = useState<AgtConsultInvoiceResponse | null>(null);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const monthStartIso = `${todayIso.slice(0, 8)}01`;
+  const [agtListStartDate, setAgtListStartDate] = useState(monthStartIso);
+  const [agtListEndDate, setAgtListEndDate] = useState(todayIso);
+  const [agtInvoicesResult, setAgtInvoicesResult] = useState<AgtListInvoicesResponse | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ['fiscal', 'agt', 'status'],
@@ -218,6 +229,42 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
         err?.response?.data?.error ||
         err?.message ||
         'Falha ao solicitar série oficial na AGT.';
+      toast.error(msg);
+    },
+  });
+
+  const consultInvoiceMutation = useMutation({
+    mutationFn: (invoiceNo: string) => invoicingApi.consultAgtInvoice(invoiceNo.trim()),
+    onSuccess: (result) => {
+      setConsultResult(result);
+      toast.success(`Documento ${result.invoiceNo} consultado com sucesso na AGT.`);
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao consultar documento na AGT.';
+      toast.error(msg);
+    },
+  });
+
+  const listAgtInvoicesMutation = useMutation({
+    mutationFn: () =>
+      invoicingApi.listAgtInvoices({
+        startDate: agtListStartDate,
+        endDate: agtListEndDate,
+      }),
+    onSuccess: (result) => {
+      setAgtInvoicesResult(result);
+      toast.info(`AGT devolveu ${result.totalCount} documento(s) no período selecionado.`);
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao listar faturas na AGT.';
       toast.error(msg);
     },
   });
@@ -781,7 +828,22 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
                                               </ul>
                                             )}
                                         </div>
-                                        <StatusBadge status={itemMeta.type} label={itemMeta.label} />
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            disabled={consultInvoiceMutation.isPending}
+                                            onClick={() => {
+                                              setConsultInvoiceNo(item.documentNumber);
+                                              consultInvoiceMutation.mutate(item.documentNumber);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                            title="Consultar este documento diretamente na AGT"
+                                          >
+                                            <Search className="w-3 h-3" />
+                                            AGT
+                                          </button>
+                                          <StatusBadge status={itemMeta.type} label={itemMeta.label} />
+                                        </div>
                                       </div>
                                     );
                                   })}
@@ -800,6 +862,294 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+      </GlassCard>
+
+      <GlassCard className="p-5 space-y-4">
+        <div>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Search className="w-5 h-5 text-sky-600" />
+            Consultar Factura na AGT (consultarFactura)
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Consulta em tempo real os dados e o estado de validação de um documento fiscal registado na AGT.
+          </p>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!consultInvoiceNo.trim()) {
+              toast.warning('Informe o número do documento (ex.: FT FT7826S14547N/000008).');
+              return;
+            }
+            consultInvoiceMutation.mutate(consultInvoiceNo);
+          }}
+          className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end"
+        >
+          <div className="flex-1">
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Número do Documento Fiscal
+            </label>
+            <input
+              type="text"
+              value={consultInvoiceNo}
+              onChange={(e) => setConsultInvoiceNo(e.target.value)}
+              placeholder="Ex.: FT FT7826S14547N/000008"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono font-semibold"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={consultInvoiceMutation.isPending}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-sky-700 text-white hover:bg-sky-800 disabled:opacity-50"
+          >
+            <Search className="w-4 h-4" />
+            {consultInvoiceMutation.isPending ? 'A consultar AGT...' : 'Consultar na AGT'}
+          </button>
+        </form>
+
+        {consultResult && (
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">
+                  {consultResult.document?.documentNo || consultResult.invoiceNo}
+                </div>
+                <div className="text-slate-600 dark:text-slate-300">
+                  Cliente:{' '}
+                  <strong>
+                    {consultResult.document?.companyName ||
+                      consultResult.document?.customerName ||
+                      '—'}
+                  </strong>{' '}
+                  {consultResult.document?.customerTaxID && (
+                    <span className="font-mono">({consultResult.document.customerTaxID})</span>
+                  )}
+                  {consultResult.document?.documentDate && (
+                    <span> · Data: {consultResult.document.documentDate}</span>
+                  )}
+                </div>
+              </div>
+              <StatusBadge
+                status={
+                  consultResult.validationStatus === 'V' ||
+                  consultResult.validationStatus === 'N' ||
+                  Boolean(consultResult.document)
+                    ? 'ok'
+                    : 'medio'
+                }
+                label={
+                  consultResult.validationStatus
+                    ? `Estado AGT: ${consultResult.validationStatus}`
+                    : 'Encontrado na AGT'
+                }
+              />
+            </div>
+
+            {consultResult.document?.documentTotals && (
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase text-slate-400">Base Líquida</div>
+                  <div className="font-mono font-bold text-slate-900 dark:text-white">
+                    {Number(consultResult.document.documentTotals.netTotal ?? 0).toLocaleString(
+                      'pt-AO',
+                      { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                    )}{' '}
+                    Kz
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase text-slate-400">Imposto (IVA)</div>
+                  <div className="font-mono font-bold text-slate-900 dark:text-white">
+                    {Number(consultResult.document.documentTotals.taxPayable ?? 0).toLocaleString(
+                      'pt-AO',
+                      { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                    )}{' '}
+                    Kz
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase text-slate-400">Total Bruto</div>
+                  <div className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                    {Number(consultResult.document.documentTotals.grossTotal ?? 0).toLocaleString(
+                      'pt-AO',
+                      { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                    )}{' '}
+                    Kz
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {Array.isArray(consultResult.document?.lines) &&
+              consultResult.document.lines.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase text-slate-400">
+                        <th className="py-1.5 px-2">#</th>
+                        <th className="py-1.5 px-2">Código</th>
+                        <th className="py-1.5 px-2">Descrição</th>
+                        <th className="py-1.5 px-2 text-right">Qtd</th>
+                        <th className="py-1.5 px-2 text-right">Preço Un.</th>
+                        <th className="py-1.5 px-2 text-right">Valor</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                      {consultResult.document.lines.map((line, idx) => (
+                        <tr key={idx}>
+                          <td className="py-1.5 px-2 font-mono">{line.lineNumber ?? idx + 1}</td>
+                          <td className="py-1.5 px-2 font-mono">{line.productCode || '—'}</td>
+                          <td className="py-1.5 px-2">{line.productDescription || '—'}</td>
+                          <td className="py-1.5 px-2 text-right font-mono">{line.quantity ?? 0}</td>
+                          <td className="py-1.5 px-2 text-right font-mono">
+                            {Number(line.unitPrice ?? 0).toLocaleString('pt-AO', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono font-semibold">
+                            {Number(
+                              Number(line.creditAmount ?? 0) > 0
+                                ? line.creditAmount
+                                : line.debitAmount ?? 0
+                            ).toLocaleString('pt-AO', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+          </div>
+        )}
+      </GlassCard>
+
+      <GlassCard className="p-5 space-y-4">
+        <div>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <ListFilter className="w-5 h-5 text-indigo-600" />
+            Listar Facturas na AGT (listarFacturas)
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Obtém diretamente dos webservices da AGT a listagem de faturas eletrónicas registadas no intervalo de datas.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Data Inicial
+            </label>
+            <input
+              type="date"
+              value={agtListStartDate}
+              onChange={(e) => setAgtListStartDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Data Final
+            </label>
+            <input
+              type="date"
+              value={agtListEndDate}
+              onChange={(e) => setAgtListEndDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={listAgtInvoicesMutation.isPending}
+            onClick={() => listAgtInvoicesMutation.mutate()}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-700 text-white hover:bg-indigo-800 disabled:opacity-50"
+          >
+            <ListFilter className="w-4 h-4" />
+            {listAgtInvoicesMutation.isPending ? 'A listar da AGT...' : 'Listar Facturas AGT'}
+          </button>
+        </div>
+
+        {agtInvoicesResult && (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Total devolvido pela AGT: <span className="font-mono font-bold">{agtInvoicesResult.totalCount}</span>{' '}
+              (a mostrar {Math.min(agtInvoicesResult.documents.length, 50)})
+            </div>
+
+            {agtInvoicesResult.documents.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                Nenhum documento encontrado na AGT para este período.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-400">
+                      <th className="py-2 px-2">Documento</th>
+                      <th className="py-2 px-2">Data</th>
+                      <th className="py-2 px-2">Emissor (NIF)</th>
+                      <th className="py-2 px-2">Cliente (NIF)</th>
+                      <th className="py-2 px-2 text-right">Total Bruto</th>
+                      <th className="py-2 px-2">Software</th>
+                      <th className="py-2 px-2">Estado</th>
+                      <th className="py-2 px-2 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {agtInvoicesResult.documents.slice(0, 50).map((doc, idx) => (
+                      <tr key={doc.id || `${doc.documentNo}-${idx}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-2 px-2 font-mono font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                          {doc.documentNo || '—'}
+                        </td>
+                        <td className="py-2 px-2 font-mono whitespace-nowrap">
+                          {doc.documentDate || '—'}
+                        </td>
+                        <td className="py-2 px-2 font-mono">{doc.taxRegistrationNumber || '—'}</td>
+                        <td className="py-2 px-2 font-mono">{doc.customerTaxId || '—'}</td>
+                        <td className="py-2 px-2 text-right font-mono font-semibold whitespace-nowrap">
+                          {Number(doc.grossTotal ?? 0).toLocaleString('pt-AO', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{' '}
+                          Kz
+                        </td>
+                        <td className="py-2 px-2 font-mono text-[11px]">
+                          {doc.softwareValidationNo || '—'}
+                        </td>
+                        <td className="py-2 px-2">
+                          <StatusBadge
+                            status={doc.documentStatus === 'A' ? 'critico' : 'ok'}
+                            label={doc.documentStatusDescription || doc.documentStatus || 'Normal'}
+                          />
+                        </td>
+                        <td className="py-2 px-2 text-right">
+                          {doc.documentNo && (
+                            <button
+                              type="button"
+                              disabled={consultInvoiceMutation.isPending}
+                              onClick={() => {
+                                setConsultInvoiceNo(doc.documentNo || '');
+                                consultInvoiceMutation.mutate(doc.documentNo || '');
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800"
+                            >
+                              <Search className="w-3 h-3" />
+                              Ver
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </GlassCard>

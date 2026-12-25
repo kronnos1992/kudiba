@@ -451,6 +451,79 @@ export interface AgtListSeriesResponse {
   series: AgtListedSeriesItem[];
 }
 
+export interface AgtConsultInvoiceLine {
+  lineNumber?: string | number;
+  productCode?: string;
+  productDescription?: string;
+  quantity?: string | number;
+  unitOfMeasure?: string;
+  unitPrice?: string | number;
+  unitPriceBase?: string | number;
+  creditAmount?: string | number;
+  debitAmount?: string | number;
+  settlementAmount?: string | number;
+  taxes?: Array<{
+    taxType?: string;
+    taxCode?: string;
+    taxPercentage?: string | number;
+    taxContribution?: string | number;
+    taxAmount?: string | number;
+  }>;
+}
+
+export interface AgtConsultInvoiceDocument {
+  documentNo?: string;
+  documentType?: string;
+  documentStatus?: string;
+  documentDate?: string;
+  companyName?: string;
+  customerName?: string;
+  customerTaxID?: string;
+  customerCountry?: string;
+  documentTotals?: {
+    netTotal?: string | number;
+    taxPayable?: string | number;
+    grossTotal?: string | number;
+  };
+  lines?: AgtConsultInvoiceLine[];
+  [key: string]: unknown;
+}
+
+export interface AgtConsultInvoiceResponse {
+  invoiceNo: string;
+  validationStatus?: string | null;
+  document?: AgtConsultInvoiceDocument | null;
+  errorList?: AgtResponseErrorItem[];
+  raw: Record<string, unknown>;
+}
+
+export interface AgtListedInvoiceItem {
+  id?: string;
+  documentNo?: string;
+  documentType?: string;
+  documentTypeDescription?: string;
+  documentDate?: string;
+  documentStatus?: string;
+  documentStatusDescription?: string;
+  documentConfirmStatus?: string;
+  taxRegistrationNumber?: string;
+  customerTaxId?: string;
+  emitterName?: string;
+  netTotal?: string | number;
+  taxPayable?: string | number;
+  grossTotal?: string | number;
+  softwareValidationNo?: string;
+  systemEntryDate?: string;
+  [key: string]: unknown;
+}
+
+export interface AgtListInvoicesResponse {
+  totalCount: number;
+  documents: AgtListedInvoiceItem[];
+  errorList?: AgtResponseErrorItem[];
+  raw: Record<string, unknown>;
+}
+
 export interface TenantAgtKeyMetadata {
   tenantId: string;
   configured: boolean;
@@ -923,6 +996,24 @@ export const invoicingApi = {
     seriesStatus?: string;
   }): Promise<AgtListSeriesResponse> => {
     const response = await apiClient.get<AgtListSeriesResponse>('/api/v1/fiscal/agt/series', {
+      params,
+    });
+    return response.data;
+  },
+
+  consultAgtInvoice: async (invoiceNo: string): Promise<AgtConsultInvoiceResponse> => {
+    const response = await apiClient.get<AgtConsultInvoiceResponse>(
+      '/api/v1/fiscal/agt/invoices/consult',
+      { params: { invoiceNo } }
+    );
+    return response.data;
+  },
+
+  listAgtInvoices: async (params: {
+    startDate: string;
+    endDate: string;
+  }): Promise<AgtListInvoicesResponse> => {
+    const response = await apiClient.get<AgtListInvoicesResponse>('/api/v1/fiscal/agt/invoices', {
       params,
     });
     return response.data;
