@@ -349,6 +349,77 @@ pub struct AgtListSeriesOutcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AgtConsultarFacturaRequest {
+    pub schema_version: String,
+    #[serde(rename = "submissionUUID")]
+    pub submission_uuid: String,
+    pub tax_registration_number: String,
+    pub submission_time_stamp: String,
+    pub software_info: AgtSoftwareInfo,
+    pub jws_signature: String,
+    pub invoice_no: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtConsultarFacturaSignaturePayload<'a> {
+    tax_registration_number: &'a str,
+    invoice_no: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtConsultInvoiceOutcome {
+    pub invoice_no: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub validation_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub error_list: Vec<AgtResponseErrorItem>,
+    pub raw: serde_json::Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgtListarFacturasFilter {
+    pub query_start_date: String,
+    pub query_end_date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtListarFacturasRequest {
+    pub schema_version: String,
+    #[serde(rename = "submissionUUID")]
+    pub submission_uuid: String,
+    pub tax_registration_number: String,
+    pub submission_time_stamp: String,
+    pub software_info: AgtSoftwareInfo,
+    pub jws_signature: String,
+    pub query_start_date: String,
+    pub query_end_date: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtListarFacturasSignaturePayload<'a> {
+    tax_registration_number: &'a str,
+    query_start_date: &'a str,
+    query_end_date: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtListInvoicesOutcome {
+    pub total_count: usize,
+    pub documents: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub error_list: Vec<AgtResponseErrorItem>,
+    pub raw: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AgtReferenceInfo {
     pub reference: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -1461,6 +1532,309 @@ impl AgtClient {
             series: parsed.series_info,
         })
     }
+
+    pub fn build_consultar_factura_request_with_signer(
+        &self,
+        tenant: &Tenant,
+        invoice_no: &str,
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtConsultarFacturaRequest, AgtClientError> {
+        let active_document_signer: &dyn CryptoSigner =
+            tenant_signer.unwrap_or(self.document_signer.as_ref());
+        let issuer_nif = normalize_tax_id(&tenant.nif);
+        let cleaned_invoice_no = invoice_no.trim();
+        let software_info = self.build_software_info(tenant)?;
+        let sig_payload = AgtConsultarFacturaSignaturePayload {
+            tax_registration_number: &issuer_nif,
+            invoice_no: cleaned_invoice_no,
+        };
+        let sig_value = serde_json::to_value(&sig_payload).map_err(|e| {
+            AgtClientError::Crypto(format!(
+                "Falha ao serializar assinatura consultarFactura: {e}"
+            ))
+        })?;
+        let jws_signature = active_document_signer
+            .sign_jws_rs256(&sig_value)
+            .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
+
+        Ok(AgtConsultarFacturaRequest {
+            schema_version: "2.0".to_string(),
+            submission_uuid: submission_uuid.to_string(),
+            tax_registration_number: issuer_nif,
+            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            software_info,
+            jws_signature,
+            invoice_no: cleaned_invoice_no.to_string(),
+        })
+    }
+
+    pub async fn consult_invoice_with_signer(
+        &self,
+        tenant: &Tenant,
+        invoice_no: &str,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtConsultInvoiceOutcome, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "consultarFactura bloqueado: configure AGT_USERNAME e AGT_PASSWORD para comunicar com a AGT.".to_string(),
+            ));
+        }
+
+        let payload = self.build_consultar_factura_request_with_signer(
+            tenant,
+            invoice_no,
+            Uuid::new_v4(),
+            tenant_signer,
+        )?;
+        let endpoint = format!("{}/consultarFactura", self.base_url);
+        let resp = self
+            .attach_auth(
+                self.client
+                    .post(&endpoint)
+                    .timeout(Duration::from_secs(60))
+                    .json(&payload),
+            )
+            .send()
+            .await
+            .map_err(|e| {
+                AgtClientError::Network(format!("Falha ao chamar consultarFactura: {e}"))
+            })?;
+
+        let status_code = resp.status();
+        let body_text = resp.text().await.unwrap_or_default();
+        if !status_code.is_success() {
+            let errors = parse_error_list_from_body(&body_text);
+            let formatted = format_error_list(&errors);
+            return Err(AgtClientError::InvalidResponse(if formatted.is_empty() {
+                format!(
+                    "consultarFactura devolveu HTTP {}: {}",
+                    status_code,
+                    truncate_snippet(&body_text)
+                )
+            } else {
+                format!(
+                    "consultarFactura devolveu HTTP {}: {}",
+                    status_code, formatted
+                )
+            }));
+        }
+
+        let raw: serde_json::Value = serde_json::from_str(&body_text).map_err(|e| {
+            AgtClientError::InvalidResponse(format!(
+                "Falha ao interpretar resposta de consultarFactura: {e} (corpo: {})",
+                truncate_snippet(&body_text)
+            ))
+        })?;
+
+        let errors = parse_error_list_from_body(&body_text);
+        let document = extract_non_empty_array_items(&raw, &["documents", "documentList"])
+            .into_iter()
+            .next()
+            .or_else(|| {
+                raw.get("document")
+                    .or_else(|| raw.get("invoice"))
+                    .filter(|v| v.is_object())
+                    .cloned()
+            });
+
+        let validation_status = raw
+            .get("validationStatus")
+            .or_else(|| raw.get("documentStatus"))
+            .or_else(|| raw.get("status"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                document.as_ref().and_then(|d| {
+                    d.get("validationStatus")
+                        .or_else(|| d.get("documentStatus"))
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+            });
+
+        let returned_doc_no = raw
+            .get("documentNo")
+            .or_else(|| raw.get("invoiceNo"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(invoice_no.trim())
+            .to_string();
+
+        if !errors.is_empty() && document.is_none() && validation_status.is_none() {
+            return Err(AgtClientError::InvalidResponse(format!(
+                "AGT rejeitou consultarFactura: {}",
+                format_error_list(&errors)
+            )));
+        }
+
+        Ok(AgtConsultInvoiceOutcome {
+            invoice_no: returned_doc_no,
+            validation_status,
+            document,
+            error_list: errors,
+            raw,
+        })
+    }
+
+    pub fn build_listar_facturas_request_with_signer(
+        &self,
+        tenant: &Tenant,
+        filter: &AgtListarFacturasFilter,
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtListarFacturasRequest, AgtClientError> {
+        let active_document_signer: &dyn CryptoSigner =
+            tenant_signer.unwrap_or(self.document_signer.as_ref());
+        let issuer_nif = normalize_tax_id(&tenant.nif);
+        let start = filter.query_start_date.trim();
+        let end = filter.query_end_date.trim();
+        let software_info = self.build_software_info(tenant)?;
+        let sig_payload = AgtListarFacturasSignaturePayload {
+            tax_registration_number: &issuer_nif,
+            query_start_date: start,
+            query_end_date: end,
+        };
+        let sig_value = serde_json::to_value(&sig_payload).map_err(|e| {
+            AgtClientError::Crypto(format!(
+                "Falha ao serializar assinatura listarFacturas: {e}"
+            ))
+        })?;
+        let jws_signature = active_document_signer
+            .sign_jws_rs256(&sig_value)
+            .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
+
+        Ok(AgtListarFacturasRequest {
+            schema_version: "2.0".to_string(),
+            submission_uuid: submission_uuid.to_string(),
+            tax_registration_number: issuer_nif,
+            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            software_info,
+            jws_signature,
+            query_start_date: start.to_string(),
+            query_end_date: end.to_string(),
+        })
+    }
+
+    pub async fn list_invoices_with_signer(
+        &self,
+        tenant: &Tenant,
+        filter: &AgtListarFacturasFilter,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtListInvoicesOutcome, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "listarFacturas bloqueado: configure AGT_USERNAME e AGT_PASSWORD para comunicar com a AGT.".to_string(),
+            ));
+        }
+
+        let payload = self.build_listar_facturas_request_with_signer(
+            tenant,
+            filter,
+            Uuid::new_v4(),
+            tenant_signer,
+        )?;
+        let endpoint = format!("{}/listarFacturas", self.base_url);
+        let resp = self
+            .attach_auth(
+                self.client
+                    .post(&endpoint)
+                    .timeout(Duration::from_secs(60))
+                    .json(&payload),
+            )
+            .send()
+            .await
+            .map_err(|e| AgtClientError::Network(format!("Falha ao chamar listarFacturas: {e}")))?;
+
+        let status_code = resp.status();
+        let body_text = resp.text().await.unwrap_or_default();
+        if !status_code.is_success() {
+            let errors = parse_error_list_from_body(&body_text);
+            let formatted = format_error_list(&errors);
+            return Err(AgtClientError::InvalidResponse(if formatted.is_empty() {
+                format!(
+                    "listarFacturas devolveu HTTP {}: {}",
+                    status_code,
+                    truncate_snippet(&body_text)
+                )
+            } else {
+                format!(
+                    "listarFacturas devolveu HTTP {}: {}",
+                    status_code, formatted
+                )
+            }));
+        }
+
+        let raw: serde_json::Value = serde_json::from_str(&body_text).map_err(|e| {
+            AgtClientError::InvalidResponse(format!(
+                "Falha ao interpretar resposta de listarFacturas: {e} (corpo: {})",
+                truncate_snippet(&body_text)
+            ))
+        })?;
+
+        let errors = parse_error_list_from_body(&body_text);
+        let root_obj = raw.get("statusResult").unwrap_or(&raw);
+        let raw_documents = extract_non_empty_array_items(
+            root_obj,
+            &[
+                "resultEntryList",
+                "documentResultList",
+                "documentList",
+                "documents",
+                "invoiceList",
+            ],
+        );
+        let documents: Vec<serde_json::Value> = raw_documents
+            .into_iter()
+            .map(|item| item.get("documentEntryResult").cloned().unwrap_or(item))
+            .collect();
+
+        if !errors.is_empty() && documents.is_empty() {
+            return Err(AgtClientError::InvalidResponse(format!(
+                "AGT rejeitou listarFacturas: {}",
+                format_error_list(&errors)
+            )));
+        }
+
+        let total_count = ["documentResultCount", "invoiceResultCount", "resultCount"]
+            .iter()
+            .find_map(|k| root_obj.get(*k).or_else(|| raw.get(*k)))
+            .and_then(parse_result_code)
+            .map(|v| v.max(0) as usize)
+            .unwrap_or(documents.len());
+
+        Ok(AgtListInvoicesOutcome {
+            total_count,
+            documents,
+            error_list: errors,
+            raw,
+        })
+    }
+}
+
+fn extract_non_empty_array_items(raw: &serde_json::Value, keys: &[&str]) -> Vec<serde_json::Value> {
+    for key in keys {
+        if let Some(arr) = raw.get(*key).and_then(|v| v.as_array()) {
+            let items: Vec<serde_json::Value> = arr
+                .iter()
+                .filter(|item| match item {
+                    serde_json::Value::Null => false,
+                    serde_json::Value::String(s) => !s.trim().is_empty(),
+                    _ => true,
+                })
+                .cloned()
+                .collect();
+            if !items.is_empty() {
+                return items;
+            }
+        }
+    }
+    vec![]
 }
 
 pub fn resolve_agt_operation_type(is_service: bool, service_type: Option<&str>) -> String {
@@ -2623,5 +2997,108 @@ mod tests {
         assert_eq!(agt_line.credit_amount, 90_000.0);
         assert_eq!(agt_line.settlement_amount, 10_000.0);
         assert_eq!(agt_line.taxes[0].tax_contribution, 12_600.0);
+    }
+
+    #[tokio::test]
+    async fn consulta_e_lista_facturas_contra_mock_http_agt() {
+        let app = Router::new()
+            .route(
+                "/consultarFactura",
+                post(move |Json(body): Json<serde_json::Value>| async move {
+                    Json(serde_json::json!({
+                        "documentNo": body["invoiceNo"],
+                        "validationStatus": "V",
+                        "documents": [
+                            "",
+                            {
+                                "documentNo": body["invoiceNo"],
+                                "documentType": "FT",
+                                "documentStatus": "N",
+                                "documentDate": "2026-12-25",
+                                "documentTotals": { "grossTotal": 160000.0 }
+                            }
+                        ],
+                        "errorList": [""]
+                    }))
+                }),
+            )
+            .route(
+                "/listarFacturas",
+                post(move |Json(_body): Json<serde_json::Value>| async move {
+                    Json(serde_json::json!({
+                        "paginator": {
+                            "numeroPaginas": "0",
+                            "totalElementos": "2",
+                            "totalPaginas": "1"
+                        },
+                        "statusResult": {
+                            "documentResultCount": 2,
+                            "requestErrorList": [""],
+                            "resultEntryList": [
+                                "",
+                                {
+                                    "documentEntryResult": {
+                                        "documentNo": "FT FT7826S14547N/000008",
+                                        "documentDate": "2026-12-25",
+                                        "grossTotal": "160000"
+                                    }
+                                },
+                                {
+                                    "documentEntryResult": {
+                                        "documentNo": "NC NC7826S11212N/000003",
+                                        "documentDate": "2026-12-25",
+                                        "grossTotal": "130000"
+                                    }
+                                }
+                            ]
+                        }
+                    }))
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_handle = tokio::spawn(async move {
+            axum::serve(listener, app).await.ok();
+        });
+
+        let signer = test_signer();
+        let client = AgtClient::with_options(
+            &format!("http://{addr}"),
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "FE/528/AGT/2026",
+            "Kudiba ERP",
+            "v1.0",
+            signer.clone(),
+            Some(signer.clone()),
+        )
+        .expect("cliente");
+
+        let tenant = test_tenant();
+        let consulted = client
+            .consult_invoice_with_signer(&tenant, "FT FT7826S14547N/000008", Some(signer.as_ref()))
+            .await
+            .expect("consultarFactura válido");
+        assert_eq!(consulted.invoice_no, "FT FT7826S14547N/000008");
+        assert_eq!(consulted.validation_status.as_deref(), Some("V"));
+        assert!(consulted.document.is_some());
+
+        let listed = client
+            .list_invoices_with_signer(
+                &tenant,
+                &AgtListarFacturasFilter {
+                    query_start_date: "2026-12-24".to_string(),
+                    query_end_date: "2026-12-25".to_string(),
+                },
+                Some(signer.as_ref()),
+            )
+            .await
+            .expect("listarFacturas válido");
+        assert_eq!(listed.total_count, 2);
+        assert_eq!(listed.documents.len(), 2);
+
+        server_handle.abort();
     }
 }

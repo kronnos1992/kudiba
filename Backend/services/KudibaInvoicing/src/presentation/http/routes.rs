@@ -311,6 +311,14 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/fiscal/agt/series",
             get(list_agt_series_handler).post(request_agt_series_handler),
         )
+        .route(
+            "/api/v1/fiscal/agt/invoices/consult",
+            get(consult_agt_invoice_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/invoices",
+            get(list_agt_invoices_handler),
+        )
         // REST: Gestão de chaves criptográficas para certificação AGT
         .route("/api/v1/fiscal/keys/generate", post(generate_keys_handler))
         // REST: Parametrização cadastral e fiscal da empresa (Tenant)
@@ -4139,6 +4147,67 @@ async fn request_agt_series_handler(
 
     match state.sync_agt.request_agt_series(tenant_id, command).await {
         Ok(result) => (StatusCode::CREATED, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConsultAgtInvoiceQuery {
+    #[serde(alias = "invoice_no", alias = "documentNo", alias = "document_no")]
+    invoice_no: String,
+}
+
+async fn consult_agt_invoice_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ConsultAgtInvoiceQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .sync_agt
+        .consult_agt_invoice(tenant_id, &query.invoice_no)
+        .await
+    {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListAgtInvoicesQuery {
+    #[serde(
+        alias = "queryStartDate",
+        alias = "query_start_date",
+        alias = "start_date"
+    )]
+    start_date: String,
+    #[serde(alias = "queryEndDate", alias = "query_end_date", alias = "end_date")]
+    end_date: String,
+}
+
+async fn list_agt_invoices_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ListAgtInvoicesQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let filter = crate::infrastructure::agt::AgtListarFacturasFilter {
+        query_start_date: query.start_date,
+        query_end_date: query.end_date,
+    };
+
+    match state.sync_agt.list_agt_invoices(tenant_id, filter).await {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
         Err(err) => domain_error(err),
     }
 }

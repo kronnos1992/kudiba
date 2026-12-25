@@ -28,8 +28,9 @@ use crate::infrastructure::agt::worker::{
     build_dispatch_update, build_poll_update, resolve_tenant_document_signer,
 };
 use crate::infrastructure::agt::{
-    build_default_agt_series_code, AgtBatchSubmissionSummary, AgtClient, AgtListSeriesOutcome,
-    AgtListarSeriesFilter, AgtSolicitarSerieParams, AgtSubmissionResult, MAX_AGT_BATCH_SIZE,
+    build_default_agt_series_code, AgtBatchSubmissionSummary, AgtClient, AgtConsultInvoiceOutcome,
+    AgtListInvoicesOutcome, AgtListSeriesOutcome, AgtListarFacturasFilter, AgtListarSeriesFilter,
+    AgtSolicitarSerieParams, AgtSubmissionResult, MAX_AGT_BATCH_SIZE,
 };
 use crate::infrastructure::crypto::key_vault::KeyVault;
 use crate::infrastructure::crypto::rsa_signer::normalize_and_validate_private_key_pem;
@@ -1173,6 +1174,103 @@ impl SyncAgtUseCase {
 
         self.agt_client
             .list_series_with_signer(&tenant, &filter, tenant_signer.as_deref())
+            .await
+            .map_err(|err| DomainError::invalid(err.to_string()))
+    }
+
+    pub async fn consult_agt_invoice(
+        &self,
+        tenant_id: Uuid,
+        invoice_no: &str,
+    ) -> Result<AgtConsultInvoiceOutcome, DomainError> {
+        if !self.agt_client.has_basic_auth() {
+            return Err(DomainError::invalid(
+                "consultarFactura indisponível: configure AGT_USERNAME e AGT_PASSWORD no servidor.",
+            ));
+        }
+
+        let trimmed = invoice_no.trim();
+        if trimmed.is_empty() {
+            return Err(DomainError::invalid(
+                "Informe o número do documento fiscal (invoiceNo) para consulta na AGT.",
+            ));
+        }
+
+        let mut session = self.session_factory.open().await?;
+        let tenant = self
+            .tenant_repository
+            .find_by_id(&mut *session, tenant_id)
+            .await?
+            .ok_or_else(|| {
+                DomainError::invalid(format!("Organização '{tenant_id}' não encontrada."))
+            })?;
+
+        if !tenant.is_electronic_invoicing_enabled() {
+            return Err(DomainError::invalid(
+                "Esta organização opera em modo SAF-T (AO). Ative a Faturação Eletrónica para consultar faturas na AGT.",
+            ));
+        }
+
+        let tenant_signer = resolve_tenant_document_signer(
+            &mut *session,
+            tenant_id,
+            self.tenant_key_repository.as_ref(),
+            &self.key_vault,
+            self.require_tenant_key,
+        )
+        .await?;
+        drop(session);
+
+        self.agt_client
+            .consult_invoice_with_signer(&tenant, trimmed, tenant_signer.as_deref())
+            .await
+            .map_err(|err| DomainError::invalid(err.to_string()))
+    }
+
+    pub async fn list_agt_invoices(
+        &self,
+        tenant_id: Uuid,
+        filter: AgtListarFacturasFilter,
+    ) -> Result<AgtListInvoicesOutcome, DomainError> {
+        if !self.agt_client.has_basic_auth() {
+            return Err(DomainError::invalid(
+                "listarFacturas indisponível: configure AGT_USERNAME e AGT_PASSWORD no servidor.",
+            ));
+        }
+
+        if filter.query_start_date.trim().is_empty() || filter.query_end_date.trim().is_empty() {
+            return Err(DomainError::invalid(
+                "Informe startDate e endDate no formato YYYY-MM-DD para listar faturas na AGT.",
+            ));
+        }
+
+        let mut session = self.session_factory.open().await?;
+        let tenant = self
+            .tenant_repository
+            .find_by_id(&mut *session, tenant_id)
+            .await?
+            .ok_or_else(|| {
+                DomainError::invalid(format!("Organização '{tenant_id}' não encontrada."))
+            })?;
+
+        if !tenant.is_electronic_invoicing_enabled() {
+            return Err(DomainError::invalid(
+                "Esta organização opera em modo SAF-T (AO). Ative a Faturação Eletrónica para listar faturas na AGT.",
+            ));
+        }
+
+        let tenant_signer = resolve_tenant_document_signer(
+            &mut *session,
+            tenant_id,
+            self.tenant_key_repository.as_ref(),
+            &self.key_vault,
+            self.require_tenant_key,
+        )
+        .await?;
+        drop(session);
+
+        self.agt_client
+            .list_invoices_with_signer(&tenant, &filter, tenant_signer.as_deref())
             .await
             .map_err(|err| DomainError::invalid(err.to_string()))
     }
