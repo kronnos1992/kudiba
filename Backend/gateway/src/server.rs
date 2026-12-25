@@ -24,7 +24,7 @@ use crate::middleware::{
     access_log::access_log_middleware, auth::auth_middleware,
     contingency::agt_contingency_middleware, correlation::correlation_id_middleware,
     idempotency::idempotency_middleware, ratelimit::rate_limit_middleware, sanitize_middleware,
-    tenant::tenant_resolver_middleware,
+    security_headers::security_headers_middleware, tenant::tenant_resolver_middleware,
 };
 use crate::proxy::{
     forward_to_accounting, forward_to_auth, forward_to_auth_openapi, forward_to_backoffice,
@@ -298,6 +298,10 @@ pub fn create_router(
         .merge(api_routes)
         .with_state(state.clone())
         // Camadas globais de rede e transporte
+        .layer(axum_mw::from_fn_with_state(
+            state.clone(),
+            security_headers_middleware,
+        ))
         .layer(axum_mw::from_fn(access_log_middleware))
         .layer(axum_mw::from_fn(correlation_id_middleware))
         .layer(TimeoutLayer::new(state.config.write_timeout))

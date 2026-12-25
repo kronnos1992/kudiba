@@ -16,6 +16,7 @@ services:
       - GATEWAY_ENV=${ENVIRONMENT:-development}
       - REDIS_HOST=gateway-redis
       - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-kudiba_redis_dev_pass}
       # Core API (módulos comerciais) é opcional; quando não definido o
       # catch-all /api/v1/* devolve 404 em vez de 502.
       # - CORE_API_URL=http://core-api:8081
@@ -116,7 +117,7 @@ services:
       - PORT=8082
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_auth
-      - REDIS_URL=redis://gateway-redis:6379/0
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-kudiba_redis_dev_pass}@gateway-redis:6379/0
       - JWT_SECRET=${JWT_SECRET:-kudiba_jwt_secret_development_key_change_in_production_2026}
       - JWT_ACCESS_EXPIRATION_MINUTES=15
       - REFRESH_TOKEN_EXPIRATION_DAYS=7
@@ -368,13 +369,18 @@ services:
     image: redis:7.4-alpine
     container_name: kudiba-gateway-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "volatile-lru"]
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy volatile-lru --requirepass "$${REDIS_PASSWORD:-kudiba_redis_dev_pass}"
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-kudiba_redis_dev_pass}
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_gateway_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD:-kudiba_redis_dev_pass}\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -396,7 +402,7 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-kudiba_secret_pass}
       - KUDIBA_APP_PASSWORD=${KUDIBA_APP_PASSWORD:-kudiba_app_secret}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -446,8 +452,8 @@ services:
       - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER:-kudiba}
       - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS:-kudiba_rabbit_pass}
     ports:
-      - "5672:5672"    # AMQP Protocol
-      - "15672:15672"  # Management Web UI
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -476,8 +482,8 @@ services:
       - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
       - --advertise-kafka-addr internal://kafka:9092,external://localhost:19092
     ports:
-      - "19092:19092"
-      - "9644:9644" # Admin API
+      - "127.0.0.1:19092:19092"
+      - "127.0.0.1:9644:9644"
     volumes:
       - redpanda_data:/var/lib/redpanda/data
     networks:

@@ -10,11 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.config import get_settings
 from src.domain.error import DomainError
+from src.infrastructure.security.pii_redaction import install_pii_log_redaction
 from src.presentation.http.error_handlers import domain_error_handler
 from src.presentation.http.gateway_signature import install_gateway_signature_middleware
 from src.presentation.http.routes import create_auth_router
 from src.state import create_app_state
 
+install_pii_log_redaction()
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,22 @@ async def lifespan(app: FastAPI):
             )
     except Exception as e:
         logger.warning("Migração automática de alvara em kudiba_core.tenants ignorada: %s", e)
+
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "ALTER TABLE kudiba_core.users "
+                    "ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE, "
+                    "ADD COLUMN IF NOT EXISTS mfa_secret_encrypted TEXT, "
+                    "ADD COLUMN IF NOT EXISTS mfa_recovery_codes_hash TEXT[] NOT NULL DEFAULT '{}', "
+                    "ADD COLUMN IF NOT EXISTS mfa_verified_at TIMESTAMPTZ, "
+                    "ADD COLUMN IF NOT EXISTS anonymized_at TIMESTAMPTZ, "
+                    "ADD COLUMN IF NOT EXISTS anonymized_by UUID"
+                )
+            )
+    except Exception as e:
+        logger.warning("Migração automática de MFA/privacidade em kudiba_core.users ignorada: %s", e)
 
     try:
         async with engine.begin() as conn:

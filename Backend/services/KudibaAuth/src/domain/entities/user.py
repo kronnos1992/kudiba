@@ -16,6 +16,12 @@ class User:
     failed_login_attempts: int = 0
     locked_until: Optional[datetime] = None
     phone_number: Optional[str] = None
+    mfa_enabled: bool = False
+    mfa_secret_encrypted: Optional[str] = None
+    mfa_recovery_codes_hash: list[str] = field(default_factory=list)
+    mfa_verified_at: Optional[datetime] = None
+    anonymized_at: Optional[datetime] = None
+    anonymized_by: Optional[uuid.UUID] = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 

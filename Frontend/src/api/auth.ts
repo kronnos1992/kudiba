@@ -10,6 +10,20 @@ import {
 export interface LoginPayload {
   email: string;
   password: string;
+  totp_code?: string;
+  recovery_code?: string;
+}
+
+export interface MfaStatusResponse {
+  mfa_enabled: boolean;
+  mfa_verified_at: string | null;
+  recovery_codes_remaining: number;
+}
+
+export interface MfaSetupResponse {
+  secret: string;
+  otpauth_uri: string;
+  recovery_codes: string[];
 }
 
 export interface SwitchTenantPayload {
@@ -570,6 +584,48 @@ export const authApi = {
       '/api/v1/auth/tenant/backups/check-due',
       null,
       { timeout: 15 * 60 * 1000 }
+    );
+    return response.data;
+  },
+
+  getMfaStatus: async (): Promise<MfaStatusResponse> => {
+    const response = await apiClient.get<MfaStatusResponse>('/api/v1/auth/mfa/status');
+    return response.data;
+  },
+
+  setupMfa: async (): Promise<MfaSetupResponse> => {
+    const response = await apiClient.post<MfaSetupResponse>('/api/v1/auth/mfa/setup');
+    return response.data;
+  },
+
+  confirmMfa: async (totpCode: string): Promise<MfaStatusResponse> => {
+    const response = await apiClient.post<MfaStatusResponse>('/api/v1/auth/mfa/confirm', {
+      totp_code: totpCode,
+    });
+    return response.data;
+  },
+
+  disableMfa: async (payload: {
+    current_password: string;
+    totp_code?: string;
+    recovery_code?: string;
+  }): Promise<{ mfa_enabled: boolean }> => {
+    const response = await apiClient.post<{ mfa_enabled: boolean }>('/api/v1/auth/mfa/disable', payload);
+    return response.data;
+  },
+
+  exportMyPrivacyData: async (): Promise<Record<string, unknown>> => {
+    const response = await apiClient.get<Record<string, unknown>>('/api/v1/auth/privacy/my-data');
+    return response.data;
+  },
+
+  anonymizeUser: async (
+    userId: string,
+    reason?: string
+  ): Promise<{ user_id: string; anonymized: boolean; anonymized_at: string; fiscal_audit_preserved: boolean }> => {
+    const response = await apiClient.post(
+      `/api/v1/auth/privacy/users/${userId}/anonymize`,
+      { reason: reason || 'Pedido do titular (Lei n.º 22/11 — APD)' }
     );
     return response.data;
   },

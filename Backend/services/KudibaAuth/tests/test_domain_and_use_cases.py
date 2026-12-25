@@ -117,6 +117,45 @@ class MockUserRepository(IUserRepository):
         user.password_hash = password_hash
         return True
 
+    async def update_mfa_state(
+        self,
+        user_id: uuid.UUID,
+        mfa_enabled: bool,
+        mfa_secret_encrypted: Optional[str],
+        mfa_recovery_codes_hash: List[str],
+        mfa_verified_at: Optional[datetime],
+    ) -> bool:
+        user = self.users.get(user_id)
+        if not user:
+            return False
+        user.mfa_enabled = mfa_enabled
+        user.mfa_secret_encrypted = mfa_secret_encrypted
+        user.mfa_recovery_codes_hash = list(mfa_recovery_codes_hash)
+        user.mfa_verified_at = mfa_verified_at
+        return True
+
+    async def anonymize_user(
+        self,
+        user_id: uuid.UUID,
+        anonymized_email: str,
+        anonymized_name: str,
+        actor_user_id: uuid.UUID,
+        anonymized_at: datetime,
+    ) -> bool:
+        user = self.users.get(user_id)
+        if not user:
+            return False
+        user.email = Email(anonymized_email)
+        user.full_name = anonymized_name
+        user.phone_number = None
+        user.is_active = False
+        user.mfa_enabled = False
+        user.mfa_secret_encrypted = None
+        user.mfa_recovery_codes_hash = []
+        user.anonymized_at = anonymized_at
+        user.anonymized_by = actor_user_id
+        return True
+
 
 class MockTenantRepository(ITenantRepository):
     def __init__(self):

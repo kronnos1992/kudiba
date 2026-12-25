@@ -4,6 +4,14 @@ use std::time::Duration;
 const DEVELOPMENT_INTERNAL_GATEWAY_SECRET: &str =
     "kudiba_internal_gateway_secret_development_key_change_in_production_2026";
 
+fn redis_password_validation_error(password: &str, is_production: bool) -> Option<&'static str> {
+    if is_production && password.trim().len() < 16 {
+        Some("Production REDIS_PASSWORD must be configured with at least 16 characters.")
+    } else {
+        None
+    }
+}
+
 fn gateway_secret_validation_error(secret: &str, is_production: bool) -> Option<&'static str> {
     if is_production && (secret == DEVELOPMENT_INTERNAL_GATEWAY_SECRET || secret.len() < 32) {
         Some(
@@ -82,6 +90,11 @@ impl Config {
         let redis_port = env::var("REDIS_PORT").unwrap_or_else(|_| "6379".to_string());
         let redis_password = env::var("REDIS_PASSWORD").unwrap_or_default();
         let redis_db = env::var("REDIS_DB").unwrap_or_else(|_| "0".to_string());
+        let is_production_env =
+            env_mode.eq_ignore_ascii_case("production") || env_mode.eq_ignore_ascii_case("prod");
+        if let Some(message) = redis_password_validation_error(&redis_password, is_production_env) {
+            panic!("{message}");
+        }
 
         let redis_url = if redis_password.is_empty() {
             format!("redis://{}:{}/{}", redis_host, redis_port, redis_db)
@@ -302,7 +315,18 @@ fn host_from_url(var: &str, default_port: u16) -> Option<(String, u16)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{gateway_secret_validation_error, DEVELOPMENT_INTERNAL_GATEWAY_SECRET};
+    use super::{
+        gateway_secret_validation_error, redis_password_validation_error,
+        DEVELOPMENT_INTERNAL_GATEWAY_SECRET,
+    };
+
+    #[test]
+    fn production_requires_strong_redis_password() {
+        assert!(redis_password_validation_error("", true).is_some());
+        assert!(redis_password_validation_error("short", true).is_some());
+        assert!(redis_password_validation_error("strong-redis-secret-16+", true).is_none());
+        assert!(redis_password_validation_error("", false).is_none());
+    }
 
     #[test]
     fn production_rejects_the_development_gateway_secret() {

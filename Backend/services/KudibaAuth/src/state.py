@@ -8,7 +8,9 @@ from src.application.commands import (
     CreateRoleUseCase,
     DeleteRoleUseCase,
     InviteUserUseCase,
+    ManageMfaUseCase,
     ManagePasswordUseCase,
+    ManagePrivacyUseCase,
     LogoutUserUseCase,
     RemoveMemberUseCase,
     ResetRolePermissionsUseCase,
@@ -42,6 +44,7 @@ from src.infrastructure.persistence.user_repository import SqlAlchemyUserReposit
 from src.infrastructure.persistence.user_tenant_repository import SqlAlchemyUserTenantRepository
 from src.infrastructure.security.argon2_hasher import Argon2PasswordHasher
 from src.infrastructure.security.jwt_service import JwtTokenService
+from src.infrastructure.security.totp_service import TotpService
 
 
 @dataclass
@@ -62,7 +65,9 @@ class AppState:
     logout_user: LogoutUserUseCase
     switch_tenant: SwitchTenantUseCase
     invite_user: InviteUserUseCase
+    manage_mfa: ManageMfaUseCase
     manage_password: ManagePasswordUseCase
+    manage_privacy: ManagePrivacyUseCase
     update_user_roles: UpdateUserRolesUseCase
     update_member_status: UpdateMemberStatusUseCase
     remove_member: RemoveMemberUseCase
@@ -105,6 +110,10 @@ def create_app_state(config: Settings, session_factory: async_sessionmaker[Async
         algorithm=config.jwt_algorithm,
         default_access_expiration_minutes=config.jwt_access_expiration_minutes,
     )
+    totp_service = TotpService(
+        encryption_key=config.mfa_encryption_key or config.backup_encryption_key,
+        fallback_secret=config.jwt_secret,
+    )
     cache = RedisCacheService(config.redis_url)
     security_policy = AccountSecurityPolicy(
         max_login_attempts=config.max_login_attempts,
@@ -123,6 +132,7 @@ def create_app_state(config: Settings, session_factory: async_sessionmaker[Async
         audit_repo=audit_repo,
         security_policy=security_policy,
         refresh_token_days=config.refresh_token_expiration_days,
+        totp_service=totp_service,
     )
 
     rotate_refresh_token = RotateRefreshTokenUseCase(
@@ -162,6 +172,23 @@ def create_app_state(config: Settings, session_factory: async_sessionmaker[Async
         password_hasher=hasher,
         audit_repo=audit_repo,
         role_repo=role_repo,
+    )
+
+    manage_mfa = ManageMfaUseCase(
+        uow_factory=uow_factory,
+        user_repo=user_repo,
+        password_hasher=hasher,
+        totp_service=totp_service,
+        audit_repo=audit_repo,
+    )
+
+    manage_privacy = ManagePrivacyUseCase(
+        uow_factory=uow_factory,
+        user_repo=user_repo,
+        user_tenant_repo=user_tenant_repo,
+        tenant_repo=tenant_repo,
+        refresh_token_repo=refresh_token_repo,
+        audit_repo=audit_repo,
     )
 
     manage_password = ManagePasswordUseCase(
@@ -261,7 +288,9 @@ def create_app_state(config: Settings, session_factory: async_sessionmaker[Async
         logout_user=logout_user,
         switch_tenant=switch_tenant,
         invite_user=invite_user,
+        manage_mfa=manage_mfa,
         manage_password=manage_password,
+        manage_privacy=manage_privacy,
         update_user_roles=update_user_roles,
         update_member_status=update_member_status,
         remove_member=remove_member,

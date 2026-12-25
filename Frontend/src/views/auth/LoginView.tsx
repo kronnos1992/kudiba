@@ -35,6 +35,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [mfaStepRequired, setMfaStepRequired] = useState(false);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +67,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
     setLoading(true);
 
     try {
-      const response = await authApi.login({ email, password });
+      const response = await authApi.login({
+        email,
+        password,
+        totp_code: mfaStepRequired && !useRecoveryCode && totpCode.trim() ? totpCode.trim() : undefined,
+        recovery_code: mfaStepRequired && useRecoveryCode && recoveryCode.trim() ? recoveryCode.trim() : undefined,
+      });
       setSession(response);
     } catch (err: unknown) {
       const data =
@@ -77,7 +86,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
           : undefined;
       const errorMsg = data?.data?.detail;
 
-      if (data?.status === 423 && data?.data?.code === 'ACCOUNT_LOCKED') {
+      if (data?.data?.code === 'MFA_REQUIRED') {
+        setMfaStepRequired(true);
+        setError('Introduza o código de 6 dígitos da sua aplicação autenticadora (2FA).');
+      } else if (data?.status === 423 && data?.data?.code === 'ACCOUNT_LOCKED') {
         const seconds =
           typeof data.data.retry_after_seconds === 'number' && data.data.retry_after_seconds > 0
             ? data.data.retry_after_seconds
@@ -355,6 +367,45 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding }) => {
                   </button>
                 </div>
               </div>
+
+              {mfaStepRequired && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                  <div className="mb-2 flex items-center justify-between">
+                    <label
+                      htmlFor="login-mfa-code"
+                      className="block text-sm font-semibold text-emerald-900 dark:text-emerald-200"
+                    >
+                      {useRecoveryCode ? 'Código de recuperação 2FA' : 'Código autenticador (6 dígitos)'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUseRecoveryCode((prev) => !prev);
+                        setTotpCode('');
+                        setRecoveryCode('');
+                      }}
+                      className="text-xs font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-900 dark:text-emerald-400"
+                    >
+                      {useRecoveryCode ? 'Usar código TOTP' : 'Usar código de recuperação'}
+                    </button>
+                  </div>
+                  <input
+                    id="login-mfa-code"
+                    type="text"
+                    inputMode={useRecoveryCode ? 'text' : 'numeric'}
+                    autoComplete="one-time-code"
+                    value={useRecoveryCode ? recoveryCode : totpCode}
+                    onChange={(event) =>
+                      useRecoveryCode
+                        ? setRecoveryCode(event.target.value)
+                        : setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                    }
+                    required
+                    placeholder={useRecoveryCode ? 'XXXX-XXXX' : '000000'}
+                    className="w-full rounded-xl border border-emerald-300 bg-white px-4 py-3 text-center font-mono text-base tracking-[0.25em] text-slate-900 outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/15 dark:border-emerald-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"

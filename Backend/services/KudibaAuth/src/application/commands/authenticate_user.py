@@ -7,11 +7,14 @@ from src.application.dto import (
     TenantSummaryDto,
     UserSummaryDto,
 )
+from typing import Optional
 from src.domain.error import (
     AccountInactiveError,
     AccountLockedError,
     InvalidCredentialsError,
+    InvalidMfaCodeError,
     LicenseExpiredError,
+    MfaRequiredError,
     TenantAccessForbiddenError,
 )
 from src.domain.entities.refresh_token import RefreshToken
@@ -47,6 +50,7 @@ class AuthenticateUserUseCase:
         audit_repo: IAuditRepository,
         security_policy: AccountSecurityPolicy,
         refresh_token_days: int = 7,
+        totp_service=None,
     ):
         self.uow_factory = uow_factory
         self.user_repo = user_repo
@@ -58,6 +62,7 @@ class AuthenticateUserUseCase:
         self.audit_repo = audit_repo
         self.security_policy = security_policy
         self.refresh_token_days = refresh_token_days
+        self.totp_service = totp_service
 
     async def execute(self, cmd: AuthenticateUserCommand) -> AuthenticationResult:
         now = datetime.now(timezone.utc)
@@ -118,7 +123,40 @@ class AuthenticateUserUseCase:
                     raise AccountLockedError(minutes_remaining=self.security_policy.lockout_minutes)
                 raise InvalidCredentialsError()
 
-            # 4. Sucesso: Reseta tentativas
+            # 4. Verificação MFA (2FA TOTP / código de recuperação)
+            mfa_verified = False
+            if user.mfa_enabled and user.mfa_secret_encrypted and self.totp_service is not None:
+                if not cmd.totp_code and not cmd.recovery_code:
+                    raise MfaRequiredError()
+                secret = self.totp_service.decrypt_secret(user.id, user.mfa_secret_encrypted)
+                if cmd.totp_code:
+                    mfa_verified = self.totp_service.verify_code(secret, cmd.totp_code)
+                elif cmd.recovery_code:
+                    matched, remaining_hashes = self.totp_service.consume_recovery_code(
+                        user.id, cmd.recovery_code, list(user.mfa_recovery_codes_hash)
+                    )
+                    if matched:
+                        mfa_verified = True
+                        await self.user_repo.update_mfa_state(
+                            user_id=user.id,
+                            mfa_enabled=True,
+                            mfa_secret_encrypted=user.mfa_secret_encrypted,
+                            mfa_recovery_codes_hash=remaining_hashes,
+                            mfa_verified_at=user.mfa_verified_at,
+                        )
+                if not mfa_verified:
+                    await self.audit_repo.record_event(
+                        action="MFA_FAILED",
+                        user_id=user.id,
+                        email_attempted=email_vo.value,
+                        ip_address=cmd.ip_address,
+                        user_agent=cmd.user_agent,
+                        details={"method": "totp" if cmd.totp_code else "recovery_code"},
+                    )
+                    await uow.commit()
+                    raise InvalidMfaCodeError()
+
+            # 4b. Sucesso: Reseta tentativas
             user.reset_failed_logins()
             await self.user_repo.update_login_state(user)
 
@@ -205,7 +243,11 @@ class AuthenticateUserUseCase:
                 email_attempted=email_vo.value,
                 ip_address=cmd.ip_address,
                 user_agent=cmd.user_agent,
-                details={"roles": roles, "branch_id": str(branch_id) if branch_id else None},
+                details={
+                    "roles": roles,
+                    "branch_id": str(branch_id) if branch_id else None,
+                    "mfa_verified": mfa_verified,
+                },
             )
 
             from src.application.queries.get_tenant_settings import build_tenant_summary_dto
@@ -237,6 +279,7 @@ class AuthenticateUserUseCase:
                     email=user.email.value,
                     full_name=user.full_name,
                     is_superadmin=user.is_superadmin,
+                    mfa_enabled=user.mfa_enabled,
                 ),
                 active_tenant=build_tenant_summary_dto(
                     tenant=tenant,

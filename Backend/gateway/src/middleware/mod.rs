@@ -6,6 +6,7 @@ pub mod contingency;
 pub mod correlation;
 pub mod idempotency;
 pub mod ratelimit;
+pub mod security_headers;
 pub mod tenant;
 
 /// Headers que só podem ser definidos pelo gateway ou pelo próprio serviço.

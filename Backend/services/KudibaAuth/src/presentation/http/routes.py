@@ -46,6 +46,26 @@ from src.presentation.http.deps import (
 class LoginHttpRequest(BaseModel):
     email: EmailStr = Field(..., description="E-mail de autenticação")
     password: str = Field(..., min_length=6, max_length=1024, description="Palavra-passe")
+    totp_code: Optional[str] = Field(None, min_length=6, max_length=12, description="Código 2FA TOTP de 6 dígitos")
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=32, description="Código de recuperação 2FA")
+
+
+class MfaConfirmHttpRequest(BaseModel):
+    totp_code: str = Field(..., min_length=6, max_length=12)
+
+
+class MfaDisableHttpRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=1024)
+    totp_code: Optional[str] = Field(None, min_length=6, max_length=12)
+    recovery_code: Optional[str] = Field(None, min_length=6, max_length=32)
+
+
+class AnonymizeUserHttpRequest(BaseModel):
+    reason: str = Field(
+        default="Pedido do titular (Lei n.º 22/11 — APD)",
+        min_length=3,
+        max_length=250,
+    )
 
 
 class RefreshHttpRequest(BaseModel):
@@ -237,6 +257,44 @@ def _ensure_platform_admin(ctx: SecurityContext) -> None:
         )
 
 
+def _cookie_security_flags(request: Request, app_state) -> tuple[bool, str, int]:
+    is_production = (app_state.config.environment or "").lower() in {"prod", "production"}
+    is_secure = (
+        is_production
+        or request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto") == "https"
+    )
+    samesite = (getattr(app_state.config, "cookie_samesite", "strict") or "strict").lower()
+    if samesite not in {"strict", "lax", "none"}:
+        samesite = "strict"
+    max_age = int(getattr(app_state.config, "refresh_token_expiration_days", 7)) * 24 * 3600
+    return is_secure, samesite, max_age
+
+
+def _set_refresh_cookie(response: Response, request: Request, app_state, refresh_token: str) -> None:
+    is_secure, samesite, max_age = _cookie_security_flags(request, app_state)
+    response.set_cookie(
+        key="refresh_token",
+        value=refresh_token,
+        max_age=max_age,
+        httponly=True,
+        secure=is_secure,
+        samesite=samesite,
+        path="/api/v1/auth",
+    )
+
+
+def _clear_refresh_cookie(response: Response, request: Request, app_state) -> None:
+    is_secure, samesite, _ = _cookie_security_flags(request, app_state)
+    response.delete_cookie(
+        key="refresh_token",
+        path="/api/v1/auth",
+        httponly=True,
+        secure=is_secure,
+        samesite=samesite,
+    )
+
+
 def create_auth_router() -> APIRouter:
     router = APIRouter(tags=["Kudiba Auth & Identity"])
 
@@ -252,19 +310,12 @@ def create_auth_router() -> APIRouter:
             password=req.password,
             ip_address=extract_client_ip(request),
             user_agent=request.headers.get("User-Agent"),
+            totp_code=req.totp_code,
+            recovery_code=req.recovery_code,
         )
         res = await app_state.authenticate_user.execute(cmd)
         if getattr(res, "refresh_token", None):
-            is_secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-            response.set_cookie(
-                key="refresh_token",
-                value=res.refresh_token,
-                max_age=30 * 24 * 3600,
-                httponly=True,
-                secure=is_secure,
-                samesite="lax",
-                path="/api/v1/auth",
-            )
+            _set_refresh_cookie(response, request, app_state, res.refresh_token)
         return res
 
     @router.post(
@@ -287,16 +338,7 @@ def create_auth_router() -> APIRouter:
         )
         res = await app_state.rotate_refresh_token.execute(cmd)
         if getattr(res, "refresh_token", None):
-            is_secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-            response.set_cookie(
-                key="refresh_token",
-                value=res.refresh_token,
-                max_age=30 * 24 * 3600,
-                httponly=True,
-                secure=is_secure,
-                samesite="lax",
-                path="/api/v1/auth",
-            )
+            _set_refresh_cookie(response, request, app_state, res.refresh_token)
         return res
 
     @router.post(
@@ -333,7 +375,7 @@ def create_auth_router() -> APIRouter:
             ip_address=extract_client_ip(request),
         )
         await app_state.logout_user.execute(cmd)
-        response.delete_cookie(key="refresh_token", path="/api/v1/auth")
+        _clear_refresh_cookie(response, request, app_state)
 
     @router.post(
         "/switch-tenant",
@@ -343,6 +385,7 @@ def create_auth_router() -> APIRouter:
     async def switch_tenant(
         req: SwitchTenantHttpRequest,
         request: Request,
+        response: Response,
         ctx: SecurityContext = Depends(get_security_context),
     ):
         app_state = get_app_state(request)
@@ -353,7 +396,91 @@ def create_auth_router() -> APIRouter:
             ip_address=extract_client_ip(request),
             user_agent=request.headers.get("User-Agent"),
         )
-        return await app_state.switch_tenant.execute(cmd)
+        res = await app_state.switch_tenant.execute(cmd)
+        if getattr(res, "refresh_token", None):
+            _set_refresh_cookie(response, request, app_state, res.refresh_token)
+        return res
+
+    @router.get("/mfa/status", summary="Estado 2FA (TOTP) do utilizador activo")
+    async def mfa_status(
+        request: Request,
+        ctx: SecurityContext = Depends(get_security_context),
+    ):
+        app_state = get_app_state(request)
+        return await app_state.manage_mfa.get_status(ctx.user_id)
+
+    @router.post("/mfa/setup", summary="Iniciar configuração 2FA (TOTP)")
+    async def mfa_setup(
+        request: Request,
+        ctx: SecurityContext = Depends(get_security_context),
+    ):
+        app_state = get_app_state(request)
+        return await app_state.manage_mfa.begin_setup(
+            user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            ip_address=extract_client_ip(request),
+            user_agent=request.headers.get("User-Agent"),
+        )
+
+    @router.post("/mfa/confirm", summary="Confirmar e activar 2FA (TOTP)")
+    async def mfa_confirm(
+        req: MfaConfirmHttpRequest,
+        request: Request,
+        ctx: SecurityContext = Depends(get_security_context),
+    ):
+        app_state = get_app_state(request)
+        return await app_state.manage_mfa.confirm_setup(
+            user_id=ctx.user_id,
+            totp_code=req.totp_code,
+            tenant_id=ctx.tenant_id,
+            ip_address=extract_client_ip(request),
+            user_agent=request.headers.get("User-Agent"),
+        )
+
+    @router.post("/mfa/disable", summary="Desactivar 2FA (TOTP)")
+    async def mfa_disable(
+        req: MfaDisableHttpRequest,
+        request: Request,
+        ctx: SecurityContext = Depends(get_security_context),
+    ):
+        app_state = get_app_state(request)
+        return await app_state.manage_mfa.disable(
+            user_id=ctx.user_id,
+            current_password=req.current_password,
+            totp_code=req.totp_code,
+            recovery_code=req.recovery_code,
+            tenant_id=ctx.tenant_id,
+            ip_address=extract_client_ip(request),
+            user_agent=request.headers.get("User-Agent"),
+        )
+
+    @router.get("/privacy/my-data", summary="Exportação de dados pessoais do titular (Lei n.º 22/11 — APD)")
+    async def export_my_privacy_data(
+        request: Request,
+        ctx: SecurityContext = Depends(get_security_context),
+    ):
+        app_state = get_app_state(request)
+        return await app_state.manage_privacy.export_my_data(ctx.user_id)
+
+    @router.post(
+        "/privacy/users/{user_id}/anonymize",
+        summary="Anonimizar titular de dados preservando retenção fiscal AGT de 5 anos (Lei n.º 22/11)",
+    )
+    async def anonymize_user_privacy(
+        user_id: uuid.UUID,
+        req: AnonymizeUserHttpRequest,
+        request: Request,
+        ctx: SecurityContext = Depends(require_permission("users:manage")),
+    ):
+        app_state = get_app_state(request)
+        return await app_state.manage_privacy.anonymize_user(
+            target_user_id=user_id,
+            actor_user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            reason=req.reason,
+            ip_address=extract_client_ip(request),
+            user_agent=request.headers.get("User-Agent"),
+        )
 
     @router.get(
         "/me",

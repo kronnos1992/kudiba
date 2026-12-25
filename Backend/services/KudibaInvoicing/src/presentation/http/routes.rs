@@ -4258,41 +4258,67 @@ async fn agt_callback_probe_handler() -> Json<serde_json::Value> {
     }))
 }
 
+fn validate_agt_callback_auth(
+    is_production: bool,
+    expected_token: Option<&str>,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Result<(), (StatusCode, &'static str)> {
+    let expected = match expected_token.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(token) => token,
+        None if is_production => {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Callback AGT desactivado em produção: AGT_CALLBACK_TOKEN não configurado.",
+            ));
+        }
+        None => return Ok(()),
+    };
+
+    let provided = headers
+        .get("X-AGT-Callback-Token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            if is_production {
+                None
+            } else {
+                query_token.map(str::trim).filter(|s| !s.is_empty())
+            }
+        });
+
+    if provided.is_some_and(|token| constant_time_str_eq(expected, token)) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::UNAUTHORIZED,
+            "Token de autenticação do callback AGT ausente ou inválido.",
+        ))
+    }
+}
+
 async fn agt_callback_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<AgtCallbackQuery>,
     body: String,
 ) -> Response {
-    if let Some(expected_token) = state.config.agt_callback_token.as_deref() {
-        let provided = headers
-            .get("X-AGT-Callback-Token")
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                headers
-                    .get(axum::http::header::AUTHORIZATION)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.strip_prefix("Bearer "))
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-            })
-            .or_else(|| {
-                query
-                    .token
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-            });
-
-        if !provided.is_some_and(|token| constant_time_str_eq(expected_token, token)) {
-            return ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                "Token de autenticação do callback AGT ausente ou inválido.",
-            )
-            .into_response();
-        }
+    if let Err((status, message)) = validate_agt_callback_auth(
+        state.config.is_production(),
+        state.config.agt_callback_token.as_deref(),
+        &headers,
+        query.token.as_deref(),
+    ) {
+        return ApiError::new(status, message).into_response();
     }
 
     match state.sync_agt.process_agt_callback(&body).await {
@@ -6568,5 +6594,37 @@ mod authorization_tests {
 
         let res = check_cashier_and_session_security(&headers, &mut cmd);
         assert!(res.is_ok());
+    }
+
+    #[test]
+    fn agt_callback_fails_closed_in_production_without_token() {
+        let headers = HeaderMap::new();
+        let res = validate_agt_callback_auth(true, None, &headers, None);
+        assert_eq!(res.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[test]
+    fn agt_callback_rejects_query_token_in_production_and_accepts_header() {
+        let headers = HeaderMap::new();
+        let res_query = validate_agt_callback_auth(
+            true,
+            Some("super-secret-callback-token"),
+            &headers,
+            Some("super-secret-callback-token"),
+        );
+        assert_eq!(res_query.unwrap_err().0, StatusCode::UNAUTHORIZED);
+
+        let mut header_ok = HeaderMap::new();
+        header_ok.insert(
+            "X-AGT-Callback-Token",
+            "super-secret-callback-token".parse().unwrap(),
+        );
+        assert!(validate_agt_callback_auth(
+            true,
+            Some("super-secret-callback-token"),
+            &header_ok,
+            None,
+        )
+        .is_ok());
     }
 }

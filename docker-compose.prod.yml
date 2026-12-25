@@ -1,0 +1,67 @@
+services:
+  gateway:
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - GATEWAY_ENV=production
+      - ENVIRONMENT=production
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS must be set in production}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in production}
+      - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be set in production}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set in production}
+
+  invoicing:
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - ENVIRONMENT=production
+      - AGT_KEY_ENCRYPTION_KEY=${AGT_KEY_ENCRYPTION_KEY:?AGT_KEY_ENCRYPTION_KEY must be set in production}
+      - AGT_CALLBACK_TOKEN=${AGT_CALLBACK_TOKEN:?AGT_CALLBACK_TOKEN must be set in production}
+      - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be set in production}
+      - ENFORCE_GATEWAY_SIGNATURE=1
+
+  auth:
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - ENVIRONMENT=production
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in production}
+      - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be set in production}
+      - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:?BACKUP_ENCRYPTION_KEY must be set in production}
+      - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY must be set in production}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS must be set in production}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in production}@gateway-redis:6379/0
+      - ENFORCE_GATEWAY_SIGNATURE=1
+      - BOOTSTRAP_SYSADMIN_ENABLED=false
+
+  frontend:
+    security_opt:
+      - no-new-privileges:true
+
+  gateway-redis:
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set in production}
+    ports: !reset []
+
+  postgres:
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in production}
+      - KUDIBA_APP_PASSWORD=${KUDIBA_APP_PASSWORD:?KUDIBA_APP_PASSWORD must be set in production}
+    ports: !reset []
+
+  rabbitmq:
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER must be set in production}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS must be set in production}
+    ports: !reset []
+
+  kafka:
+    security_opt:
+      - no-new-privileges:true
+    ports: !reset []

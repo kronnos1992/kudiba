@@ -88,6 +88,9 @@ fi
 # 3. Inicialização do schema de identidade e RBAC no banco 'kudiba_auth'
 echo "Aplicando schema de autenticação no banco 'kudiba_auth'..."
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_auth" -f $SQL_DIR/02-auth-schema.sql
+if [ -f "$SQL_DIR/45-security-mfa-privacy.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_auth" -f "$SQL_DIR/45-security-mfa-privacy.sql"
+fi
 
 # 4. Inicialização do schema de inventário no banco 'kudiba_inventory'
 echo "Aplicando schema de inventário no banco 'kudiba_inventory'..."
@@ -305,6 +308,9 @@ if [ -f "$SQL_DIR/44-crm-campaigns-commissions.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/44-crm-campaigns-commissions.sql"
 fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/02-auth-schema.sql
+if [ -f "$SQL_DIR/45-security-mfa-privacy.sql" ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$SQL_DIR/45-security-mfa-privacy.sql"
+fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/04-inventory-schema.sql
 if [ -f $SQL_DIR/35-purchases-and-internal-logistics.sql ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f $SQL_DIR/35-purchases-and-internal-logistics.sql

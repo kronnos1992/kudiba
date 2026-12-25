@@ -28,11 +28,23 @@ def test_production_requires_strong_jwt_secret_and_explicit_origins():
         environment="production",
         jwt_secret="production-test-secret-with-at-least-32-bytes",
         internal_gateway_secret="explicit-gateway-secret-with-at-least-32-bytes",
+        backup_encryption_key="explicit-backup-encryption-key-with-at-least-32-bytes",
         database_url="postgresql+asyncpg://auth:secret@db.internal:5432/kudiba_auth",
         redis_url="redis://redis.internal:6379/0",
         cors_allowed_origins=["https://app.example.ao"],
     )
     assert settings.environment == "production"
+
+    with pytest.raises(ValidationError, match="BACKUP_ENCRYPTION_KEY"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret="production-test-secret-with-at-least-32-bytes",
+            internal_gateway_secret="explicit-gateway-secret-with-at-least-32-bytes",
+            database_url="postgresql+asyncpg://auth:secret@db.internal:5432/kudiba_auth",
+            redis_url="redis://redis.internal:6379/0",
+            cors_allowed_origins=["https://app.example.ao"],
+        )
 
     with pytest.raises(ValidationError, match="DATABASE_URL and REDIS_URL"):
         Settings(
@@ -40,6 +52,7 @@ def test_production_requires_strong_jwt_secret_and_explicit_origins():
             environment="production",
             internal_gateway_secret="explicit-gateway-secret-with-at-least-32-bytes",
             jwt_secret="production-test-secret-with-at-least-32-bytes",
+            backup_encryption_key="explicit-backup-encryption-key-with-at-least-32-bytes",
             cors_allowed_origins=["https://app.example.ao"],
         )
 

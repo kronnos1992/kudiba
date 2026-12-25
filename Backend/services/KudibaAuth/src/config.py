@@ -27,6 +27,9 @@ class Settings(BaseSettings):
 
     backup_storage_dir: str = "./backups"
     backup_encryption_key: str = ""
+    mfa_encryption_key: str = ""
+    require_mfa_for_admins: bool = False
+    cookie_samesite: str = "strict"
     backup_schedule_enabled: bool = True
     backup_schedule_interval_hours: int = 24
     backup_schedule_initial_delay_minutes: int = 10
@@ -96,6 +99,10 @@ class Settings(BaseSettings):
         if self.environment.lower() in {"prod", "production"}:
             if self.jwt_secret == _DEVELOPMENT_JWT_SECRET or len(self.jwt_secret.encode("utf-8")) < 32:
                 raise ValueError("Production requires a JWT_SECRET with at least 32 bytes.")
+            if not self.backup_encryption_key.strip() or len(self.backup_encryption_key.strip().encode("utf-8")) < 32:
+                raise ValueError("Production requires an explicit BACKUP_ENCRYPTION_KEY with at least 32 bytes.")
+            if self.backup_encryption_key.strip() == self.jwt_secret:
+                raise ValueError("BACKUP_ENCRYPTION_KEY must be distinct from JWT_SECRET in production.")
             if self.database_url in _DEVELOPMENT_DATABASE_URLS or self.redis_url in _DEVELOPMENT_REDIS_URLS:
                 raise ValueError("Production requires explicit DATABASE_URL and REDIS_URL values.")
             if (

@@ -13,6 +13,16 @@ class InvalidCredentialsError(DomainError):
         super().__init__(message, code="INVALID_CREDENTIALS")
 
 
+class MfaRequiredError(DomainError):
+    def __init__(self, message: str = "Autenticação de dois factores (2FA) obrigatória. Introduza o código TOTP."):
+        super().__init__(message, code="MFA_REQUIRED")
+
+
+class InvalidMfaCodeError(DomainError):
+    def __init__(self, message: str = "Código de verificação 2FA inválido ou expirado."):
+        super().__init__(message, code="INVALID_MFA_CODE")
+
+
 class AccountLockedError(DomainError):
     def __init__(self, minutes_remaining: int, retry_after_seconds: int | None = None):
         super().__init__(

@@ -127,3 +127,98 @@ jobs:
         working-directory: Backend/services/KudibaPayroll
         run: |
           PYTHONPATH=. python -m pytest tests/ -q
+
+  kudiba-integrations-tests:
+    name: KudibaIntegrations (Python) - Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: Backend/services/KudibaIntegrations
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+
+      - name: Run pytest
+        working-directory: Backend/services/KudibaIntegrations
+        run: |
+          PYTHONPATH=. python -m pytest tests/ -q
+
+  kudiba-backoffice-tests:
+    name: KudibaBackoffice (Python) - Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: Backend/services/KudibaBackoffice
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+
+      - name: Run pytest
+        working-directory: Backend/services/KudibaBackoffice
+        run: |
+          PYTHONPATH=. python -m pytest tests/ -q
+
+  security-audit:
+    name: Security - Secrets & Dependency Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Frontend npm audit (high/critical)
+        continue-on-error: true
+        run: npm --prefix Frontend audit --omit=dev --audit-level=high
+
+      - name: Rust cargo-audit
+        continue-on-error: true
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          cargo-lock: Backend/Cargo.lock
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python pip-audit
+        continue-on-error: true
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          for svc in KudibaAuth KudibaPayroll KudibaIntegrations KudibaBackoffice; do
+            echo "=== Auditing $svc ==="
+            pip-audit -r <(python -c "import tomllib; print('\n'.join(tomllib.load(open('Backend/services/$svc/pyproject.toml','rb'))['project']['dependencies']))") || true
+          done
