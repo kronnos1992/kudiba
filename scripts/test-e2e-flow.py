@@ -196,12 +196,28 @@ def main():
         print(f"{RED}FALHA{RESET}\n    Erro: {e}")
         sys.exit(1)
 
-    # 5. Entrada de Stock / Compra Inicial
+    # 6. Entrada de Stock / Compra Inicial
     print(f"[{BOLD}6/11{RESET}] Registando compra de stock (+100 unidades)...", end=" ")
     try:
+        supplier_res = api_request(
+            "POST",
+            "/api/v1/inventory/entities",
+            token=token,
+            body={
+                "entity_type": "SUPPLIER",
+                "tax_id": f"541{test_suffix:05d}99",
+                "tax_id_kind": "LEGAL_ENTITY",
+                "name": f"Fornecedor E2E {test_suffix}",
+                "country_code": "AO",
+                "city": "Luanda",
+            },
+            expected_status=201,
+        )
+        supplier_id = supplier_res.get("id")
         purchase_payload = {
             "warehouse_id": warehouse_id,
             "product_id": product_id,
+            "supplier_id": supplier_id,
             "quantity": "100.00",
             "unit_cost": "1500.00",
             "document_ref": f"COMPRA-{test_suffix}",
@@ -219,9 +235,21 @@ def main():
         print(f"{RED}FALHA{RESET}\n    Erro: {e}")
         sys.exit(1)
 
-    # 6. Emissão de Fatura Fiscal no KudibaInvoicing
+    # 7. Emissão de Fatura Fiscal no KudibaInvoicing
     print(f"[{BOLD}7/11{RESET}] Emitindo Fatura FT de 10 unidades via KudibaInvoicing...", end=" ")
     try:
+        regime_info = api_request("GET", f"/api/v1/fiscal/tax-regime/{TENANT_ID}", token=token, expected_status=200)
+        allowed_rates = regime_info.get("allowedRates") or []
+        use_vat = any(abs(float(r) - 14.0) < 0.01 for r in allowed_rates)
+        line_payload = {
+            "productCode": prod_code,
+            "description": f"Produto Físico E2E Teste {test_suffix}",
+            "quantity": 10.0,
+            "unitPrice": 2500.0,
+            "taxRate": 14.0 if use_vat else 0.0,
+        }
+        if not use_vat:
+            line_payload["taxExemptionCode"] = "M02"
         invoice_payload = {
             "tenantId": TENANT_ID,
             "documentType": "FT",
@@ -233,20 +261,13 @@ def main():
             "customerCountry": "AO",
             "customerNif": "5000123456",
             "paymentMethods": ["NUMERARIO"],
-            "lines": [
-                {
-                    "productCode": prod_code,
-                    "description": f"Produto Físico E2E Teste {test_suffix}",
-                    "quantity": "10.00",
-                    "unitPrice": "2500.00",
-                    "taxRate": "14.00",
-                }
-            ],
+            "lines": [line_payload],
         }
         inv_res = api_request("POST", "/api/v1/fiscal/invoices", token=token, body=invoice_payload, expected_status=201)
         doc_num = inv_res.get("documentNumber")
         inv_id = inv_res.get("invoiceId")
-        print(f"{GREEN}OK ({doc_num} | Hash AGT gerado){RESET}")
+        inv_gross = f"{float(inv_res.get('grossTotal', 25000.0)):.2f}"
+        print(f"{GREEN}OK ({doc_num} | {inv_gross} AOA | Hash AGT gerado){RESET}")
     except Exception as e:
         print(f"{RED}FALHA{RESET}\n    Erro: {e}")
         sys.exit(1)
@@ -323,21 +344,27 @@ def main():
     # 9. Emissão de Recibo de Quitação RC na Tesouraria com Validação de Idempotência
     print(f"[{BOLD}10/11{RESET}] Emitindo Recibo RC com chave de Idempotência...", end=" ")
     try:
+        bank_accounts = api_request("GET", "/api/v1/treasury/bank-accounts", token=token, expected_status=200)
+        bank_account_id = (
+            bank_accounts[0]["id"]
+            if isinstance(bank_accounts, list) and bank_accounts
+            else "6c1282c3-1d67-42ed-85c4-17281fb4efb9"
+        )
         idemp_key = f"idemp-rc-{test_suffix}"
         receipt_payload = {
             "customer_id": "a0000000-0000-0000-0000-000000000001",
             "customer_name": "Cliente de Teste Integrado E2E",
             "customer_nif": "5000123456",
             "payment_method": "TRANSFERENCIA",
-            "bank_account_id": "6c1282c3-1d67-42ed-85c4-17281fb4efb9",
-            "total_amount": "28500.00",
+            "bank_account_id": bank_account_id,
+            "total_amount": inv_gross,
             "currency": "AOA",
             "notes": f"Quitação E2E da fatura {doc_num}",
             "lines": [
                 {
                     "invoice_id": str(inv_id),
                     "invoice_number": doc_num,
-                    "amount_settled": "28500.00",
+                    "amount_settled": inv_gross,
                 }
             ],
         }
