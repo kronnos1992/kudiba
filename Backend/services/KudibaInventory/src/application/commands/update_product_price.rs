@@ -73,6 +73,22 @@ impl UpdateProductPriceCommand {
                 ));
             }
             product.cost_price = cost;
+            if product.is_stockable {
+                let total_on_hand: rust_decimal::Decimal = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(quantity_on_hand), 0) \
+                     FROM kudiba_inventory.stock_balances \
+                     WHERE tenant_id = $1 AND product_id = $2",
+                )
+                .bind(tenant_id)
+                .bind(product_id)
+                .fetch_one(session.connection())
+                .await
+                .unwrap_or(rust_decimal::Decimal::ZERO);
+
+                if total_on_hand <= rust_decimal::Decimal::ZERO || product.current_cmp.is_zero() {
+                    product.set_cmp(cost);
+                }
+            }
         }
 
         product.sale_price = req.sale_price;

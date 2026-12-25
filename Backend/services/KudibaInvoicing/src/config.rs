@@ -153,7 +153,7 @@ impl Config {
                 .ok()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+                .unwrap_or_else(|| "v1.0".to_string()),
             agt_worker_poll_interval_secs: env::var("AGT_WORKER_POLL_INTERVAL_SECS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())

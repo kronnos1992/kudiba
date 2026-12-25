@@ -31,6 +31,7 @@ import {
   Scale,
   Archive,
   FolderOpen,
+  Printer,
 } from 'lucide-react';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -39,30 +40,32 @@ import { useTableSort } from '../../hooks/useTableSort';
 import { useAuthStore } from '../../stores/authStore';
 import { authApi, TenantMember, InviteMemberPayload, RoleCatalogItem } from '../../api/auth';
 import { TenantBankAccount } from '../../types/auth';
-import { ElectronicInvoicingMode, invoicingApi } from '../../api/invoicing';
+import { invoicingApi } from '../../api/invoicing';
 import { toast } from '../../stores/toastStore';
 import { RolesManager } from './RolesManager';
 import { BackupManager } from './BackupManager';
 import { AuditAndActivitiesTab } from './AuditAndActivitiesTab';
 import { AgtTenantKeyCard } from './AgtTenantKeyCard';
-import { ElectronicInvoicingModeFields } from '../../components/fiscal/ElectronicInvoicingModeFields';
+import { HardwareBridgeSettingsTab } from './HardwareBridgeSettingsTab';
 import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
 
 const SchedulerView = lazy(() =>
   import('../scheduler/SchedulerView').then((m) => ({ default: m.SchedulerView }))
 );
 
-type SettingsTab =
+export type SettingsTab =
   | 'organization'
   | 'users'
   | 'certification'
   | 'series'
+  | 'hardware'
   | 'saft'
   | 'backups'
   | 'scheduler';
 
 interface SettingsViewProps {
   onOpenOnboarding?: () => void;
+  initialTab?: SettingsTab;
 }
 
 const ANGOLA_PROVINCES = [
@@ -137,10 +140,16 @@ const getIbanValidation = (iban: string) => {
   return null;
 };
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding, initialTab }) => {
   const queryClient = useQueryClient();
   const { activeTenant, activeBranch, user, updateActiveTenantSettings } = useAuthStore();
-  const [activeTab, setActiveTab] = useState<SettingsTab>('organization');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'organization');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [previewMode, setPreviewMode] = useState<'a4' | 'thermal'>('a4');
   const logoInputRef = useRef<HTMLInputElement>(null);
 
@@ -180,11 +189,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
     backup_retention_days: 30,
   });
   const [savingCompany, setSavingCompany] = useState(false);
-  const [electronicInvoicingMode, setElectronicInvoicingMode] =
-    useState<ElectronicInvoicingMode>('SAFT_ONLY');
-  const [feAdhesionDate, setFeAdhesionDate] = useState('');
-  const [agtPrivateKeyPem, setAgtPrivateKeyPem] = useState('');
-  const [agtKeyVersion, setAgtKeyVersion] = useState('1');
 
   // Branch Creation Modal State
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
@@ -219,8 +223,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
   // Series Form
   const [isSeriesModalOpen, setIsSeriesModalOpen] = useState(false);
   const [seriesForm, setSeriesForm] = useState({
+    documentType: 'FT',
     code: '2026-A',
     fiscal_year: new Date().getFullYear(),
+    registerWithAgt: true,
+    establishmentNumber: 'SEDE',
+    contingencyIndicator: 'N' as 'N' | 'C',
   });
 
   // Queries
@@ -243,22 +251,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
     enabled: Boolean(activeTenant?.id),
     retry: false,
   });
-
-  useEffect(() => {
-    if (agtModeConfig) {
-      setElectronicInvoicingMode(agtModeConfig.electronicInvoicingMode);
-      const isoMatch = agtModeConfig.feAdhesionDate
-        ? /^(\d{4}-\d{2}-\d{2})/.exec(agtModeConfig.feAdhesionDate)
-        : null;
-      setFeAdhesionDate(isoMatch ? isoMatch[1] : '');
-    }
-  }, [agtModeConfig]);
-
-  useEffect(() => {
-    if (agtTenantKey?.keyVersion) {
-      setAgtKeyVersion(agtTenantKey.keyVersion);
-    }
-  }, [agtTenantKey?.keyVersion]);
 
   useEffect(() => {
     const src = tenantSettings || activeTenant;
@@ -454,16 +446,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       toast.warning('O endereço e a cidade da sede são obrigatórios para documentos oficiais e SAF-T (AO).');
       return;
     }
-    if (
-      electronicInvoicingMode === 'FE_ENABLED' &&
-      !agtTenantKey?.configured &&
-      !agtPrivateKeyPem.trim()
-    ) {
-      toast.warning(
-        'Para ativar a Faturação Eletrónica (AGT), cole ou carregue a chave privada RSA do contribuinte.'
-      );
-      return;
-    }
 
     setSavingCompany(true);
     try {
@@ -518,32 +500,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
         });
       } catch {
         // Sincronização secundária silenciosa
-      }
-
-      const trimmedPrivateKey = agtPrivateKeyPem.trim();
-      const currentSavedDate = agtModeConfig?.feAdhesionDate
-        ? (/^(\d{4}-\d{2}-\d{2})/.exec(agtModeConfig.feAdhesionDate)?.[1] ?? '')
-        : '';
-      const modeChanged =
-        (agtModeConfig?.electronicInvoicingMode ?? 'SAFT_ONLY') !== electronicInvoicingMode;
-      const dateChanged = currentSavedDate !== feAdhesionDate.trim();
-
-      if (trimmedPrivateKey) {
-        await invoicingApi.saveAgtTenantKey({
-          privateKeyPem: trimmedPrivateKey,
-          keyVersion: agtKeyVersion.trim() || '1',
-        });
-        setAgtPrivateKeyPem('');
-      }
-
-      if (modeChanged || dateChanged || trimmedPrivateKey) {
-        await invoicingApi.updateAgtMode({
-          electronicInvoicingMode,
-          feAdhesionDate:
-            electronicInvoicingMode === 'FE_ENABLED'
-              ? feAdhesionDate.trim() || new Date().toISOString().slice(0, 10)
-              : feAdhesionDate.trim() || null,
-        });
       }
 
       updateActiveTenantSettings({
@@ -642,9 +598,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
 
   const createSeriesMutation = useMutation({
     mutationFn: invoicingApi.createSeries,
-    onSuccess: () => {
+    onSuccess: (_, payload) => {
       queryClient.invalidateQueries({ queryKey: ['invoicing_series'] });
+      queryClient.invalidateQueries({ queryKey: ['series'] });
       setIsSeriesModalOpen(false);
+      toast.success(`Série fiscal ${payload.documentType} ${payload.seriesCode} ativada.`);
+    },
+    onError: (err: any) => {
+      toast.error(
+        err?.response?.data?.detail ||
+          err?.response?.data?.error ||
+          err?.message ||
+          'Não foi possível criar a série fiscal.'
+      );
+    },
+  });
+
+  const requestAgtSeriesMutation = useMutation({
+    mutationFn: invoicingApi.requestAgtSeries,
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['invoicing_series'] });
+      queryClient.invalidateQueries({ queryKey: ['series'] });
+      setIsSeriesModalOpen(false);
+      toast.success(
+        `Série oficial AGT ${created.documentType} ${created.seriesCode} (${created.fiscalYear}) autorizada e ativada.`
+      );
+    },
+    onError: (err: any) => {
+      toast.error(
+        err?.response?.data?.detail ||
+          err?.response?.data?.error ||
+          err?.message ||
+          'Não foi possível solicitar a série oficial na AGT.'
+      );
     },
   });
 
@@ -778,6 +764,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
           >
             <FileText className="w-4 h-4" />
             Séries Fiscais ({seriesList.length})
+          </button>
+
+          <button
+            onClick={() => setActiveTab('hardware')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'hardware'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <Printer className="w-4 h-4" />
+            Impressora &amp; Agente POS
           </button>
 
           <button
@@ -1207,25 +1205,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                   3. Parâmetros Fiscais &amp; Menções nos Documentos
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Tipo de faturação (SAF-T AO vs. Faturação Eletrónica AGT), chave do contribuinte, regime de IVA, repartição fiscal e rodapé legal
+                  Regime de IVA, repartição fiscal, número de certificação e rodapé legal nos documentos
                 </p>
               </div>
 
-              <ElectronicInvoicingModeFields
-                mode={electronicInvoicingMode}
-                onModeChange={setElectronicInvoicingMode}
-                adhesionDate={feAdhesionDate}
-                onAdhesionDateChange={setFeAdhesionDate}
-                privateKeyPem={agtPrivateKeyPem}
-                onPrivateKeyPemChange={setAgtPrivateKeyPem}
-                keyVersion={agtKeyVersion}
-                onKeyVersionChange={setAgtKeyVersion}
-                keyConfigured={Boolean(agtTenantKey?.configured)}
-                configuredKeyVersion={agtTenantKey?.keyVersion}
-                configuredFingerprint={agtTenantKey?.keyFingerprintSha256}
-                configuredUpdatedAt={agtTenantKey?.updatedAt}
-                agtBasicAuthConfigured={Boolean(agtModeConfig?.agtBasicAuthConfigured)}
-              />
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      Modalidade AGT (DP n.º 71/25):
+                    </span>
+                    <StatusBadge
+                      status={agtModeConfig?.feEnabled ? 'ok' : 'acompanhar'}
+                      label={
+                        agtModeConfig?.feEnabled
+                          ? 'Faturação Eletrónica Ativa'
+                          : 'Regime Tradicional — SAF-T (AO)'
+                      }
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {agtTenantKey?.configured
+                      ? `Chave privada RSA do contribuinte configurada (v${agtTenantKey.keyVersion || '1'}).`
+                      : 'Chave privada RSA do contribuinte por configurar.'}{' '}
+                    A gestão do regime de Faturação Eletrónica e da chave RSA é feita no separador{' '}
+                    <strong>Certificação &amp; Chaves RSA</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('certification')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition"
+                >
+                  Configurar em Certificação &amp; Chaves RSA →
+                </button>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div>
@@ -2267,22 +2281,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       {/* TAB 4: SÉRIES FISCAIS */}
       {activeTab === 'series' && (
         <div className="space-y-4">
-          <GlassCard className="p-4 flex items-center justify-between">
+          <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Séries de Documentos Fiscais (Exercício 2026)
+                Séries de Documentos Fiscais (Exercício {new Date().getFullYear()})
               </h3>
               <p className="text-xs text-slate-500">
-                Séries devidamente registadas para garantia de cronologia estrita e sem quebras de numeração
+                {agtModeConfig?.feEnabled
+                  ? 'Modo Faturação Eletrónica ativo: solicite séries oficiais diretamente à AGT (solicitarSerie) ou registe séries existentes.'
+                  : 'Séries devidamente registadas para garantia de cronologia estrita e sem quebras de numeração'}
               </p>
             </div>
-            <button
-              onClick={() => setIsSeriesModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md transition"
-            >
-              <PlusCircle className="w-4 h-4" />
-              Criar Nova Série
-            </button>
+            <div className="flex items-center gap-2">
+              {agtModeConfig?.feEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSeriesForm((prev) => ({
+                      ...prev,
+                      registerWithAgt: true,
+                      code: '',
+                    }));
+                    setIsSeriesModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm shadow-md transition"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  Solicitar Série AGT
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSeriesForm((prev) => ({
+                    ...prev,
+                    registerWithAgt: Boolean(agtModeConfig?.feEnabled),
+                    code: agtModeConfig?.feEnabled ? '' : prev.code || '2026-A',
+                  }));
+                  setIsSeriesModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md transition"
+              >
+                <PlusCircle className="w-4 h-4" />
+                Criar Nova Série
+              </button>
+            </div>
           </GlassCard>
 
           <GlassCard className="overflow-hidden">
@@ -2758,6 +2801,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       {/* TAB 6: CÓPIAS DE SEGURANÇA */}
       {activeTab === 'backups' && <BackupManager />}
 
+      {activeTab === 'hardware' && <HardwareBridgeSettingsTab />}
+
       {activeTab === 'scheduler' && (
         <Suspense
           fallback={
@@ -2773,10 +2818,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       {/* MODAL: NOVA SÉRIE FISCAL */}
       {isSeriesModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Nova Série Fiscal
+                {agtModeConfig?.feEnabled && seriesForm.registerWithAgt
+                  ? 'Solicitar Série Oficial AGT'
+                  : 'Nova Série Fiscal'}
               </h3>
               <button
                 onClick={() => setIsSeriesModalOpen(false)}
@@ -2787,37 +2834,131 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
             </div>
 
             <div className="space-y-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Código da Série (Ex.: 2026-B)
+              {agtModeConfig?.feEnabled && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={seriesForm.registerWithAgt}
+                    onChange={(e) =>
+                      setSeriesForm({ ...seriesForm, registerWithAgt: e.target.checked })
+                    }
+                    className="mt-0.5 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-600"
+                  />
+                  <span className="text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                    <strong>Solicitar autorização na AGT (solicitarSerie)</strong> — gera e regista
+                    automaticamente o código oficial aceite pela Faturação Eletrónica.
+                  </span>
                 </label>
-                <input
-                  type="text"
-                  placeholder="2026-B"
-                  value={seriesForm.code}
-                  onChange={(e) =>
-                    setSeriesForm({ ...seriesForm, code: e.target.value.toUpperCase() })
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono font-bold"
-                />
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Tipo Documental
+                  </label>
+                  <select
+                    value={seriesForm.documentType}
+                    onChange={(e) =>
+                      setSeriesForm({ ...seriesForm, documentType: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold"
+                  >
+                    <option value="FT">FT — Fatura</option>
+                    <option value="FR">FR — Fatura-Recibo</option>
+                    <option value="NC">NC — Nota de Crédito</option>
+                    <option value="ND">ND — Nota de Débito</option>
+                    <option value="RC">RC — Recibo</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Ano Fiscal
+                  </label>
+                  <input
+                    type="number"
+                    value={seriesForm.fiscal_year}
+                    onChange={(e) =>
+                      setSeriesForm({
+                        ...seriesForm,
+                        fiscal_year: parseInt(e.target.value) || new Date().getFullYear(),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Ano Fiscal
-                </label>
-                <input
-                  type="number"
-                  value={seriesForm.fiscal_year}
-                  onChange={(e) =>
-                    setSeriesForm({
-                      ...seriesForm,
-                      fiscal_year: parseInt(e.target.value) || 2026,
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
-                />
-              </div>
+              {agtModeConfig?.feEnabled && seriesForm.registerWithAgt ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                        Estabelecimento
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="SEDE"
+                        value={seriesForm.establishmentNumber}
+                        onChange={(e) =>
+                          setSeriesForm({
+                            ...seriesForm,
+                            establishmentNumber: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                        Regime
+                      </label>
+                      <select
+                        value={seriesForm.contingencyIndicator}
+                        onChange={(e) =>
+                          setSeriesForm({
+                            ...seriesForm,
+                            contingencyIndicator: e.target.value as 'N' | 'C',
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold"
+                      >
+                        <option value="N">Normal (N)</option>
+                        <option value="C">Contingência (C)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      Código da Série (Opcional — gerado automaticamente no formato AGT)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Deixe vazio para geração automática"
+                      value={seriesForm.code}
+                      onChange={(e) =>
+                        setSeriesForm({ ...seriesForm, code: e.target.value.toUpperCase() })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono font-bold"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Código da Série (Ex.: 2026-B ou série já autorizada pela AGT)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="2026-B"
+                    value={seriesForm.code}
+                    onChange={(e) =>
+                      setSeriesForm({ ...seriesForm, code: e.target.value.toUpperCase() })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono font-bold"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -2830,18 +2971,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
               </button>
               <button
                 type="button"
-                disabled={!seriesForm.code || createSeriesMutation.isPending}
-                onClick={() =>
-                  createSeriesMutation.mutate({
-                    tenantId: activeTenant?.id || 'a0000000-0000-0000-0000-000000000001',
-                    documentType: 'FT',
-                    seriesCode: seriesForm.code,
-                    fiscalYear: seriesForm.fiscal_year,
-                  })
+                disabled={
+                  createSeriesMutation.isPending ||
+                  requestAgtSeriesMutation.isPending ||
+                  (!(agtModeConfig?.feEnabled && seriesForm.registerWithAgt) &&
+                    !seriesForm.code.trim())
                 }
-                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md transition"
+                onClick={() => {
+                  if (agtModeConfig?.feEnabled && seriesForm.registerWithAgt) {
+                    requestAgtSeriesMutation.mutate({
+                      documentType: seriesForm.documentType,
+                      fiscalYear: seriesForm.fiscal_year,
+                      ...(seriesForm.code.trim() ? { seriesCode: seriesForm.code.trim() } : {}),
+                      establishmentNumber: seriesForm.establishmentNumber.trim() || 'SEDE',
+                      seriesContingencyIndicator: seriesForm.contingencyIndicator,
+                      firstDocumentNumber: 1,
+                    });
+                  } else {
+                    createSeriesMutation.mutate({
+                      tenantId: activeTenant?.id || 'a0000000-0000-0000-0000-000000000001',
+                      documentType: seriesForm.documentType,
+                      seriesCode: seriesForm.code.trim(),
+                      fiscalYear: seriesForm.fiscal_year,
+                    });
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md transition disabled:opacity-50"
               >
-                {createSeriesMutation.isPending ? 'A criar...' : 'Ativar Série'}
+                {requestAgtSeriesMutation.isPending
+                  ? 'A solicitar na AGT...'
+                  : createSeriesMutation.isPending
+                    ? 'A criar...'
+                    : agtModeConfig?.feEnabled && seriesForm.registerWithAgt
+                      ? 'Solicitar & Ativar Série AGT'
+                      : 'Ativar Série'}
               </button>
             </div>
           </div>

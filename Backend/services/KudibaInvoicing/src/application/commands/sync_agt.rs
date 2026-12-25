@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::domain::entities::fiscal_series::FiscalSeries;
 use crate::domain::entities::invoice::Invoice;
 use crate::domain::entities::tenant::{
     ELECTRONIC_INVOICING_MODE_FE_ENABLED, ELECTRONIC_INVOICING_MODE_SAFT_ONLY,
@@ -16,16 +17,19 @@ use crate::domain::ports::agt_submission_repository::{
 };
 use crate::domain::ports::db_session::DbSessionFactory;
 use crate::domain::ports::invoice_repository::InvoiceRepository;
+use crate::domain::ports::series_repository::FiscalSeriesRepository;
 use crate::domain::ports::tenant_agt_key_repository::{
     StoredTenantAgtKey, TenantAgtKeyMetadata, TenantAgtKeyRepository,
 };
 use crate::domain::ports::tenant_repository::TenantRepository;
+use crate::domain::value_objects::document_type::DocumentType;
 use crate::infrastructure::agt::client::{aggregate_batch_status, parse_status_callback_body};
 use crate::infrastructure::agt::worker::{
     build_dispatch_update, build_poll_update, resolve_tenant_document_signer,
 };
 use crate::infrastructure::agt::{
-    AgtBatchSubmissionSummary, AgtClient, AgtSubmissionResult, MAX_AGT_BATCH_SIZE,
+    build_default_agt_series_code, AgtBatchSubmissionSummary, AgtClient, AgtListSeriesOutcome,
+    AgtListarSeriesFilter, AgtSolicitarSerieParams, AgtSubmissionResult, MAX_AGT_BATCH_SIZE,
 };
 use crate::infrastructure::crypto::key_vault::KeyVault;
 use crate::infrastructure::crypto::rsa_signer::normalize_and_validate_private_key_pem;
@@ -120,10 +124,42 @@ pub struct SyncAgtCommand {
     pub force: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestAgtSeriesCommand {
+    pub document_type: String,
+    #[serde(default)]
+    pub fiscal_year: Option<i32>,
+    #[serde(default)]
+    pub series_code: Option<String>,
+    #[serde(default)]
+    pub first_document_number: Option<i64>,
+    #[serde(default)]
+    pub establishment_number: Option<String>,
+    #[serde(default)]
+    pub series_contingency_indicator: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestAgtSeriesResult {
+    pub series_id: Uuid,
+    pub series_code: String,
+    pub document_type: String,
+    pub fiscal_year: i32,
+    pub first_document_number: i64,
+    pub establishment_number: String,
+    pub series_contingency_indicator: String,
+    pub authorized_quantity: Option<String>,
+    pub first_document_no: Option<String>,
+    pub last_document_no: Option<String>,
+}
+
 pub struct SyncAgtUseCase {
     session_factory: Arc<dyn DbSessionFactory>,
     tenant_repository: Arc<dyn TenantRepository>,
     invoice_repository: Arc<dyn InvoiceRepository>,
+    series_repository: Arc<dyn FiscalSeriesRepository>,
     submission_repository: Arc<dyn AgtSubmissionRepository>,
     tenant_key_repository: Arc<dyn TenantAgtKeyRepository>,
     key_vault: Arc<KeyVault>,
@@ -137,6 +173,7 @@ impl SyncAgtUseCase {
         session_factory: Arc<dyn DbSessionFactory>,
         tenant_repository: Arc<dyn TenantRepository>,
         invoice_repository: Arc<dyn InvoiceRepository>,
+        series_repository: Arc<dyn FiscalSeriesRepository>,
         submission_repository: Arc<dyn AgtSubmissionRepository>,
         tenant_key_repository: Arc<dyn TenantAgtKeyRepository>,
         key_vault: Arc<KeyVault>,
@@ -147,6 +184,7 @@ impl SyncAgtUseCase {
             session_factory,
             tenant_repository,
             invoice_repository,
+            series_repository,
             submission_repository,
             tenant_key_repository,
             key_vault,
@@ -428,6 +466,12 @@ impl SyncAgtUseCase {
             .ok_or_else(|| {
                 DomainError::invalid(format!("Submissão AGT '{submission_id}' não encontrada."))
             })?;
+        if matches!(
+            existing.submission.status.as_str(),
+            "VALIDATED" | "PARTIALLY_VALIDATED" | "REJECTED" | "CANCELLED"
+        ) {
+            return Ok(existing);
+        }
         let tenant_signer = resolve_tenant_document_signer(
             &mut *session,
             tenant_id,
@@ -937,6 +981,200 @@ impl SyncAgtUseCase {
             tenant_key_configured: key_configured,
             agt_basic_auth_configured: basic_auth_configured,
         })
+    }
+
+    pub async fn request_agt_series(
+        &self,
+        tenant_id: Uuid,
+        command: RequestAgtSeriesCommand,
+    ) -> Result<RequestAgtSeriesResult, DomainError> {
+        let doc_type = command.document_type.trim().to_uppercase();
+        if doc_type == "FP" {
+            return Err(DomainError::invalid(
+                "Facturas proforma não utilizam séries fiscais na AGT.",
+            ));
+        }
+        DocumentType::parse(&doc_type)?;
+
+        if !self.agt_client.has_basic_auth() {
+            return Err(DomainError::invalid(
+                "solicitarSerie indisponível: configure AGT_USERNAME e AGT_PASSWORD no servidor.",
+            ));
+        }
+
+        let mut session = self.session_factory.open().await?;
+        let tenant = self
+            .tenant_repository
+            .find_by_id(&mut *session, tenant_id)
+            .await?
+            .ok_or_else(|| {
+                DomainError::invalid(format!("Organização '{tenant_id}' não encontrada."))
+            })?;
+
+        if !tenant.is_electronic_invoicing_enabled() {
+            return Err(DomainError::invalid(
+                "Esta organização opera em modo SAF-T (AO). Ative primeiro a Faturação Eletrónica (FE_ENABLED) para solicitar séries oficiais na AGT.",
+            ));
+        }
+
+        let tenant_signer = resolve_tenant_document_signer(
+            &mut *session,
+            tenant_id,
+            self.tenant_key_repository.as_ref(),
+            &self.key_vault,
+            self.require_tenant_key,
+        )
+        .await?;
+        drop(session);
+
+        let fiscal_year = command.fiscal_year.unwrap_or_else(|| Utc::now().year());
+        let first_document_number = command.first_document_number.unwrap_or(1).max(1);
+        let establishment_number = command
+            .establishment_number
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("SEDE")
+            .to_string();
+        let contingency_indicator = match command
+            .series_contingency_indicator
+            .as_deref()
+            .map(|s| s.trim().to_uppercase())
+            .as_deref()
+        {
+            Some("C") => "C".to_string(),
+            None | Some("") | Some("N") => "N".to_string(),
+            Some(other) => {
+                return Err(DomainError::invalid(format!(
+                    "Indicador de contingência inválido: '{other}'. Utilize 'N' (Normal) ou 'C' (Contingência)."
+                )));
+            }
+        };
+
+        let requested_code = command
+            .series_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_uppercase())
+            .unwrap_or_else(|| {
+                build_default_agt_series_code(
+                    &doc_type,
+                    &tenant.nif,
+                    fiscal_year,
+                    &contingency_indicator,
+                )
+            });
+
+        let params = AgtSolicitarSerieParams {
+            series_code: requested_code,
+            series_year: fiscal_year,
+            document_type: doc_type.clone(),
+            first_document_number,
+            establishment_number: establishment_number.clone(),
+            series_contingency_indicator: contingency_indicator.clone(),
+        };
+
+        let agt_result = self
+            .agt_client
+            .request_series_with_signer(&tenant, &params, tenant_signer.as_deref())
+            .await
+            .map_err(|err| DomainError::invalid(err.to_string()))?;
+
+        let official_code = agt_result.series_code.trim().to_uppercase();
+        let mut session = self.session_factory.open().await?;
+        let series_id = if let Some(existing) = self
+            .series_repository
+            .get_by_code(
+                &mut *session,
+                tenant_id,
+                &doc_type,
+                &official_code,
+                fiscal_year,
+            )
+            .await?
+        {
+            existing.id
+        } else {
+            let mut series = FiscalSeries::new(
+                Uuid::new_v4(),
+                tenant_id,
+                &doc_type,
+                &official_code,
+                fiscal_year,
+            );
+            if first_document_number > 1 {
+                series.current_sequence = first_document_number - 1;
+            }
+            self.series_repository
+                .create(&mut *session, &series)
+                .await?;
+            series.id
+        };
+
+        tracing::info!(
+            tenant_id = %tenant_id,
+            series_id = %series_id,
+            document_type = %doc_type,
+            series_code = %official_code,
+            fiscal_year,
+            "Série fiscal solicitada na AGT e registada localmente"
+        );
+
+        Ok(RequestAgtSeriesResult {
+            series_id,
+            series_code: official_code,
+            document_type: doc_type,
+            fiscal_year,
+            first_document_number,
+            establishment_number,
+            series_contingency_indicator: contingency_indicator,
+            authorized_quantity: agt_result.authorized_quantity,
+            first_document_no: agt_result.first_document_no,
+            last_document_no: agt_result.last_document_no,
+        })
+    }
+
+    pub async fn list_agt_series(
+        &self,
+        tenant_id: Uuid,
+        filter: AgtListarSeriesFilter,
+    ) -> Result<AgtListSeriesOutcome, DomainError> {
+        if !self.agt_client.has_basic_auth() {
+            return Err(DomainError::invalid(
+                "listarSeries indisponível: configure AGT_USERNAME e AGT_PASSWORD no servidor.",
+            ));
+        }
+
+        let mut session = self.session_factory.open().await?;
+        let tenant = self
+            .tenant_repository
+            .find_by_id(&mut *session, tenant_id)
+            .await?
+            .ok_or_else(|| {
+                DomainError::invalid(format!("Organização '{tenant_id}' não encontrada."))
+            })?;
+
+        if !tenant.is_electronic_invoicing_enabled() {
+            return Err(DomainError::invalid(
+                "Esta organização opera em modo SAF-T (AO). Ative a Faturação Eletrónica para consultar séries na AGT.",
+            ));
+        }
+
+        let tenant_signer = resolve_tenant_document_signer(
+            &mut *session,
+            tenant_id,
+            self.tenant_key_repository.as_ref(),
+            &self.key_vault,
+            self.require_tenant_key,
+        )
+        .await?;
+        drop(session);
+
+        self.agt_client
+            .list_series_with_signer(&tenant, &filter, tenant_signer.as_deref())
+            .await
+            .map_err(|err| DomainError::invalid(err.to_string()))
     }
 }
 

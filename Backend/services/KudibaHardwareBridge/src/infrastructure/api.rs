@@ -28,7 +28,7 @@ use crate::domain::port::{
 use crate::infrastructure::credential::CredentialStore;
 use crate::infrastructure::escp::{self, EscPosProfile};
 
-const DEFAULT_ALLOWED_ORIGINS: &str = "http://localhost:5173,http://127.0.0.1:5173";
+const DEFAULT_ALLOWED_ORIGINS: &str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080,https://kudiba.ao,https://www.kudiba.ao,https://app.kudiba.ao,https://erp.kudiba.ao,https://kudiba.mona-it.ao";
 const PRIVATE_NETWORK_HEADER: HeaderName =
     HeaderName::from_static("access-control-allow-private-network");
 const DEVELOPMENT_INTERNAL_GATEWAY_SECRET: &str =

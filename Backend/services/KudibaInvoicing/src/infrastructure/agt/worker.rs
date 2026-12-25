@@ -23,6 +23,7 @@ use crate::infrastructure::crypto::rsa_signer::RsaCryptoSigner;
 const INITIAL_POLL_DELAY_SECS: i64 = 15;
 const PREMATURE_POLL_DELAY_SECS: i64 = 60;
 const PROCESSING_POLL_DELAY_SECS: i64 = 30;
+const RATE_LIMIT_POLL_DELAY_SECS: i64 = 125;
 const MAX_RETRY_BACKOFF_SECS: i64 = 3600;
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -119,8 +120,15 @@ pub fn build_poll_update(
         (outcome.accepted_count as i32, outcome.rejected_count as i32)
     };
 
+    let is_rate_limited = outcome
+        .error_list
+        .iter()
+        .any(|e| e.id_error.as_deref() == Some("429"));
+
     let next_retry_at = if outcome.completed {
         None
+    } else if is_rate_limited {
+        Some(Utc::now() + chrono::Duration::seconds(RATE_LIMIT_POLL_DELAY_SECS))
     } else if outcome.result_code == Some(7) {
         Some(Utc::now() + chrono::Duration::seconds(PREMATURE_POLL_DELAY_SECS))
     } else if outcome.retryable {

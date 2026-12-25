@@ -11,6 +11,10 @@ export interface InvoiceLine {
   taxRate: number;
   taxExemptionCode?: string | null;
   isService?: boolean;
+  serviceType?: string | null;
+  subjectToWithholding?: boolean;
+  withholdingRate?: number;
+  withholdingAmount?: number;
   lineTotal?: number;
 }
 
@@ -86,6 +90,9 @@ export interface IssueInvoicePayload {
     taxRate: number;
     taxExemptionCode?: string;
     isService?: boolean;
+    serviceType?: string;
+    subjectToWithholding?: boolean;
+    withholdingRate?: number;
   }>;
 }
 
@@ -411,6 +418,37 @@ export interface AgtSubmissionItemRecord {
 
 export interface AgtSubmissionWithItems extends AgtSubmissionRecord {
   items: AgtSubmissionItemRecord[];
+}
+
+export interface AgtSeriesRequestResult {
+  seriesId: string;
+  seriesCode: string;
+  documentType: string;
+  fiscalYear: number;
+  firstDocumentNumber: number;
+  establishmentNumber: string;
+  seriesContingencyIndicator: string;
+  authorizedQuantity?: string | null;
+  firstDocumentNo?: string | null;
+  lastDocumentNo?: string | null;
+}
+
+export interface AgtListedSeriesItem {
+  id?: string | null;
+  seriesCode: string;
+  seriesYear?: string | null;
+  seriesStatus?: string | null;
+  documentType?: string | null;
+  seriesCreationDate?: string | null;
+  firstDocumentCreated?: string | null;
+  lastDocumentCreated?: string | null;
+  firstDocumentNumber?: string | null;
+  invoicingMethod?: string | null;
+}
+
+export interface AgtListSeriesResponse {
+  totalCount: number;
+  series: AgtListedSeriesItem[];
 }
 
 export interface TenantAgtKeyMetadata {
@@ -860,6 +898,33 @@ export const invoicingApi = {
     const response = await apiClient.delete<{ tenantId: string; removed: boolean }>(
       '/api/v1/fiscal/agt/key'
     );
+    return response.data;
+  },
+
+  requestAgtSeries: async (payload: {
+    documentType: string;
+    fiscalYear?: number;
+    seriesCode?: string;
+    firstDocumentNumber?: number;
+    establishmentNumber?: string;
+    seriesContingencyIndicator?: 'N' | 'C';
+  }): Promise<AgtSeriesRequestResult> => {
+    const response = await apiClient.post<AgtSeriesRequestResult>(
+      '/api/v1/fiscal/agt/series',
+      payload
+    );
+    return response.data;
+  },
+
+  listAgtSeries: async (params?: {
+    seriesCode?: string;
+    seriesYear?: number;
+    documentType?: string;
+    seriesStatus?: string;
+  }): Promise<AgtListSeriesResponse> => {
+    const response = await apiClient.get<AgtListSeriesResponse>('/api/v1/fiscal/agt/series', {
+      params,
+    });
     return response.data;
   },
 };

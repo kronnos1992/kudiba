@@ -14,10 +14,12 @@ import {
   FileCheck2,
   Settings,
   Calendar,
+  PlusCircle,
 } from 'lucide-react';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge, StatusType } from '../../components/common/StatusBadge';
 import {
+  AgtSeriesRequestResult,
   AgtSubmissionRecord,
   AgtSubmissionResult,
   AgtSubmissionWithItems,
@@ -100,6 +102,11 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
   const [forceResend, setForceResend] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
   const [lastSyncResult, setLastSyncResult] = useState<AgtSubmissionResult | null>(null);
+  const [seriesDocType, setSeriesDocType] = useState('FT');
+  const [seriesYear, setSeriesYear] = useState(currentYear);
+  const [seriesEstablishment, setSeriesEstablishment] = useState('SEDE');
+  const [seriesContingency, setSeriesContingency] = useState<'N' | 'C'>('N');
+  const [lastRequestedSeries, setLastRequestedSeries] = useState<AgtSeriesRequestResult | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedDetails, setExpandedDetails] = useState<Record<string, AgtSubmissionWithItems>>({});
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
@@ -187,6 +194,34 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
     },
   });
 
+  const requestSeriesMutation = useMutation({
+    mutationFn: () =>
+      invoicingApi.requestAgtSeries({
+        documentType: seriesDocType,
+        fiscalYear: seriesYear,
+        establishmentNumber: seriesEstablishment.trim() || 'SEDE',
+        seriesContingencyIndicator: seriesContingency,
+        firstDocumentNumber: 1,
+      }),
+    onSuccess: (created) => {
+      setLastRequestedSeries(created);
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'series'] });
+      queryClient.invalidateQueries({ queryKey: ['series'] });
+      queryClient.invalidateQueries({ queryKey: ['invoicing_series'] });
+      toast.success(
+        `Série oficial AGT ${created.documentType} ${created.seriesCode} (${created.fiscalYear}) criada e ativada.`
+      );
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao solicitar série oficial na AGT.';
+      toast.error(msg);
+    },
+  });
+
   const toggleExpand = async (record: AgtSubmissionRecord) => {
     if (expandedId === record.id) {
       setExpandedId(null);
@@ -254,7 +289,7 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
                 2. Parametrizar Empresa &amp; Importar Chave
               </span>
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                Na <strong>Parametrização da Empresa</strong> (<strong>Configurações → 3. Parâmetros Fiscais</strong>), selecione <strong>Faturação Eletrónica — AGT</strong>, defina a data de adesão e importe a chave privada cifrada.
+                Em <strong>Configurações → Certificação &amp; Chaves RSA</strong>, importe a chave privada cifrada do contribuinte, selecione <strong>Faturação Eletrónica — AGT</strong> e defina a data de adesão.
               </p>
             </div>
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
@@ -374,6 +409,108 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
           <span className="text-[10px] text-slate-500 block mt-0.5">Lotes concluídos</span>
         </GlassCard>
       </div>
+
+      <GlassCard className="p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <PlusCircle className="w-5 h-5 text-sky-600" />
+              Séries Fiscais Oficiais AGT (solicitarSerie)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Solicita à AGT uma série autorizada e regista-a automaticamente no Kudiba para emissão sem erros{' '}
+              <code className="font-mono">E32</code>/<code className="font-mono">E34</code>.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Tipo Documento
+            </label>
+            <select
+              value={seriesDocType}
+              onChange={(e) => setSeriesDocType(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            >
+              <option value="FT">FT — Fatura</option>
+              <option value="FR">FR — Fatura-Recibo</option>
+              <option value="NC">NC — Nota de Crédito</option>
+              <option value="ND">ND — Nota de Débito</option>
+              <option value="RC">RC — Recibo</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Ano Fiscal
+            </label>
+            <input
+              type="number"
+              min={2025}
+              max={2100}
+              value={seriesYear}
+              onChange={(e) => setSeriesYear(Number(e.target.value) || currentYear)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Estabelecimento
+            </label>
+            <input
+              type="text"
+              value={seriesEstablishment}
+              onChange={(e) => setSeriesEstablishment(e.target.value)}
+              placeholder="SEDE"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Regime da Série
+            </label>
+            <select
+              value={seriesContingency}
+              onChange={(e) => setSeriesContingency(e.target.value as 'N' | 'C')}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            >
+              <option value="N">Normal (N)</option>
+              <option value="C">Contingência (C)</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            disabled={requestSeriesMutation.isPending}
+            onClick={() => requestSeriesMutation.mutate()}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-sky-700 text-white hover:bg-sky-800 disabled:opacity-50"
+          >
+            <PlusCircle className="w-4 h-4" />
+            {requestSeriesMutation.isPending ? 'A solicitar...' : 'Solicitar Série AGT'}
+          </button>
+        </div>
+
+        {lastRequestedSeries && (
+          <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                Série autorizada pela AGT e pronta a faturar:{' '}
+              </span>
+              <code className="font-mono font-bold text-emerald-800 dark:text-emerald-300">
+                {lastRequestedSeries.documentType} {lastRequestedSeries.seriesCode}
+              </code>
+              <span className="text-emerald-700 dark:text-emerald-400 ml-2">
+                ({lastRequestedSeries.fiscalYear} · {lastRequestedSeries.establishmentNumber})
+              </span>
+            </div>
+            <StatusBadge status="ok" label="Autorizada AGT" />
+          </div>
+        )}
+      </GlassCard>
 
       <GlassCard className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

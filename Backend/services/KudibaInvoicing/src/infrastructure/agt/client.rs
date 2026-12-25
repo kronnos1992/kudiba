@@ -91,7 +91,7 @@ pub struct AgtChunkDispatchOutcome {
 pub struct AgtDocumentStatusItem {
     pub document_no: String,
     pub document_status: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_agt_error_list")]
     pub error_list: Vec<AgtResponseErrorItem>,
 }
 
@@ -156,7 +156,6 @@ pub struct AgtSoftwareInfoDetail {
     pub product_id: String,
     pub product_version: String,
     pub software_validation_number: String,
-    pub signature_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,20 +199,181 @@ struct AgtObterEstadoSignaturePayload<'a> {
     request_id: &'a str,
 }
 
+#[derive(Debug, Clone)]
+pub struct AgtSolicitarSerieParams {
+    pub series_code: String,
+    pub series_year: i32,
+    pub document_type: String,
+    pub first_document_number: i64,
+    pub establishment_number: String,
+    pub series_contingency_indicator: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtSolicitarSerieRequest {
+    pub schema_version: String,
+    #[serde(rename = "submissionUUID")]
+    pub submission_uuid: String,
+    pub tax_registration_number: String,
+    pub submission_time_stamp: String,
+    pub software_info: AgtSoftwareInfo,
+    pub jws_signature: String,
+    pub series_code: String,
+    pub series_year: String,
+    pub document_type: String,
+    pub first_document_number: i64,
+    pub establishment_number: String,
+    pub series_contingency_indicator: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtSolicitarSerieSignaturePayload<'a> {
+    tax_registration_number: &'a str,
+    series_code: &'a str,
+    series_year: &'a str,
+    document_type: &'a str,
+    first_document_number: i64,
+    establishment_number: &'a str,
+    series_contingency_indicator: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtSeriesFeResult {
+    pub series_code: String,
+    #[serde(default)]
+    pub authorized_quantity: Option<String>,
+    #[serde(default)]
+    pub first_document_no: Option<String>,
+    #[serde(default)]
+    pub last_document_no: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtSolicitarSerieResponse {
+    #[serde(default)]
+    pub result_code: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "deserialize_agt_error_list")]
+    pub error_list: Vec<AgtResponseErrorItem>,
+    #[serde(default, deserialize_with = "deserialize_agt_error_list")]
+    pub request_error_list: Vec<AgtResponseErrorItem>,
+    #[serde(
+        default,
+        rename = "seriesFEResult",
+        alias = "seriesFeResult",
+        deserialize_with = "deserialize_opt_series_fe_result"
+    )]
+    pub series_fe_result: Option<AgtSeriesFeResult>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AgtListarSeriesFilter {
+    pub series_code: Option<String>,
+    pub series_year: Option<i32>,
+    pub document_type: Option<String>,
+    pub series_status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtListarSeriesRequest {
+    pub schema_version: String,
+    #[serde(rename = "submissionUUID")]
+    pub submission_uuid: String,
+    pub tax_registration_number: String,
+    pub submission_time_stamp: String,
+    pub software_info: AgtSoftwareInfo,
+    pub jws_signature: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_year: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtListarSeriesSignaturePayload<'a> {
+    tax_registration_number: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtListedSeriesItem {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub series_code: String,
+    #[serde(default)]
+    pub series_year: Option<String>,
+    #[serde(default)]
+    pub series_status: Option<String>,
+    #[serde(default)]
+    pub document_type: Option<String>,
+    #[serde(default)]
+    pub series_creation_date: Option<String>,
+    #[serde(default)]
+    pub first_document_created: Option<String>,
+    #[serde(default)]
+    pub last_document_created: Option<String>,
+    #[serde(default)]
+    pub first_document_number: Option<String>,
+    #[serde(default)]
+    pub invoicing_method: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtListarSeriesResponse {
+    #[serde(default)]
+    pub series_result_count: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "deserialize_agt_series_info_list")]
+    pub series_info: Vec<AgtListedSeriesItem>,
+    #[serde(default, deserialize_with = "deserialize_agt_error_list")]
+    pub error_list: Vec<AgtResponseErrorItem>,
+    #[serde(default, deserialize_with = "deserialize_agt_error_list")]
+    pub request_error_list: Vec<AgtResponseErrorItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtListSeriesOutcome {
+    pub total_count: usize,
+    pub series: Vec<AgtListedSeriesItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtReferenceInfo {
+    pub reference: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub reference_item_line_no: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgtLineItem {
     pub line_number: i32,
+    pub operation_type: String,
     pub product_code: String,
     pub product_description: String,
     pub quantity: f64,
     pub unit_of_measure: String,
-    pub unit_price_base: f64,
     pub unit_price: f64,
+    pub unit_price_base: f64,
     pub debit_amount: f64,
     pub credit_amount: f64,
     pub taxes: Vec<AgtTaxItem>,
     pub settlement_amount: f64,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub reference_info: Option<AgtReferenceInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,6 +384,8 @@ pub struct AgtTaxItem {
     pub tax_code: String,
     pub tax_percentage: f64,
     pub tax_contribution: f64,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub tax_exemption_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -247,7 +409,7 @@ pub struct AgtWithholdingTaxItem {
 pub struct AgtRegistarFacturaResponse {
     #[serde(rename = "requestID", alias = "requestId")]
     pub request_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_agt_error_list")]
     pub error_list: Vec<AgtResponseErrorItem>,
 }
 
@@ -258,10 +420,24 @@ struct AgtStatusResultBlock {
     pub request_id: Option<String>,
     #[serde(alias = "result_code")]
     pub result_code: Option<serde_json::Value>,
-    #[serde(default, alias = "document_status_list")]
+    #[serde(
+        default,
+        alias = "document_status_list",
+        deserialize_with = "deserialize_agt_document_status_list"
+    )]
     pub document_status_list: Vec<AgtDocumentStatusItem>,
-    #[serde(default, alias = "error_list")]
+    #[serde(
+        default,
+        alias = "error_list",
+        deserialize_with = "deserialize_agt_error_list"
+    )]
     pub error_list: Vec<AgtResponseErrorItem>,
+    #[serde(
+        default,
+        alias = "request_error_list",
+        deserialize_with = "deserialize_agt_error_list"
+    )]
+    pub request_error_list: Vec<AgtResponseErrorItem>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -281,14 +457,28 @@ struct AgtObterEstadoResponse {
     pub tax_registration_number: Option<String>,
     #[serde(alias = "result_code")]
     pub result_code: Option<serde_json::Value>,
-    #[serde(default, alias = "document_status_list")]
+    #[serde(
+        default,
+        alias = "document_status_list",
+        deserialize_with = "deserialize_agt_document_status_list"
+    )]
     pub document_status_list: Vec<AgtDocumentStatusItem>,
     #[serde(alias = "document_no")]
     pub document_no: Option<String>,
     #[serde(alias = "document_status")]
     pub document_status: Option<String>,
-    #[serde(default, alias = "error_list")]
+    #[serde(
+        default,
+        alias = "error_list",
+        deserialize_with = "deserialize_agt_error_list"
+    )]
     pub error_list: Vec<AgtResponseErrorItem>,
+    #[serde(
+        default,
+        alias = "request_error_list",
+        deserialize_with = "deserialize_agt_error_list"
+    )]
+    pub request_error_list: Vec<AgtResponseErrorItem>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -437,7 +627,6 @@ impl AgtClient {
             product_id: self.product_id.clone(),
             product_version: self.product_version.clone(),
             software_validation_number: cert.to_string(),
-            signature_version: 1,
         };
 
         let detail_value = serde_json::to_value(&detail).map_err(|e| {
@@ -487,6 +676,12 @@ impl AgtClient {
         let mut documents = Vec::with_capacity(invoices.len());
         for inv in invoices {
             let is_credit = inv.document_type == "NC";
+            let is_rectifying = matches!(inv.document_type.as_str(), "NC" | "ND");
+            let source_ref = inv
+                .source_document_number
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
             let lines: Vec<AgtLineItem> = inv
                 .lines
                 .iter()
@@ -498,37 +693,63 @@ impl AgtClient {
                     let discount = l.discount_amount.to_f64().unwrap_or(0.0);
                     let rate = l.tax_rate.to_f64().unwrap_or(0.0);
 
+                    let (tax_code, tax_exemption_code) = if rate <= 0.0 {
+                        (
+                            "ISE".to_string(),
+                            Some(
+                                l.tax_exemption_code
+                                    .clone()
+                                    .filter(|s| !s.trim().is_empty())
+                                    .unwrap_or_else(|| "M02".to_string()),
+                            ),
+                        )
+                    } else if (rate - 7.0).abs() < 0.01 {
+                        ("INT".to_string(), None)
+                    } else if (rate - 5.0).abs() < 0.01 {
+                        ("RED".to_string(), None)
+                    } else {
+                        ("NOR".to_string(), None)
+                    };
+
                     AgtLineItem {
                         line_number: l.line_number,
+                        operation_type: resolve_agt_operation_type(
+                            l.is_service,
+                            l.service_type.as_deref(),
+                        ),
                         product_code: l.product_code.clone(),
                         product_description: l.description.clone(),
                         quantity: qty,
                         unit_of_measure: "UN".to_string(),
-                        unit_price_base: unit_price,
                         unit_price,
+                        unit_price_base: unit_price,
                         debit_amount: if is_credit { line_base } else { 0.0 },
                         credit_amount: if is_credit { 0.0 } else { line_base },
                         taxes: vec![AgtTaxItem {
                             tax_type: "IVA".to_string(),
                             tax_country_region: "AO".to_string(),
-                            tax_code: if rate > 0.0 {
-                                "NOR".to_string()
-                            } else {
-                                l.tax_exemption_code
-                                    .clone()
-                                    .unwrap_or_else(|| "ISE".to_string())
-                            },
+                            tax_code,
                             tax_percentage: rate,
                             tax_contribution: line_tax,
+                            tax_exemption_code,
                         }],
                         settlement_amount: discount,
+                        reference_info: if is_rectifying {
+                            source_ref.map(|reference| AgtReferenceInfo {
+                                reference: reference.to_string(),
+                                reference_item_line_no: Some(l.line_number.to_string()),
+                                reason: Some("Retificacao de documento fiscal".to_string()),
+                            })
+                        } else {
+                            None
+                        },
                     }
                 })
                 .collect();
 
             let withholding_tax_list = if inv.withholding_total > rust_decimal::Decimal::ZERO {
                 vec![AgtWithholdingTaxItem {
-                    withholding_tax_type: "IRT".to_string(),
+                    withholding_tax_type: "II".to_string(),
                     withholding_tax_description: "Retenção na fonte".to_string(),
                     withholding_tax_amount: inv.withholding_total.to_f64().unwrap_or(0.0),
                 }]
@@ -979,6 +1200,308 @@ impl AgtClient {
             }),
         }
     }
+
+    pub fn build_solicitar_serie_request_with_signer(
+        &self,
+        tenant: &Tenant,
+        params: &AgtSolicitarSerieParams,
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtSolicitarSerieRequest, AgtClientError> {
+        let active_document_signer: &dyn CryptoSigner =
+            tenant_signer.unwrap_or(self.document_signer.as_ref());
+        let issuer_nif = normalize_tax_id(&tenant.nif);
+        let software_info = self.build_software_info(tenant)?;
+        let series_year = params.series_year.to_string();
+        let sig_payload = AgtSolicitarSerieSignaturePayload {
+            tax_registration_number: &issuer_nif,
+            series_code: &params.series_code,
+            series_year: &series_year,
+            document_type: &params.document_type,
+            first_document_number: params.first_document_number,
+            establishment_number: &params.establishment_number,
+            series_contingency_indicator: &params.series_contingency_indicator,
+        };
+        let sig_value = serde_json::to_value(&sig_payload).map_err(|e| {
+            AgtClientError::Crypto(format!(
+                "Falha ao serializar assinatura solicitarSerie: {e}"
+            ))
+        })?;
+        let jws_signature = active_document_signer
+            .sign_jws_rs256(&sig_value)
+            .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
+
+        Ok(AgtSolicitarSerieRequest {
+            schema_version: "2.0".to_string(),
+            submission_uuid: submission_uuid.to_string(),
+            tax_registration_number: issuer_nif,
+            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            software_info,
+            jws_signature,
+            series_code: params.series_code.clone(),
+            series_year,
+            document_type: params.document_type.clone(),
+            first_document_number: params.first_document_number,
+            establishment_number: params.establishment_number.clone(),
+            series_contingency_indicator: params.series_contingency_indicator.clone(),
+        })
+    }
+
+    pub async fn request_series_with_signer(
+        &self,
+        tenant: &Tenant,
+        params: &AgtSolicitarSerieParams,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtSeriesFeResult, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "solicitarSerie bloqueado: configure AGT_USERNAME e AGT_PASSWORD para comunicar com a AGT.".to_string(),
+            ));
+        }
+
+        let payload = self.build_solicitar_serie_request_with_signer(
+            tenant,
+            params,
+            Uuid::new_v4(),
+            tenant_signer,
+        )?;
+        let endpoint = format!("{}/solicitarSerie", self.base_url);
+        let resp = self
+            .attach_auth(self.client.post(&endpoint).json(&payload))
+            .send()
+            .await
+            .map_err(|e| AgtClientError::Network(format!("Falha ao chamar solicitarSerie: {e}")))?;
+
+        let status_code = resp.status();
+        let body_text = resp.text().await.unwrap_or_default();
+        if !status_code.is_success() {
+            let errors = parse_error_list_from_body(&body_text);
+            let formatted = format_error_list(&errors);
+            return Err(AgtClientError::InvalidResponse(if formatted.is_empty() {
+                format!(
+                    "solicitarSerie devolveu HTTP {}: {}",
+                    status_code,
+                    truncate_snippet(&body_text)
+                )
+            } else {
+                format!(
+                    "solicitarSerie devolveu HTTP {}: {}",
+                    status_code, formatted
+                )
+            }));
+        }
+
+        let parsed: AgtSolicitarSerieResponse = serde_json::from_str(&body_text).map_err(|e| {
+            AgtClientError::InvalidResponse(format!(
+                "Falha ao interpretar resposta de solicitarSerie: {e} (corpo: {})",
+                truncate_snippet(&body_text)
+            ))
+        })?;
+
+        let mut errors = parsed.error_list;
+        errors.extend(parsed.request_error_list);
+        let result_code = parsed.result_code.as_ref().and_then(parse_result_code);
+
+        if result_code == Some(1) {
+            if let Some(series_res) = parsed.series_fe_result {
+                if !series_res.series_code.trim().is_empty() {
+                    return Ok(series_res);
+                }
+            }
+            return Ok(AgtSeriesFeResult {
+                series_code: params.series_code.clone(),
+                authorized_quantity: None,
+                first_document_no: Some(params.first_document_number.to_string()),
+                last_document_no: None,
+            });
+        }
+
+        let err_msg = format_error_list(&errors);
+        Err(AgtClientError::InvalidResponse(if err_msg.is_empty() {
+            format!(
+                "AGT rejeitou solicitarSerie (resultCode={:?}): {}",
+                result_code,
+                truncate_snippet(&body_text)
+            )
+        } else {
+            format!("AGT rejeitou solicitarSerie: {err_msg}")
+        }))
+    }
+
+    pub fn build_listar_series_request_with_signer(
+        &self,
+        tenant: &Tenant,
+        filter: &AgtListarSeriesFilter,
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtListarSeriesRequest, AgtClientError> {
+        let active_document_signer: &dyn CryptoSigner =
+            tenant_signer.unwrap_or(self.document_signer.as_ref());
+        let issuer_nif = normalize_tax_id(&tenant.nif);
+        let software_info = self.build_software_info(tenant)?;
+        let sig_payload = AgtListarSeriesSignaturePayload {
+            tax_registration_number: &issuer_nif,
+        };
+        let sig_value = serde_json::to_value(&sig_payload).map_err(|e| {
+            AgtClientError::Crypto(format!("Falha ao serializar assinatura listarSeries: {e}"))
+        })?;
+        let jws_signature = active_document_signer
+            .sign_jws_rs256(&sig_value)
+            .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
+
+        Ok(AgtListarSeriesRequest {
+            schema_version: "2.0".to_string(),
+            submission_uuid: submission_uuid.to_string(),
+            tax_registration_number: issuer_nif,
+            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            software_info,
+            jws_signature,
+            series_code: filter
+                .series_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_uppercase()),
+            series_year: filter.series_year.map(|y| y.to_string()),
+            document_type: filter
+                .document_type
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_uppercase()),
+            series_status: filter
+                .series_status
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_uppercase()),
+        })
+    }
+
+    pub async fn list_series_with_signer(
+        &self,
+        tenant: &Tenant,
+        filter: &AgtListarSeriesFilter,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtListSeriesOutcome, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "listarSeries bloqueado: configure AGT_USERNAME e AGT_PASSWORD para comunicar com a AGT.".to_string(),
+            ));
+        }
+
+        let payload = self.build_listar_series_request_with_signer(
+            tenant,
+            filter,
+            Uuid::new_v4(),
+            tenant_signer,
+        )?;
+        let endpoint = format!("{}/listarSeries", self.base_url);
+        let resp = self
+            .attach_auth(
+                self.client
+                    .post(&endpoint)
+                    .timeout(Duration::from_secs(60))
+                    .json(&payload),
+            )
+            .send()
+            .await
+            .map_err(|e| AgtClientError::Network(format!("Falha ao chamar listarSeries: {e}")))?;
+
+        let status_code = resp.status();
+        let body_text = resp.text().await.unwrap_or_default();
+        if !status_code.is_success() {
+            let errors = parse_error_list_from_body(&body_text);
+            let formatted = format_error_list(&errors);
+            return Err(AgtClientError::InvalidResponse(if formatted.is_empty() {
+                format!(
+                    "listarSeries devolveu HTTP {}: {}",
+                    status_code,
+                    truncate_snippet(&body_text)
+                )
+            } else {
+                format!("listarSeries devolveu HTTP {}: {}", status_code, formatted)
+            }));
+        }
+
+        let parsed: AgtListarSeriesResponse = serde_json::from_str(&body_text).map_err(|e| {
+            AgtClientError::InvalidResponse(format!(
+                "Falha ao interpretar resposta de listarSeries: {e} (corpo: {})",
+                truncate_snippet(&body_text)
+            ))
+        })?;
+
+        let mut errors = parsed.error_list;
+        errors.extend(parsed.request_error_list);
+        if !errors.is_empty() && parsed.series_info.is_empty() {
+            return Err(AgtClientError::InvalidResponse(format!(
+                "AGT rejeitou listarSeries: {}",
+                format_error_list(&errors)
+            )));
+        }
+
+        let total_count = parsed
+            .series_result_count
+            .as_ref()
+            .and_then(parse_result_code)
+            .map(|v| v.max(0) as usize)
+            .unwrap_or(parsed.series_info.len());
+
+        Ok(AgtListSeriesOutcome {
+            total_count,
+            series: parsed.series_info,
+        })
+    }
+}
+
+pub fn resolve_agt_operation_type(is_service: bool, service_type: Option<&str>) -> String {
+    if !is_service {
+        return "TB".to_string();
+    }
+    match service_type
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_uppercase())
+        .as_deref()
+    {
+        Some("SE" | "EDUCATION") => "SE".to_string(),
+        Some("SS" | "HEALTH") => "SS".to_string(),
+        Some("STP" | "TRANSPORT") => "STP".to_string(),
+        Some("SR" | "EQUIPMENT_LEASE") => "SR".to_string(),
+        Some("SIF" | "FINANCIAL_INSURANCE") => "SIF".to_string(),
+        Some("SHS" | "HOSPITALITY") => "SHS".to_string(),
+        Some("ST" | "TELECOM") => "ST".to_string(),
+        Some("AS") => "AS".to_string(),
+        Some("QT") => "QT".to_string(),
+        Some("RD") => "RD".to_string(),
+        Some("TB") => "TB".to_string(),
+        _ => "SG".to_string(),
+    }
+}
+
+pub fn build_default_agt_series_code(
+    document_type: &str,
+    issuer_nif: &str,
+    fiscal_year: i32,
+    contingency_indicator: &str,
+) -> String {
+    let doc = document_type.trim().to_uppercase();
+    let digits: String = issuer_nif.chars().filter(|c| c.is_ascii_digit()).collect();
+    let nif_suffix = if digits.len() >= 2 {
+        &digits[digits.len() - 2..]
+    } else if !digits.is_empty() {
+        digits.as_str()
+    } else {
+        "00"
+    };
+    let year_suffix = format!("{:02}", fiscal_year.rem_euclid(100));
+    let indicator = if contingency_indicator.trim().eq_ignore_ascii_case("C") {
+        "C"
+    } else {
+        "N"
+    };
+    let seq = (Uuid::new_v4().as_u128() % 90_000) + 10_000;
+    format!("{doc}{nif_suffix}{year_suffix}S{seq}{indicator}")
 }
 
 pub fn aggregate_batch_status(
@@ -1026,9 +1549,15 @@ pub fn parse_status_callback_body(body: &str) -> Result<ParsedAgtStatusCallback,
     })?;
 
     let mut error_list = parsed.error_list;
+    if !parsed.request_error_list.is_empty() {
+        error_list.extend(parsed.request_error_list);
+    }
     let (block_request_id, raw_code, mut doc_statuses) = if let Some(block) = parsed.status_result {
         if !block.error_list.is_empty() {
             error_list.extend(block.error_list);
+        }
+        if !block.request_error_list.is_empty() {
+            error_list.extend(block.request_error_list);
         }
         (
             block.request_id,
@@ -1113,12 +1642,19 @@ pub fn parse_status_callback_body(body: &str) -> Result<ParsedAgtStatusCallback,
                 valid_count, invalid_count
             )),
         ),
-        Some(2) => (
-            "REJECTED".to_string(),
-            true,
-            false,
-            Some("Processamento AGT concluído: nenhum documento válido.".to_string()),
-        ),
+        Some(2) => {
+            let err_msg = format_error_list(&error_list);
+            (
+                "REJECTED".to_string(),
+                true,
+                false,
+                Some(if err_msg.is_empty() {
+                    "Processamento AGT concluído: nenhum documento válido.".to_string()
+                } else {
+                    format!("Processamento AGT concluído: nenhum documento válido. {err_msg}")
+                }),
+            )
+        }
         Some(7) => (
             "PROCESSING".to_string(),
             false,
@@ -1140,6 +1676,19 @@ pub fn parse_status_callback_body(body: &str) -> Result<ParsedAgtStatusCallback,
             false,
             Some("Processamento cancelado pela AGT (resultCode=9).".to_string()),
         ),
+        Some(10) => {
+            let err_msg = format_error_list(&error_list);
+            (
+                "REJECTED".to_string(),
+                true,
+                false,
+                Some(if err_msg.is_empty() {
+                    "Pedido rejeitado pela AGT (resultCode=10).".to_string()
+                } else {
+                    format!("Pedido rejeitado pela AGT (resultCode=10): {err_msg}")
+                }),
+            )
+        }
         Some(other) => (
             "PROCESSING".to_string(),
             false,
@@ -1188,15 +1737,170 @@ fn parse_result_code(value: &serde_json::Value) -> Option<i32> {
         .or_else(|| value.as_str().and_then(|s| s.trim().parse::<i32>().ok()))
 }
 
-fn parse_error_list_from_body(body: &str) -> Vec<AgtResponseErrorItem> {
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
-        if let Some(arr) = value.get("errorList") {
-            if let Ok(items) = serde_json::from_value::<Vec<AgtResponseErrorItem>>(arr.clone()) {
-                return items;
+fn parse_error_list_value(value: serde_json::Value) -> Vec<AgtResponseErrorItem> {
+    let mut out = Vec::new();
+    match value {
+        serde_json::Value::Array(items) => {
+            for item in items {
+                match item {
+                    serde_json::Value::Null => {}
+                    serde_json::Value::String(s) => {
+                        let trimmed = s.trim();
+                        if !trimmed.is_empty() {
+                            out.push(AgtResponseErrorItem {
+                                id_error: None,
+                                description_error: Some(trimmed.to_string()),
+                                document_no: None,
+                            });
+                        }
+                    }
+                    other => {
+                        if let Ok(parsed) = serde_json::from_value::<AgtResponseErrorItem>(other) {
+                            let has_data = parsed
+                                .id_error
+                                .as_deref()
+                                .is_some_and(|s| !s.trim().is_empty())
+                                || parsed
+                                    .description_error
+                                    .as_deref()
+                                    .is_some_and(|s| !s.trim().is_empty())
+                                || parsed
+                                    .document_no
+                                    .as_deref()
+                                    .is_some_and(|s| !s.trim().is_empty());
+                            if has_data {
+                                out.push(parsed);
+                            }
+                        }
+                    }
+                }
             }
         }
+        serde_json::Value::Object(_) => {
+            if let Ok(parsed) = serde_json::from_value::<AgtResponseErrorItem>(value) {
+                out.push(parsed);
+            }
+        }
+        _ => {}
     }
-    vec![]
+    out
+}
+
+fn deserialize_agt_error_list<'de, D>(
+    deserializer: D,
+) -> Result<Vec<AgtResponseErrorItem>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(opt.map(parse_error_list_value).unwrap_or_default())
+}
+
+fn deserialize_agt_document_status_list<'de, D>(
+    deserializer: D,
+) -> Result<Vec<AgtDocumentStatusItem>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(value) = opt else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    match value {
+        serde_json::Value::Array(items) => {
+            for item in items {
+                match item {
+                    serde_json::Value::Null => {}
+                    serde_json::Value::String(s) if s.trim().is_empty() => {}
+                    other => {
+                        if let Ok(parsed) = serde_json::from_value::<AgtDocumentStatusItem>(other) {
+                            if !parsed.document_no.trim().is_empty() {
+                                out.push(parsed);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        serde_json::Value::Object(_) => {
+            if let Ok(parsed) = serde_json::from_value::<AgtDocumentStatusItem>(value) {
+                if !parsed.document_no.trim().is_empty() {
+                    out.push(parsed);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+fn deserialize_opt_series_fe_result<'de, D>(
+    deserializer: D,
+) -> Result<Option<AgtSeriesFeResult>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(value) = opt else {
+        return Ok(None);
+    };
+    match value {
+        serde_json::Value::Object(_) => Ok(serde_json::from_value::<AgtSeriesFeResult>(value).ok()),
+        _ => Ok(None),
+    }
+}
+
+fn deserialize_agt_series_info_list<'de, D>(
+    deserializer: D,
+) -> Result<Vec<AgtListedSeriesItem>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(value) = opt else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    match value {
+        serde_json::Value::Array(items) => {
+            for item in items {
+                match item {
+                    serde_json::Value::Null => {}
+                    serde_json::Value::String(s) if s.trim().is_empty() => {}
+                    other => {
+                        if let Ok(parsed) = serde_json::from_value::<AgtListedSeriesItem>(other) {
+                            if !parsed.series_code.trim().is_empty() {
+                                out.push(parsed);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        serde_json::Value::Object(_) => {
+            if let Ok(parsed) = serde_json::from_value::<AgtListedSeriesItem>(value) {
+                if !parsed.series_code.trim().is_empty() {
+                    out.push(parsed);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+fn parse_error_list_from_body(body: &str) -> Vec<AgtResponseErrorItem> {
+    let mut errors = Vec::new();
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+        if let Some(arr) = value.get("errorList") {
+            errors.extend(parse_error_list_value(arr.clone()));
+        }
+        if let Some(arr) = value.get("requestErrorList") {
+            errors.extend(parse_error_list_value(arr.clone()));
+        }
+    }
+    errors
 }
 
 fn format_error_list(errors: &[AgtResponseErrorItem]) -> String {
@@ -1358,6 +2062,7 @@ mod tests {
         assert_eq!(json["submissionUUID"], submission_uuid.to_string());
         assert_eq!(json["numberOfEntries"], 1);
         assert_eq!(json["documents"][0]["customerTaxID"], "5009876543");
+        assert_eq!(json["documents"][0]["lines"][0]["operationType"], "TB");
         assert_eq!(json["documents"][0]["lines"][0]["creditAmount"], 500.0);
         assert_eq!(json["documents"][0]["lines"][0]["debitAmount"], 0.0);
         assert_eq!(
@@ -1697,5 +2402,179 @@ mod tests {
         assert_eq!(parsed_single.outcome.result_code, Some(2));
         assert_eq!(parsed_single.outcome.rejected_count, 1);
         assert_eq!(parsed_single.outcome.document_statuses.len(), 1);
+    }
+
+    #[test]
+    fn interpreta_respostas_reais_homologacao_agt_com_strings_vazias_e_result_code_10() {
+        let reg_body = r#"{
+            "requestID": "202600004171282",
+            "errorList": [ "" ]
+        }"#;
+        let reg: AgtRegistarFacturaResponse =
+            serde_json::from_str(reg_body).expect("registarFactura com errorList vazia");
+        assert_eq!(reg.request_id.as_deref(), Some("202600004171282"));
+        assert!(reg.error_list.is_empty());
+
+        let status_body = r#"{
+            "requestID": "202600004171282",
+            "resultCode": "10",
+            "taxRegistrationNumber": "5001234567",
+            "documentStatusList": [ "" ],
+            "requestErrorList": [
+                {
+                    "idError": "E11",
+                    "descriptionError": "NIF desconhecido."
+                },
+                {
+                    "idError": "E39",
+                    "descriptionError": "Assinatura de software divergente."
+                }
+            ],
+            "successRequestID": ""
+        }"#;
+        let parsed = parse_status_callback_body(status_body).expect("obterEstado real válido");
+        assert_eq!(parsed.request_id.as_deref(), Some("202600004171282"));
+        assert_eq!(parsed.outcome.status, "REJECTED");
+        assert_eq!(parsed.outcome.result_code, Some(10));
+        assert!(parsed.outcome.completed);
+        assert!(!parsed.outcome.retryable);
+        assert!(parsed.outcome.document_statuses.is_empty());
+        assert_eq!(parsed.outcome.error_list.len(), 2);
+        assert_eq!(
+            parsed.outcome.error_list[0].id_error.as_deref(),
+            Some("E11")
+        );
+        assert!(parsed
+            .outcome
+            .details
+            .as_deref()
+            .unwrap_or("")
+            .contains("E39"));
+
+        let valid_body = r#"{
+            "requestID": "202600004172129",
+            "resultCode": "0",
+            "taxRegistrationNumber": "5000413178",
+            "documentStatusList": [ {
+                "documentNo": "FT FT7826S14544N/1",
+                "documentStatus": "V",
+                "errorList": [ "" ]
+            } ],
+            "requestErrorList": [ "" ],
+            "successRequestID": ""
+        }"#;
+        let parsed_valid = parse_status_callback_body(valid_body).expect("obterEstado válido real");
+        assert_eq!(parsed_valid.outcome.status, "VALIDATED");
+        assert_eq!(parsed_valid.outcome.result_code, Some(0));
+        assert!(parsed_valid.outcome.completed);
+        assert_eq!(parsed_valid.outcome.accepted_count, 1);
+        assert_eq!(parsed_valid.outcome.rejected_count, 0);
+        assert!(parsed_valid.outcome.error_list.is_empty());
+        assert_eq!(parsed_valid.outcome.document_statuses.len(), 1);
+        assert!(parsed_valid.outcome.document_statuses[0]
+            .error_list
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn solicita_e_lista_series_contra_mock_http_agt() {
+        let app = Router::new()
+            .route(
+                "/solicitarSerie",
+                post(move |Json(body): Json<serde_json::Value>| async move {
+                    let code = body["seriesCode"]
+                        .as_str()
+                        .unwrap_or("FT7826S1N")
+                        .to_string();
+                    Json(serde_json::json!({
+                        "resultCode": 1,
+                        "errorList": [""],
+                        "seriesFEResult": {
+                            "seriesCode": code,
+                            "authorizedQuantity": "999999999999",
+                            "firstDocumentNo": "1",
+                            "lastDocumentNo": "999999999999"
+                        }
+                    }))
+                }),
+            )
+            .route(
+                "/listarSeries",
+                post(move |Json(_body): Json<serde_json::Value>| async move {
+                    Json(serde_json::json!({
+                        "resultCode": "1",
+                        "seriesResultCount": "1",
+                        "seriesInfo": [
+                            "",
+                            {
+                                "id": "3494",
+                                "seriesCode": "FT7826S14544N",
+                                "seriesYear": "2026",
+                                "seriesStatus": "A",
+                                "documentType": "FT",
+                                "seriesCreationDate": "2026-12-24T18:22:00",
+                                "invoicingMethod": "SOFTWARE"
+                            }
+                        ]
+                    }))
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_handle = tokio::spawn(async move {
+            axum::serve(listener, app).await.ok();
+        });
+
+        let signer = test_signer();
+        let client = AgtClient::with_options(
+            &format!("http://{addr}"),
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "FE/528/AGT/2026",
+            "Kudiba ERP",
+            "v1.0",
+            signer.clone(),
+            Some(signer.clone()),
+        )
+        .expect("cliente");
+
+        let tenant = test_tenant();
+        let params = AgtSolicitarSerieParams {
+            series_code: build_default_agt_series_code("FT", &tenant.nif, 2026, "N"),
+            series_year: 2026,
+            document_type: "FT".to_string(),
+            first_document_number: 1,
+            establishment_number: "SEDE".to_string(),
+            series_contingency_indicator: "N".to_string(),
+        };
+        assert!(params.series_code.starts_with("FT6726S"));
+        assert!(params.series_code.ends_with('N'));
+
+        let created = client
+            .request_series_with_signer(&tenant, &params, Some(signer.as_ref()))
+            .await
+            .expect("solicitarSerie válido");
+        assert_eq!(created.series_code, params.series_code);
+        assert_eq!(created.authorized_quantity.as_deref(), Some("999999999999"));
+
+        let listed = client
+            .list_series_with_signer(
+                &tenant,
+                &AgtListarSeriesFilter {
+                    series_year: Some(2026),
+                    document_type: Some("FT".to_string()),
+                    ..Default::default()
+                },
+                Some(signer.as_ref()),
+            )
+            .await
+            .expect("listarSeries válido");
+        assert_eq!(listed.total_count, 1);
+        assert_eq!(listed.series.len(), 1);
+        assert_eq!(listed.series[0].series_code, "FT7826S14544N");
+
+        server_handle.abort();
     }
 }

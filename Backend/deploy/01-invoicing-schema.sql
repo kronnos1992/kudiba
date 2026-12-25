@@ -266,6 +266,11 @@ CREATE TABLE IF NOT EXISTS kudiba_core.invoice_lines (
     tax_rate NUMERIC(5, 2) NOT NULL DEFAULT 14.00, -- Validado contra tax_regimes.allowed_rates na emissão
     tax_exemption_code VARCHAR(16),               -- Ex: "M02", "M04" (obrigatório se tax_rate = 0.00)
     line_total NUMERIC(18, 4) NOT NULL,
+    is_service BOOLEAN NOT NULL DEFAULT FALSE,
+    service_type VARCHAR(48),
+    subject_to_withholding BOOLEAN NOT NULL DEFAULT FALSE,
+    withholding_rate NUMERIC(5, 2) NOT NULL DEFAULT 0.00,
+    withholding_amount NUMERIC(18, 4) NOT NULL DEFAULT 0.00,
     CONSTRAINT uq_invoice_line UNIQUE (invoice_id, line_number),
     CONSTRAINT ck_invoice_line_tax_rate_non_negative CHECK (tax_rate >= 0),
     -- Coerência IVA/código de isenção: isentar exige motivo legal declarado
@@ -274,6 +279,13 @@ CREATE TABLE IF NOT EXISTS kudiba_core.invoice_lines (
         OR (tax_rate > 0.00 AND tax_exemption_code IS NULL)
     )
 );
+
+ALTER TABLE kudiba_core.invoice_lines
+    ADD COLUMN IF NOT EXISTS is_service BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS service_type VARCHAR(48),
+    ADD COLUMN IF NOT EXISTS subject_to_withholding BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS withholding_rate NUMERIC(5, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS withholding_amount NUMERIC(18, 4) NOT NULL DEFAULT 0.00;
 
 -- Campos fiscais aditivos para bases criadas antes desta versão do serviço.
 ALTER TABLE kudiba_core.invoices

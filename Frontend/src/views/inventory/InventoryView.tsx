@@ -1644,42 +1644,6 @@ export const InventoryView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Fornecedor *
-                </label>
-                <select
-                  required
-                  value={purchaseForm.supplier_id}
-                  onChange={(e) =>
-                    setPurchaseForm({ ...purchaseForm, supplier_id: e.target.value })
-                  }
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
-                >
-                  <option value="">Selecione o fornecedor...</option>
-                  {entities
-                    .filter(
-                      (entity) =>
-                        entity.is_active &&
-                        (entity.entity_type === 'SUPPLIER' || entity.entity_type === 'BOTH')
-                    )
-                    .map((supplier) => (
-                      <option key={supplier.id} value={supplier.id}>
-                        {supplier.name} — {supplier.tax_id}
-                      </option>
-                    ))}
-                </select>
-                {entities.filter(
-                  (entity) =>
-                    entity.is_active &&
-                    (entity.entity_type === 'SUPPLIER' || entity.entity_type === 'BOTH')
-                ).length === 0 && (
-                  <p className="mt-1 text-[11px] text-amber-600">
-                    Registe primeiro um fornecedor no separador Clientes e Fornecedores.
-                  </p>
-                )}
-              </div>
-
-              <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                     Código do Artigo (SKU) *
@@ -1851,7 +1815,7 @@ export const InventoryView: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Preço de Venda (Kz) — opcional
+                  Preço de Venda por {productForm.unit_of_measure || 'UN'} (Kz) — opcional
                 </label>
                 <input
                   type="number"
@@ -1865,7 +1829,7 @@ export const InventoryView: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Preço de Custo Inicial (Kz)
+                  Preço de Custo Inicial por {productForm.unit_of_measure || 'UN'} (Kz)
                 </label>
                 <input
                   type="number"
@@ -2422,7 +2386,7 @@ export const InventoryView: React.FC = () => {
       {/* Modal: Entrada de Compra (Receive Purchase) */}
       {showPurchaseModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <PlusCircle className="w-5 h-5 text-emerald-600" />
@@ -2450,6 +2414,42 @@ export const InventoryView: React.FC = () => {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Fornecedor *
+                </label>
+                <select
+                  required
+                  value={purchaseForm.supplier_id}
+                  onChange={(e) =>
+                    setPurchaseForm({ ...purchaseForm, supplier_id: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  <option value="">Selecione o fornecedor...</option>
+                  {entities
+                    .filter(
+                      (entity) =>
+                        entity.is_active &&
+                        (entity.entity_type === 'SUPPLIER' || entity.entity_type === 'BOTH')
+                    )
+                    .map((supplier) => (
+                      <option key={supplier.id} value={supplier.id}>
+                        {supplier.name} — {supplier.tax_id}
+                      </option>
+                    ))}
+                </select>
+                {entities.filter(
+                  (entity) =>
+                    entity.is_active &&
+                    (entity.entity_type === 'SUPPLIER' || entity.entity_type === 'BOTH')
+                ).length === 0 && (
+                  <p className="mt-1 text-[11px] text-amber-600">
+                    Registe primeiro um fornecedor no separador Clientes e Fornecedores.
+                  </p>
+                )}
               </div>
 
               <div>

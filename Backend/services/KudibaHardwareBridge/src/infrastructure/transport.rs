@@ -162,7 +162,7 @@ impl PrinterPort for WinSpoolPrinter {
         let data = bytes.to_vec();
         let handle =
             tokio::task::spawn_blocking(move || -> Result<TransportOutcome, DeviceError> {
-                let mut printer: HANDLE = 0;
+                let mut printer: HANDLE = std::ptr::null_mut();
                 let opened = unsafe { OpenPrinterW(name.as_ptr(), &mut printer, std::ptr::null()) };
                 if opened == 0 {
                     return Err(DeviceError::TransportUnavailable(

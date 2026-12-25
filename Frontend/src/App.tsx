@@ -22,6 +22,7 @@ const PayrollView = lazy(() => import('./views/payroll/PayrollView').then((modul
 const AccountingView = lazy(() => import('./views/accounting/AccountingView').then((module) => ({ default: module.AccountingView })));
 const MobileHubView = lazy(() => import('./views/mobile/MobileHubView').then((module) => ({ default: module.MobileHubView })));
 const IntegrationsView = lazy(() => import('./views/integrations/IntegrationsView').then((module) => ({ default: module.IntegrationsView })));
+import type { SettingsTab } from './views/settings/SettingsView';
 const SettingsView = lazy(() => import('./views/settings/SettingsView').then((module) => ({ default: module.SettingsView })));
 const ClientesView = lazy(() => import('./views/backoffice/ClientesView').then((module) => ({ default: module.ClientesView })));
 const WebsiteBackofficeView = lazy(() => import('./views/backoffice/WebsiteBackofficeView').then((module) => ({ default: module.WebsiteBackofficeView })));
@@ -70,6 +71,7 @@ export const App: React.FC = () => {
   const [activeModule, setActiveModule] = useState<ModuleKey>(
     isCashier ? 'pos' : 'dashboard'
   );
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [onboardingModalOpen, setOnboardingModalOpen] = useState(false);
   const [dismissedOnboardingForTenant, setDismissedOnboardingForTenant] = useState<string | null>(null);
   const [publicViewMode, setPublicViewMode] = useState<'landing' | 'login'>(resolvePublicViewMode);
@@ -202,7 +204,14 @@ export const App: React.FC = () => {
       case 'dashboard':
         return <DashboardView onNavigate={(mod) => setActiveModule(mod as ModuleKey)} />;
       case 'pos':
-        return <PosView />;
+        return (
+          <PosView
+            onOpenHardwareSettings={() => {
+              setSettingsInitialTab('hardware');
+              setActiveModule('settings');
+            }}
+          />
+        );
       case 'invoicing':
         return <InvoicingView onNavigate={(mod) => setActiveModule(mod as ModuleKey)} />;
       case 'crm':
@@ -222,7 +231,12 @@ export const App: React.FC = () => {
       case 'integrations':
         return <IntegrationsView />;
       case 'settings':
-        return <SettingsView onOpenOnboarding={() => setOnboardingModalOpen(true)} />;
+        return (
+          <SettingsView
+            initialTab={settingsInitialTab}
+            onOpenOnboarding={() => setOnboardingModalOpen(true)}
+          />
+        );
       case 'clients':
         return <ClientesView />;
       case 'website':
@@ -233,7 +247,13 @@ export const App: React.FC = () => {
   };
 
   return (
-    <AppLayout activeModule={activeModule} onSelectModule={setActiveModule}>
+    <AppLayout
+      activeModule={activeModule}
+      onSelectModule={(mod) => {
+        if (mod !== 'settings') setSettingsInitialTab(undefined);
+        setActiveModule(mod);
+      }}
+    >
       {needsOnboarding && (
         <div className="mb-5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">

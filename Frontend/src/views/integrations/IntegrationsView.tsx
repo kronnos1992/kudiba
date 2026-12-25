@@ -23,6 +23,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import {
@@ -726,8 +727,16 @@ export const IntegrationsView: React.FC = () => {
                               </button>
 
                               <button
-                                onClick={() => {
-                                  if (confirm(`Deseja remover o conector "${ep.name}"?`)) {
+                                onClick={async () => {
+                                  const confirmed = await confirmDialog.confirm({
+                                    title: 'Remover conector de integração',
+                                    description: `Pretende remover definitivamente o conector "${ep.name}"?`,
+                                    auditNote: 'As sincronizações associadas a este endpoint deixarão de ser executadas.',
+                                    confirmLabel: 'Remover Conector',
+                                    cancelLabel: 'Cancelar',
+                                    variant: 'danger',
+                                  });
+                                  if (confirmed) {
                                     deleteEndpointMutation.mutate(ep.id);
                                   }
                                 }}
@@ -829,8 +838,16 @@ export const IntegrationsView: React.FC = () => {
                           </td>
                           <td className="px-4 py-3 text-center">
                             <button
-                              onClick={() => {
-                                if (confirm(`Eliminar o mapeamento "${m.name}"?`)) {
+                              onClick={async () => {
+                                const confirmed = await confirmDialog.confirm({
+                                  title: 'Eliminar mapeamento de campos',
+                                  description: `Pretende eliminar o mapeamento "${m.name}"?`,
+                                  auditNote: 'Esta ação remove a regra de transformação configurada para o conector.',
+                                  confirmLabel: 'Eliminar Mapeamento',
+                                  cancelLabel: 'Cancelar',
+                                  variant: 'danger',
+                                });
+                                if (confirmed) {
                                   deleteMappingMutation.mutate(m.id);
                                 }
                               }}

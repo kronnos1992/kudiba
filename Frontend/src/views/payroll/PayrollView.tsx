@@ -25,6 +25,8 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import { toast } from '../../stores/toastStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { GlassCard } from '../../components/common/GlassCard';
 import { KzAmount } from '../../components/common/KzAmount';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -469,7 +471,7 @@ export const PayrollView: React.FC = () => {
       a.click();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Erro ao exportar ficheiro de remessa bancária PS2.');
+      toast.error('Erro ao exportar ficheiro de remessa bancária PS2.');
     }
   };
 
@@ -483,7 +485,7 @@ export const PayrollView: React.FC = () => {
       a.click();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Erro ao transferir PDF do recibo.');
+      toast.error('Erro ao transferir PDF do recibo.');
     }
   };
 
@@ -1652,8 +1654,17 @@ export const PayrollView: React.FC = () => {
                                   <Check className="w-4 h-4" />
                                 </button>
                                 <button
-                                  onClick={() => {
-                                    const reason = prompt('Motivo de rejeição:');
+                                  onClick={async () => {
+                                    const reason = await confirmDialog.prompt({
+                                      title: 'Rejeitar pedido de férias',
+                                      description:
+                                        'Indique a justificação da rejeição para registo no processo do colaborador.',
+                                      inputLabel: 'Motivo de rejeição *',
+                                      inputPlaceholder: 'Ex: Sobreposição de férias na equipa operacional...',
+                                      confirmLabel: 'Rejeitar Férias',
+                                      cancelLabel: 'Cancelar',
+                                      variant: 'danger',
+                                    });
                                     if (reason) rejectVacationMutation.mutate({ id: v.id, reason });
                                   }}
                                   disabled={rejectVacationMutation.isPending}

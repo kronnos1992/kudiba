@@ -234,12 +234,25 @@ impl IssueInvoiceUseCase {
         self.assert_exemption_codes_exist(session, &command.lines)
             .await?;
 
-        // 4. Calcula os totais com aritmética decimal de 128 bits
+        // 4. Calcula os totais com aritmética decimal de 128 bits (IVA e retenção linha a linha)
         let invoice_id = Uuid::new_v4();
         let mut net_total = Decimal::ZERO;
         let mut tax_total = Decimal::ZERO;
-        let mut services_net_total = Decimal::ZERO;
-        let mut has_explicit_service = false;
+        let mut line_withholding_total = Decimal::ZERO;
+        let has_explicit_per_line_withholding = command
+            .lines
+            .iter()
+            .any(|l| l.subject_to_withholding.is_some());
+        let has_explicit_service = command
+            .lines
+            .iter()
+            .any(|l| l.is_service == Some(true) || l.service_type.as_deref().is_some_and(|s| !s.trim().is_empty()));
+        let default_withholding_rate = command
+            .withholding_rate
+            .unwrap_or(STANDARD_SERVICE_WITHHOLDING_RATE);
+        let legacy_doc_withholding = !has_explicit_per_line_withholding
+            && command.withholding_total.is_none()
+            && command.apply_withholding.unwrap_or(false);
         let mut invoice_lines: Vec<InvoiceLine> = Vec::with_capacity(command.lines.len());
 
         for (index, input) in command.lines.iter().enumerate() {
@@ -247,33 +260,25 @@ impl IssueInvoiceUseCase {
                 invoice_id,
                 index as i32 + 1,
                 input,
+                legacy_doc_withholding,
+                has_explicit_service,
+                default_withholding_rate,
                 &mut net_total,
                 &mut tax_total,
+                &mut line_withholding_total,
             )?;
-            if input.is_service == Some(true) {
-                services_net_total += line.line_base();
-                has_explicit_service = true;
-            }
             invoice_lines.push(line);
         }
 
         let gross_total = net_total + tax_total;
 
-        // Resolução de Retenção na Fonte (explícita ou cálculo automático legal a 6.5%)
-        let withholding_total = match command.withholding_total {
-            Some(explicit) => explicit,
-            None if command.apply_withholding.unwrap_or(false) => {
-                let base = if has_explicit_service {
-                    services_net_total
-                } else {
-                    net_total
-                };
-                let rate = command
-                    .withholding_rate
-                    .unwrap_or(STANDARD_SERVICE_WITHHOLDING_RATE);
-                TaxAndDutyCalculator::calculate_withholding(base, rate)
+        let withholding_total = if has_explicit_per_line_withholding {
+            line_withholding_total
+        } else {
+            match command.withholding_total {
+                Some(explicit) => explicit,
+                None => line_withholding_total,
             }
-            None => Decimal::ZERO,
         };
 
         let stamp_duty_total = resolve_stamp_duty(
@@ -610,13 +615,17 @@ fn required_tenant_field(row: &sqlx::postgres::PgRow, field: &str) -> Result<Str
         })
 }
 
-/// Calcula base, imposto e total de uma linha de artigo
+#[allow(clippy::too_many_arguments)]
 fn build_invoice_line(
     invoice_id: Uuid,
     line_number: i32,
     input: &InvoiceLineInput,
+    legacy_doc_withholding: bool,
+    has_explicit_service: bool,
+    default_withholding_rate: Decimal,
     net_total: &mut Decimal,
     tax_total: &mut Decimal,
+    withholding_total: &mut Decimal,
 ) -> Result<InvoiceLine, DomainError> {
     let line_base = MoneyCalculator::line_base(input.quantity, input.unit_price);
     let discount_amount = input.discount_amount.unwrap_or(Decimal::ZERO);
@@ -634,8 +643,55 @@ fn build_invoice_line(
     let line_tax = MoneyCalculator::line_tax(line_base, input.tax_rate);
     let line_gross = line_base + line_tax;
 
+    let normalized_service_type = input
+        .service_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| match s.to_uppercase().as_str() {
+            "GENERAL" | "OTHER" | "SG" => "SG".to_string(),
+            "EDUCATION" | "SE" => "SE".to_string(),
+            "HEALTH" | "SS" => "SS".to_string(),
+            "TRANSPORT" | "STP" => "STP".to_string(),
+            "EQUIPMENT_LEASE" | "SR" => "SR".to_string(),
+            "FINANCIAL_INSURANCE" | "SIF" => "SIF".to_string(),
+            "HOSPITALITY" | "SHS" => "SHS".to_string(),
+            "TELECOM" | "ST" => "ST".to_string(),
+            other => other.to_string(),
+        });
+    let is_service = input.is_service.unwrap_or(false)
+        || normalized_service_type
+            .as_deref()
+            .is_some_and(|code| code != "TB");
+
+    if !is_service && input.subject_to_withholding == Some(true) {
+        return Err(DomainError::invalid(format!(
+            "Linha {line_number}: apenas linhas de prestação de serviços podem ser sujeitas a retenção na fonte (Art. 67.º, n.º 11 CII)."
+        )));
+    }
+
+    let subject_to_withholding = match input.subject_to_withholding {
+        Some(explicit) => is_service && explicit,
+        None if legacy_doc_withholding => !has_explicit_service || is_service,
+        None => false,
+    };
+
+    let (withholding_rate, withholding_amount) = if subject_to_withholding {
+        let rate = input.withholding_rate.unwrap_or(default_withholding_rate);
+        if rate <= Decimal::ZERO || rate > Decimal::from(100) || rate.scale() > 2 {
+            return Err(DomainError::invalid(format!(
+                "Linha {line_number}: taxa de retenção na fonte inválida ({rate}%)."
+            )));
+        }
+        let amount = TaxAndDutyCalculator::calculate_withholding(line_base, rate);
+        (rate, amount)
+    } else {
+        (Decimal::ZERO, Decimal::ZERO)
+    };
+
     *net_total += line_base;
     *tax_total += line_tax;
+    *withholding_total += withholding_amount;
 
     Ok(InvoiceLine::new(
         Uuid::new_v4(),
@@ -649,6 +705,17 @@ fn build_invoice_line(
         input.tax_rate,
         input.tax_exemption_code.clone(),
         line_gross,
+    )
+    .with_service_withholding(
+        is_service,
+        if is_service {
+            normalized_service_type
+        } else {
+            None
+        },
+        subject_to_withholding,
+        withholding_rate,
+        withholding_amount,
     ))
 }
 
@@ -714,6 +781,7 @@ mod tests {
     fn calcula_totais_com_aritmetica_exata() {
         let mut net_total = Decimal::ZERO;
         let mut tax_total = Decimal::ZERO;
+        let mut withholding_total = Decimal::ZERO;
 
         let line = build_invoice_line(
             Uuid::new_v4(),
@@ -727,21 +795,30 @@ mod tests {
                 tax_rate: Decimal::from(14),
                 tax_exemption_code: None,
                 is_service: None,
+                service_type: None,
+                subject_to_withholding: None,
+                withholding_rate: None,
             },
+            false,
+            false,
+            STANDARD_SERVICE_WITHHOLDING_RATE,
             &mut net_total,
             &mut tax_total,
+            &mut withholding_total,
         )
         .unwrap();
 
         assert_eq!(line.line_total, Decimal::from(570000));
         assert_eq!(net_total, Decimal::from(500000));
         assert_eq!(tax_total, Decimal::from(70000));
+        assert_eq!(withholding_total, Decimal::ZERO);
     }
 
     #[test]
     fn aplica_desconto_antes_de_calcular_iva() {
         let mut net_total = Decimal::ZERO;
         let mut tax_total = Decimal::ZERO;
+        let mut withholding_total = Decimal::ZERO;
         let line = build_invoice_line(
             Uuid::new_v4(),
             1,
@@ -754,9 +831,16 @@ mod tests {
                 tax_rate: Decimal::from(14),
                 tax_exemption_code: None,
                 is_service: Some(true),
+                service_type: Some("GENERAL".into()),
+                subject_to_withholding: Some(true),
+                withholding_rate: Some(STANDARD_SERVICE_WITHHOLDING_RATE),
             },
+            false,
+            true,
+            STANDARD_SERVICE_WITHHOLDING_RATE,
             &mut net_total,
             &mut tax_total,
+            &mut withholding_total,
         )
         .expect("linha com desconto");
 
@@ -764,12 +848,15 @@ mod tests {
         assert_eq!(line.line_tax(), Decimal::from(126));
         assert_eq!(line.line_total, Decimal::from(1026));
         assert_eq!(net_total, Decimal::from(900));
+        assert_eq!(line.withholding_amount, Decimal::new(5850, 2));
+        assert_eq!(withholding_total, Decimal::new(5850, 2));
     }
 
     #[test]
     fn rejeita_desconto_superior_a_base_da_linha() {
         let mut net_total = Decimal::ZERO;
         let mut tax_total = Decimal::ZERO;
+        let mut withholding_total = Decimal::ZERO;
         let result = build_invoice_line(
             Uuid::new_v4(),
             1,
@@ -782,12 +869,134 @@ mod tests {
                 tax_rate: Decimal::from(14),
                 tax_exemption_code: None,
                 is_service: None,
+                service_type: None,
+                subject_to_withholding: None,
+                withholding_rate: None,
             },
+            false,
+            false,
+            STANDARD_SERVICE_WITHHOLDING_RATE,
             &mut net_total,
             &mut tax_total,
+            &mut withholding_total,
         );
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn calcula_retencao_linha_a_linha_distinguindo_servicos_isentos_e_bens() {
+        let inv_id = Uuid::new_v4();
+        let mut net_total = Decimal::ZERO;
+        let mut tax_total = Decimal::ZERO;
+        let mut withholding_total = Decimal::ZERO;
+
+        let consultoria = build_invoice_line(
+            inv_id,
+            1,
+            &InvoiceLineInput {
+                product_code: "SRV-01".into(),
+                description: "Consultoria Informática".into(),
+                quantity: Decimal::ONE,
+                unit_price: Decimal::from(100000),
+                discount_amount: None,
+                tax_rate: Decimal::from(14),
+                tax_exemption_code: None,
+                is_service: Some(true),
+                service_type: Some("GENERAL".into()),
+                subject_to_withholding: Some(true),
+                withholding_rate: Some(STANDARD_SERVICE_WITHHOLDING_RATE),
+            },
+            false,
+            true,
+            STANDARD_SERVICE_WITHHOLDING_RATE,
+            &mut net_total,
+            &mut tax_total,
+            &mut withholding_total,
+        )
+        .unwrap();
+
+        let ensino = build_invoice_line(
+            inv_id,
+            2,
+            &InvoiceLineInput {
+                product_code: "SRV-02".into(),
+                description: "Formação Profissional (Art. 67.º n.º 13 a)".into(),
+                quantity: Decimal::ONE,
+                unit_price: Decimal::from(80000),
+                discount_amount: None,
+                tax_rate: Decimal::ZERO,
+                tax_exemption_code: Some("M02".into()),
+                is_service: Some(true),
+                service_type: Some("EDUCATION".into()),
+                subject_to_withholding: Some(false),
+                withholding_rate: None,
+            },
+            false,
+            true,
+            STANDARD_SERVICE_WITHHOLDING_RATE,
+            &mut net_total,
+            &mut tax_total,
+            &mut withholding_total,
+        )
+        .unwrap();
+
+        let peca = build_invoice_line(
+            inv_id,
+            3,
+            &InvoiceLineInput {
+                product_code: "PEC-01".into(),
+                description: "Peça de substituição (Art. 67.º n.º 11)".into(),
+                quantity: Decimal::from(2),
+                unit_price: Decimal::from(25000),
+                discount_amount: None,
+                tax_rate: Decimal::from(14),
+                tax_exemption_code: None,
+                is_service: Some(false),
+                service_type: None,
+                subject_to_withholding: Some(false),
+                withholding_rate: None,
+            },
+            false,
+            true,
+            STANDARD_SERVICE_WITHHOLDING_RATE,
+            &mut net_total,
+            &mut tax_total,
+            &mut withholding_total,
+        )
+        .unwrap();
+
+        assert_eq!(consultoria.withholding_amount, Decimal::from(6500));
+        assert_eq!(ensino.withholding_amount, Decimal::ZERO);
+        assert!(!ensino.subject_to_withholding);
+        assert_eq!(ensino.service_type.as_deref(), Some("SE"));
+        assert_eq!(peca.withholding_amount, Decimal::ZERO);
+        assert_eq!(withholding_total, Decimal::from(6500));
+
+        let invalid_goods = build_invoice_line(
+            inv_id,
+            4,
+            &InvoiceLineInput {
+                product_code: "PEC-02".into(),
+                description: "Mercadoria".into(),
+                quantity: Decimal::ONE,
+                unit_price: Decimal::from(10000),
+                discount_amount: None,
+                tax_rate: Decimal::from(14),
+                tax_exemption_code: None,
+                is_service: Some(false),
+                service_type: None,
+                subject_to_withholding: Some(true),
+                withholding_rate: Some(STANDARD_SERVICE_WITHHOLDING_RATE),
+            },
+            false,
+            true,
+            STANDARD_SERVICE_WITHHOLDING_RATE,
+            &mut net_total,
+            &mut tax_total,
+            &mut withholding_total,
+        );
+        assert!(invalid_goods.is_err());
     }
 
     #[test]
@@ -896,6 +1105,9 @@ mod tests {
                 tax_rate: Decimal::from(14),
                 tax_exemption_code: None,
                 is_service: Some(true),
+                service_type: None,
+                subject_to_withholding: None,
+                withholding_rate: None,
             }],
         };
 
@@ -912,6 +1124,9 @@ mod tests {
                 tax_rate: Decimal::from(14),
                 tax_exemption_code: None,
                 is_service: Some(false),
+                service_type: None,
+                subject_to_withholding: None,
+                withholding_rate: None,
             }],
             ..cmd
         };

@@ -51,7 +51,11 @@ const SELECT_CREDIT_NOTE_FOR_SOURCE: &str =
 
 const SELECT_INVOICE_LINES: &str =
     "SELECT id, invoice_id, line_number, product_code, description, \
-    quantity, unit_price, discount_amount, tax_rate, tax_exemption_code, line_total \
+    quantity, unit_price, discount_amount, tax_rate, tax_exemption_code, line_total, \
+    COALESCE(is_service, FALSE) AS is_service, service_type, \
+    COALESCE(subject_to_withholding, FALSE) AS subject_to_withholding, \
+    COALESCE(withholding_rate, 0) AS withholding_rate, \
+    COALESCE(withholding_amount, 0) AS withholding_amount \
     FROM kudiba_core.invoice_lines WHERE invoice_id = $1 ORDER BY line_number ASC";
 
 const SELECT_INVOICES_BY_PERIOD: &str =
@@ -89,7 +93,11 @@ const SELECT_INVOICES_BY_PERIOD_PAGINATED: &str =
 
 const SELECT_LINES_FOR_INVOICES: &str =
     "SELECT id, invoice_id, line_number, product_code, description, \
-     quantity, unit_price, discount_amount, tax_rate, tax_exemption_code, line_total \
+     quantity, unit_price, discount_amount, tax_rate, tax_exemption_code, line_total, \
+     COALESCE(is_service, FALSE) AS is_service, service_type, \
+     COALESCE(subject_to_withholding, FALSE) AS subject_to_withholding, \
+     COALESCE(withholding_rate, 0) AS withholding_rate, \
+     COALESCE(withholding_amount, 0) AS withholding_amount \
      FROM kudiba_core.invoice_lines \
      WHERE invoice_id = ANY($1) \
      ORDER BY invoice_id, line_number ASC";
@@ -116,6 +124,11 @@ impl PgInvoiceRepository {
             row.try_get("tax_rate")?,
             row.try_get("tax_exemption_code")?,
             row.try_get("line_total")?,
+            row.try_get("is_service").unwrap_or(false),
+            row.try_get("service_type").ok().flatten(),
+            row.try_get("subject_to_withholding").unwrap_or(false),
+            row.try_get("withholding_rate").unwrap_or(Decimal::ZERO),
+            row.try_get("withholding_amount").unwrap_or(Decimal::ZERO),
         ))
     }
 
@@ -293,8 +306,10 @@ impl InvoiceRepository for PgInvoiceRepository {
         for line in &invoice.lines {
             sqlx::query(
                 "INSERT INTO kudiba_core.invoice_lines (id, invoice_id, line_number, product_code, \
-                 description, quantity, unit_price, discount_amount, tax_rate, tax_exemption_code, line_total) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                 description, quantity, unit_price, discount_amount, tax_rate, tax_exemption_code, \
+                 line_total, is_service, service_type, subject_to_withholding, withholding_rate, \
+                 withholding_amount) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
             )
             .bind(line.id)
             .bind(line.invoice_id)
@@ -307,6 +322,11 @@ impl InvoiceRepository for PgInvoiceRepository {
             .bind(line.tax_rate)
             .bind(&line.tax_exemption_code)
             .bind(line.line_total)
+            .bind(line.is_service)
+            .bind(&line.service_type)
+            .bind(line.subject_to_withholding)
+            .bind(line.withholding_rate)
+            .bind(line.withholding_amount)
             .execute(&mut *session.connection())
             .await?;
         }

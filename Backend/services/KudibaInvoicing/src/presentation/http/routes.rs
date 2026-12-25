@@ -307,6 +307,10 @@ pub fn router(state: AppState) -> Router {
                 .put(upsert_agt_tenant_key_handler)
                 .delete(delete_agt_tenant_key_handler),
         )
+        .route(
+            "/api/v1/fiscal/agt/series",
+            get(list_agt_series_handler).post(request_agt_series_handler),
+        )
         // REST: Gestão de chaves criptográficas para certificação AGT
         .route("/api/v1/fiscal/keys/generate", post(generate_keys_handler))
         // REST: Parametrização cadastral e fiscal da empresa (Tenant)
@@ -4087,6 +4091,54 @@ async fn retry_agt_submission_handler(
 
     match state.sync_agt.retry_submission(tenant_id, id).await {
         Ok(submission) => (StatusCode::OK, Json(submission)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListAgtSeriesQuery {
+    series_code: Option<String>,
+    series_year: Option<i32>,
+    document_type: Option<String>,
+    series_status: Option<String>,
+}
+
+async fn list_agt_series_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ListAgtSeriesQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let filter = crate::infrastructure::agt::AgtListarSeriesFilter {
+        series_code: query.series_code,
+        series_year: query.series_year,
+        document_type: query.document_type,
+        series_status: query.series_status,
+    };
+
+    match state.sync_agt.list_agt_series(tenant_id, filter).await {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn request_agt_series_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(command): Json<crate::application::commands::sync_agt::RequestAgtSeriesCommand>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.request_agt_series(tenant_id, command).await {
+        Ok(result) => (StatusCode::CREATED, Json(result)).into_response(),
         Err(err) => domain_error(err),
     }
 }

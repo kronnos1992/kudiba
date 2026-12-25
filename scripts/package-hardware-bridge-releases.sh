@@ -17,7 +17,11 @@ for entry in "windows-x64:$WINDOWS_BINARY" "linux-x64:$LINUX_BINARY"; do
   if [ ! -f "$SOURCE" ]; then
     continue
   fi
-  TARGET="$OUT/kudiba-hardware-bridge-${PLATFORM}$([ "$PLATFORM" = "windows-x64" ] && printf '.exe')"
+  EXT=""
+  if [ "$PLATFORM" = "windows-x64" ]; then
+    EXT=".exe"
+  fi
+  TARGET="$OUT/kudiba-hardware-bridge-${PLATFORM}${EXT}"
   cp "$SOURCE" "$TARGET"
   chmod 755 "$TARGET"
   printf '%s  %s\n' "$(sha256sum "$TARGET" | cut -d' ' -f1)" "$(basename "$TARGET")"

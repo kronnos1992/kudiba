@@ -1,8 +1,9 @@
 import json
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, List, Optional
 
-from pydantic import field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _DEVELOPMENT_JWT_SECRET = "kudiba_jwt_secret_development_key_change_in_production_2026"
@@ -21,7 +22,10 @@ class Settings(BaseSettings):
     auth_database_url: str = _DEVELOPMENT_AUTH_DATABASE_URL
     accounting_database_url: str = _DEVELOPMENT_ACCOUNTING_DATABASE_URL
     invoicing_database_url: Optional[str] = _DEVELOPMENT_INVOICING_DATABASE_URL
-    bridge_release_dir: Optional[str] = None
+    bridge_release_dir: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("BRIDGE_RELEASE_DIR", "KUDIBA_BRIDGE_RELEASE_DIR"),
+    )
 
     jwt_secret: str = _DEVELOPMENT_JWT_SECRET
     jwt_algorithm: str = "HS256"
@@ -85,6 +89,15 @@ class Settings(BaseSettings):
         if url.startswith("postgresql://") and not url.startswith("postgresql+asyncpg://"):
             return url.replace("postgresql://", "postgresql+asyncpg://", 1)
         return url
+
+    @property
+    def resolved_bridge_release_dir(self) -> Optional[Path]:
+        if self.bridge_release_dir:
+            return Path(self.bridge_release_dir)
+        default_dir = Path(__file__).resolve().parents[4] / "release-artifacts"
+        if default_dir.is_dir():
+            return default_dir
+        return None
 
     @property
     def async_database_url(self) -> str:

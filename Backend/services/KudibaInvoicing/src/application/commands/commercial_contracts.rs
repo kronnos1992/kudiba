@@ -955,6 +955,13 @@ impl CommercialContractService {
                 tax_rate: contract.tax_rate,
                 tax_exemption_code: contract.tax_exemption_code.clone(),
                 is_service: Some(contract.is_service),
+                service_type: if contract.is_service {
+                    Some("SG".to_string())
+                } else {
+                    None
+                },
+                subject_to_withholding: None,
+                withholding_rate: None,
             }],
             is_contingency: false,
             key_version: "1".to_string(),

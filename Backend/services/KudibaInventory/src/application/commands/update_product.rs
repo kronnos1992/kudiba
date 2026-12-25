@@ -61,6 +61,8 @@ impl UpdateProductCommand {
             .await?
             .ok_or(InventoryError::ProductNotFound(product_id))?;
 
+        let updated_cost_price = req.cost_price;
+
         product.update_details(
             req.name,
             req.description,
@@ -74,6 +76,25 @@ impl UpdateProductCommand {
             req.has_withholding_tax,
             req.is_active,
         )?;
+
+        if let Some(cp) = updated_cost_price {
+            if product.is_stockable {
+                let total_on_hand: rust_decimal::Decimal = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(quantity_on_hand), 0) \
+                     FROM kudiba_inventory.stock_balances \
+                     WHERE tenant_id = $1 AND product_id = $2",
+                )
+                .bind(tenant_id)
+                .bind(product_id)
+                .fetch_one(session.connection())
+                .await
+                .unwrap_or(rust_decimal::Decimal::ZERO);
+
+                if total_on_hand <= rust_decimal::Decimal::ZERO || product.current_cmp.is_zero() {
+                    product.set_cmp(cp);
+                }
+            }
+        }
 
         if req.ref_id.is_some() {
             product.set_ref_id(req.ref_id);

@@ -3537,6 +3537,9 @@ impl CrmService {
             tax_rate: Decimal::from(14),
             tax_exemption_code: None,
             is_service: Some(true),
+            service_type: Some("SG".to_string()),
+            subject_to_withholding: None,
+            withholding_rate: None,
         }])
     }
 
@@ -5210,6 +5213,9 @@ impl CrmService {
                             tax_rate,
                             tax_exemption_code: None,
                             is_service: Some(true),
+                            service_type: Some("SG".to_string()),
+                            subject_to_withholding: None,
+                            withholding_rate: None,
                         }],
                         notes: Some(format!(
                             "Gerado automaticamente a partir do contrato a vencer em {end_date}."

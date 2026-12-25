@@ -5,18 +5,49 @@
 
 set -e
 
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        echo "[!] Este script requer Linux/WSL (os binários em Backend/target/debug e ferramentas como setsid/lsof/nc são Linux)."
+        echo "    Execute no terminal WSL ou com: wsl bash scripts/start-local.sh"
+        exit 1
+        ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 LOGS_DIR="$ROOT_DIR/.run_logs"
 mkdir -p "$LOGS_DIR"
 
+if [ -f "$ROOT_DIR/.env" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        [[ -z "$line" || "$line" =~ ^[[:space:]]*# || "$line" != *=* ]] && continue
+        key="${line%%=*}"
+        val="${line#*=}"
+        val="${val%\"}"
+        val="${val#\"}"
+        val="${val%\'}"
+        val="${val#\'}"
+        if [ -z "${!key+x}" ]; then
+            export "$key=$val"
+        fi
+    done < "$ROOT_DIR/.env"
+fi
+
 export RABBITMQ_URL="${RABBITMQ_URL:-amqp://kudiba:kudiba_rabbit_pass@127.0.0.1:5672/%2f}"
 
 wait_for_health() {
-    local url="$1" name="$2" tries="${3:-30}"
+    local url="$1" name="$2" tries="${3:-30}" pid="${4:-}" log_file="${5:-}"
     for _ in $(seq 1 "$tries"); do
         if curl -s -f "$url" >/dev/null 2>&1; then
             return 0
+        fi
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+            echo "[!] $name encerrou inesperadamente antes de responder em ${url}."
+            if [ -n "$log_file" ] && [ -s "$log_file" ]; then
+                tail -n 5 "$log_file" | sed 's/^/    | /'
+            fi
+            return 1
         fi
         sleep 1
     done
@@ -63,7 +94,7 @@ else
     echo $AUTH_PID > "$LOGS_DIR/auth.pid"
     echo "    KudibaAuth iniciado com PID $AUTH_PID (logs em $LOGS_DIR/kudiba-auth.log)"
 fi
-wait_for_health "http://127.0.0.1:8082/health" "KudibaAuth" 60 || true
+wait_for_health "http://127.0.0.1:8082/health" "KudibaAuth" 60 "${AUTH_PID:-}" "$LOGS_DIR/kudiba-auth.log" || true
 
 # 2. KudibaInvoicing (HTTP :9090 | gRPC :9091)
 if lsof -i :9090 >/dev/null 2>&1 || nc -z 127.0.0.1 9090 2>/dev/null; then
@@ -81,7 +112,7 @@ else
     echo $INVOICING_PID > "$LOGS_DIR/invoicing.pid"
     echo "    KudibaInvoicing iniciado com PID $INVOICING_PID (logs em $LOGS_DIR/kudiba-invoicing.log)"
 fi
-wait_for_health "http://127.0.0.1:9090/health" "KudibaInvoicing" 90 || true
+wait_for_health "http://127.0.0.1:9090/health" "KudibaInvoicing" 90 "${INVOICING_PID:-}" "$LOGS_DIR/kudiba-invoicing.log" || true
 
 # 3. KudibaInventory (HTTP :8083)
 if lsof -i :8083 >/dev/null 2>&1 || nc -z 127.0.0.1 8083 2>/dev/null; then
@@ -96,7 +127,7 @@ else
     echo $INVENTORY_PID > "$LOGS_DIR/inventory.pid"
     echo "    KudibaInventory iniciado com PID $INVENTORY_PID (logs em $LOGS_DIR/kudiba-inventory.log)"
 fi
-wait_for_health "http://127.0.0.1:8083/health" "KudibaInventory" 60 || true
+wait_for_health "http://127.0.0.1:8083/health" "KudibaInventory" 60 "${INVENTORY_PID:-}" "$LOGS_DIR/kudiba-inventory.log" || true
 
 # 4. KudibaTreasury (HTTP :8084)
 if lsof -i :8084 >/dev/null 2>&1 || nc -z 127.0.0.1 8084 2>/dev/null; then
@@ -111,7 +142,7 @@ else
     echo $TREASURY_PID > "$LOGS_DIR/treasury.pid"
     echo "    KudibaTreasury iniciado com PID $TREASURY_PID (logs em $LOGS_DIR/kudiba-treasury.log)"
 fi
-wait_for_health "http://127.0.0.1:8084/health" "KudibaTreasury" 60 || true
+wait_for_health "http://127.0.0.1:8084/health" "KudibaTreasury" 60 "${TREASURY_PID:-}" "$LOGS_DIR/kudiba-treasury.log" || true
 
 # 5. KudibaAccounting (HTTP :8085)
 if lsof -i :8085 >/dev/null 2>&1 || nc -z 127.0.0.1 8085 2>/dev/null; then
@@ -126,7 +157,7 @@ else
     echo $ACCOUNTING_PID > "$LOGS_DIR/accounting.pid"
     echo "    KudibaAccounting iniciado com PID $ACCOUNTING_PID (logs em $LOGS_DIR/kudiba-accounting.log)"
 fi
-wait_for_health "http://127.0.0.1:8085/health" "KudibaAccounting" 60 || true
+wait_for_health "http://127.0.0.1:8085/health" "KudibaAccounting" 60 "${ACCOUNTING_PID:-}" "$LOGS_DIR/kudiba-accounting.log" || true
 
 # 6. KudibaPayroll (FastAPI :8086)
 if lsof -i :8086 >/dev/null 2>&1 || nc -z 127.0.0.1 8086 2>/dev/null; then
@@ -144,7 +175,7 @@ else
     echo $PAYROLL_PID > "$LOGS_DIR/payroll.pid"
     echo "    KudibaPayroll iniciado com PID $PAYROLL_PID (logs em $LOGS_DIR/kudiba-payroll.log)"
 fi
-wait_for_health "http://127.0.0.1:8086/health" "KudibaPayroll" 60 || true
+wait_for_health "http://127.0.0.1:8086/health" "KudibaPayroll" 60 "${PAYROLL_PID:-}" "$LOGS_DIR/kudiba-payroll.log" || true
 
 # 7. KudibaIntegrations (FastAPI :8087)
 if lsof -i :8087 >/dev/null 2>&1 || nc -z 127.0.0.1 8087 2>/dev/null; then
@@ -162,7 +193,7 @@ else
     echo $INTEGRATIONS_PID > "$LOGS_DIR/integrations.pid"
     echo "    KudibaIntegrations iniciado com PID $INTEGRATIONS_PID (logs em $LOGS_DIR/kudiba-integrations.log)"
 fi
-wait_for_health "http://127.0.0.1:8087/health" "KudibaIntegrations" 60 || true
+wait_for_health "http://127.0.0.1:8087/health" "KudibaIntegrations" 60 "${INTEGRATIONS_PID:-}" "$LOGS_DIR/kudiba-integrations.log" || true
 
 # 8. KudibaBackoffice (FastAPI :8088)
 if lsof -i :8088 >/dev/null 2>&1 || nc -z 127.0.0.1 8088 2>/dev/null; then
@@ -172,7 +203,7 @@ elif ! python3 -c "import uvicorn" >/dev/null 2>&1; then
 else
     echo "[+] Iniciando KudibaBackoffice (HTTP :8088)..."
     pushd "$ROOT_DIR/Backend/services/KudibaBackoffice" >/dev/null
-    PYTHONPATH=. ENVIRONMENT=development \
+    PYTHONPATH=. ENVIRONMENT=development BRIDGE_RELEASE_DIR="$ROOT_DIR/release-artifacts" \
     setsid nohup python3 -m uvicorn src.main:app --host 0.0.0.0 --port 8088 </dev/null > "$LOGS_DIR/kudiba-backoffice.log" 2>&1 &
     BACKOFFICE_PID=$!
     disown $BACKOFFICE_PID 2>/dev/null || true
@@ -180,7 +211,7 @@ else
     echo $BACKOFFICE_PID > "$LOGS_DIR/backoffice.pid"
     echo "    KudibaBackoffice iniciado com PID $BACKOFFICE_PID (logs em $LOGS_DIR/kudiba-backoffice.log)"
 fi
-wait_for_health "http://127.0.0.1:8088/health" "KudibaBackoffice" 60 || true
+wait_for_health "http://127.0.0.1:8088/health" "KudibaBackoffice" 60 "${BACKOFFICE_PID:-}" "$LOGS_DIR/kudiba-backoffice.log" || true
 
 # 9. Kudiba Gateway (HTTP :8080)
 if lsof -iTCP:8080 -sTCP:LISTEN >/dev/null 2>&1 || nc -z 127.0.0.1 8080 2>/dev/null; then
@@ -207,7 +238,7 @@ else
     echo $GATEWAY_PID > "$LOGS_DIR/gateway.pid"
     echo "    Kudiba Gateway iniciado com PID $GATEWAY_PID (logs em $LOGS_DIR/kudiba-gateway.log)"
 fi
-wait_for_health "http://127.0.0.1:8080/health" "Kudiba Gateway" 60 || true
+wait_for_health "http://127.0.0.1:8080/health" "Kudiba Gateway" 60 "${GATEWAY_PID:-}" "$LOGS_DIR/kudiba-gateway.log" || true
 
 # 10. Frontend (HTTP :3000)
 if [ "${SKIP_FRONTEND:-false}" = "true" ] || [ "$1" = "--no-frontend" ] || [ "$1" = "--backend-only" ]; then
@@ -223,7 +254,7 @@ else
     popd >/dev/null
     echo $FRONTEND_PID > "$LOGS_DIR/frontend.pid"
     echo "    Frontend iniciado com PID $FRONTEND_PID (logs em $LOGS_DIR/frontend.log)"
-    wait_for_health "http://127.0.0.1:3000/" "Frontend" 30 || true
+    wait_for_health "http://127.0.0.1:3000/" "Frontend" 30 "${FRONTEND_PID:-}" "$LOGS_DIR/frontend.log" || true
 fi
 
 echo ""

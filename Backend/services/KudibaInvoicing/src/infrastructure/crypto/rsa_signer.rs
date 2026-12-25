@@ -211,7 +211,7 @@ impl RsaCryptoSigner {
     }
 
     pub fn sign_jws_rs256(&self, payload: &serde_json::Value) -> Result<String, DomainError> {
-        let header_json = r#"{"alg":"RS256","typ":"JOSE"}"#;
+        let header_json = r#"{"typ":"JOSE","alg":"RS256"}"#;
         let payload_bytes = serde_json::to_vec(payload).map_err(|err| {
             DomainError::Crypto(format!("Falha ao serializar payload JWS: {err}"))
         })?;
@@ -344,17 +344,22 @@ pub struct NormalizedTenantPrivateKey {
 pub fn normalize_and_validate_private_key_pem(
     raw: &str,
 ) -> Result<NormalizedTenantPrivateKey, DomainError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    let cleaned = raw
+        .replace('\0', "")
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim()
+        .to_string();
+    if cleaned.is_empty() {
         return Err(DomainError::invalid(
             "Chave privada RSA da AGT não pode estar vazia.",
         ));
     }
 
-    let private_key = if trimmed.contains("-----BEGIN") {
-        load_private_key(trimmed)?
-    } else {
-        let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+    let private_key = load_private_key(&cleaned).or_else(|_| {
+        let body = extract_pem_or_raw_base64(&cleaned);
+        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
         let der = BASE64.decode(compact.as_bytes()).map_err(|_| {
             DomainError::invalid(
                 "Chave privada RSA inválida: forneça PEM (PKCS#8/PKCS#1) ou Base64 DER válido.",
@@ -366,8 +371,8 @@ pub fn normalize_and_validate_private_key_pem(
                 DomainError::invalid(
                     "Chave privada RSA inválida: conteúdo DER não corresponde a PKCS#8 nem PKCS#1.",
                 )
-            })?
-    };
+            })
+    })?;
 
     let key_bits = private_key.size() * 8;
     if key_bits < RSA_KEY_BITS {
@@ -396,6 +401,25 @@ pub fn normalize_and_validate_private_key_pem(
         public_key_pem,
         key_fingerprint_sha256,
     })
+}
+
+fn extract_pem_or_raw_base64(input: &str) -> &str {
+    let after_begin = if let Some(begin_pos) = input.find("-----BEGIN") {
+        let rest = &input[begin_pos + "-----BEGIN".len()..];
+        if let Some(end_dashes) = rest.find("-----") {
+            &rest[end_dashes + "-----".len()..]
+        } else {
+            input
+        }
+    } else {
+        input
+    };
+
+    if let Some(end_pos) = after_begin.find("-----END") {
+        &after_begin[..end_pos]
+    } else {
+        after_begin
+    }
 }
 
 /// Importa a chave privada de um PEM (aceita PKCS#8 e PKCS#1)
@@ -545,6 +569,20 @@ mod tests {
             from_b64.key_fingerprint_sha256
         );
         assert_eq!(from_pem.public_key_pem, from_b64.public_key_pem);
+
+        let single_line_pem = format!(
+            "\"{}\"",
+            kp.private_key_pem
+                .lines()
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        let from_single_line =
+            normalize_and_validate_private_key_pem(&single_line_pem).expect("pem numa linha");
+        assert_eq!(
+            from_pem.key_fingerprint_sha256,
+            from_single_line.key_fingerprint_sha256
+        );
     }
 
     /// Gera um PEM PKCS#8 descartável apenas para os testes

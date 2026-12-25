@@ -189,7 +189,7 @@ impl AppState {
             verify_signature: Arc::new(VerifySignatureUseCase::new(crypto_signer.clone())),
             validate_series: Arc::new(ValidateSeriesSequenceUseCase::new(
                 read_session_factory.clone(),
-                series_repository,
+                series_repository.clone(),
             )),
             resolve_tax_regime: Arc::new(ResolveTaxRegimeUseCase::new(
                 uow_factory.clone(),
@@ -228,6 +228,7 @@ impl AppState {
                 session_factory.clone(),
                 tenant_repository.clone(),
                 invoice_repository.clone(),
+                series_repository,
                 agt_submission_repository.clone(),
                 tenant_agt_key_repository.clone(),
                 key_vault.clone(),

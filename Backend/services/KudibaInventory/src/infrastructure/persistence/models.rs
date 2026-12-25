@@ -174,7 +174,6 @@ pub struct StockBalanceRow {
     pub tenant_id: Uuid,
     pub warehouse_id: Uuid,
     pub product_id: Uuid,
-    pub supplier_id: Option<Uuid>,
     pub quantity_on_hand: Decimal,
     pub quantity_reserved: Decimal,
     pub reorder_point: Decimal,

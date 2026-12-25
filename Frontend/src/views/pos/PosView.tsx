@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { toast } from '../../stores/toastStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { GlassCard } from '../../components/common/GlassCard';
 import {
   getLocalDateString,
@@ -53,12 +54,7 @@ import {
   bridgeCatalog,
   bridgeStatus,
   openCashDrawer,
-  pairBridge,
-  pairBridgeCloud,
   printText,
-  requestBridgeChallenge,
-  revokeBridgeToken,
-  rotateBridgeToken,
   submitBridgeBarcode,
   submitPrintJob,
   type BridgeCatalog,
@@ -85,7 +81,11 @@ interface CartItem {
   exemptionCode?: string | null;
 }
 
-export const PosView: React.FC = () => {
+interface PosViewProps {
+  onOpenHardwareSettings?: () => void;
+}
+
+export const PosView: React.FC<PosViewProps> = ({ onOpenHardwareSettings }) => {
   const { activeTenant, user } = useAuthStore();
   const queryClient = useQueryClient();
 
@@ -158,12 +158,8 @@ export const PosView: React.FC = () => {
   const [zReportEndDate, setZReportEndDate] = useState(getLocalDateString);
   const zReportDateRange = resolveReportDateRange(zReportStartDate, zReportEndDate);
 
-  const [bridgeCode, setBridgeCode] = useState('');
-  const [activationToken, setActivationToken] = useState('');
   const [bridgePaired, setBridgePaired] = useState<boolean | null>(null);
   const [bridgeAwaitingCode, setBridgeAwaitingCode] = useState(false);
-  const [bridgeBusy, setBridgeBusy] = useState(false);
-  const [bridgeMessage, setBridgeMessage] = useState<string | null>(null);
   const [bridgeSeedVersion, setBridgeSeedVersion] = useState<number | null>(null);
   const [bridgeCatalogData, setBridgeCatalogData] = useState<BridgeCatalog | null>(null);
 
@@ -180,16 +176,10 @@ export const PosView: React.FC = () => {
       setBridgePaired(status.paired);
       setBridgeAwaitingCode(status.awaitingCode);
       setBridgeSeedVersion(status.seedVersion ?? null);
-      setBridgeMessage(
-        status.locked
-          ? 'Emparelhamento temporariamente bloqueado; aguarde a expiração ou peça um novo código.'
-          : null
-      );
     } catch {
       setBridgePaired(null);
       setBridgeAwaitingCode(false);
       setBridgeSeedVersion(null);
-      setBridgeMessage('Agente local indisponível. Confirme que o serviço está a correr neste posto.');
     }
   }, []);
 
@@ -1144,118 +1134,6 @@ export const PosView: React.FC = () => {
     },
   });
 
-  const handlePairBridge = async () => {
-    if (!activeTenant?.id) {
-      toast.error('Selecione uma empresa antes de emparelhar o agente local.');
-      return;
-    }
-    if (!/^\d{6}$/.test(bridgeCode.trim())) {
-      toast.error('Introduza o código de 6 dígitos mostrado no arranque do agente.');
-      return;
-    }
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await pairBridge(
-        bridgeCode.trim(),
-        activeTenant.id,
-        `POS ${activeRegister?.code || '01'}`
-      );
-      setBridgePaired(true);
-      setBridgeAwaitingCode(false);
-      setBridgeCode('');
-      toast.success('Agente local emparelhado com esta empresa.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível emparelhar o agente local.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-      await refreshBridgeStatus();
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
-  const handlePairBridgeCloud = async () => {
-    if (!activeTenant?.id) {
-      toast.error('Selecione uma empresa antes de emparelhar o agente local.');
-      return;
-    }
-    const token = activationToken.trim();
-    if (!token) {
-      toast.error('Introduza o token de ativação gerado no backend.');
-      return;
-    }
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      const result = await pairBridgeCloud(token, `POS ${activeRegister?.code || '01'}`);
-      setBridgePaired(result.paired);
-      setBridgeAwaitingCode(false);
-      setActivationToken('');
-      await refreshBridgeStatus();
-      toast.success(
-        `Agente emparelhado com a cloud no terminal ${result.terminalId} (credencial ${result.credentialEpoch}).`
-      );
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível emparelhar o agente com a cloud.';
-      await refreshBridgeStatus();
-      setBridgeMessage(detail);
-      toast.error(detail);
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
-  const handleRequestBridgeChallenge = async () => {
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await requestBridgeChallenge();
-      await refreshBridgeStatus();
-      toast.success('Novo código emitido. Consulte o log do agente local.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível emitir novo código.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
-  const handleRotateBridgeToken = async () => {
-    if (!activeTenant?.id) return;
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await rotateBridgeToken(activeTenant.id);
-      toast.success('Token local rotacionado. A sessão continua emparelhada.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível rodar o token local.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
-  const handleRevokeBridgeToken = async () => {
-    if (!activeTenant?.id) return;
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await revokeBridgeToken(activeTenant.id);
-      setBridgePaired(false);
-      setBridgeAwaitingCode(true);
-      toast.success('Credencial revogada. Use o novo código do agente para voltar a emparelhar.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível revogar o token local.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
   const formatBridgeAmount = (value: number | string | null | undefined) =>
     Number(value || 0).toLocaleString('pt-AO', { minimumFractionDigits: 2 });
 
@@ -1274,11 +1152,15 @@ export const PosView: React.FC = () => {
 
   const handleOpenDrawer = async () => {
     if (!activeTenant?.id || !issuedPrintJob) return;
-    if (
-      !window.confirm(
-        'Confirmar a abertura da gaveta? Esta ação fica registada na auditoria do agente local.'
-      )
-    ) {
+    const confirmed = await confirmDialog.confirm({
+      title: 'Confirmar abertura da gaveta',
+      description: `Pretende abrir a gaveta de dinheiro associada ao documento ${issuedInvoice?.documentNumber || issuedPrintJob.documentNumber}?`,
+      auditNote: 'Esta ação fica registada na auditoria do agente local de impressão.',
+      confirmLabel: 'Abrir Gaveta',
+      cancelLabel: 'Cancelar',
+      variant: 'audit',
+    });
+    if (!confirmed) {
       focusScanner();
       return;
     }
@@ -1318,7 +1200,15 @@ export const PosView: React.FC = () => {
   };
 
   const handleCopyReprint = async () => {
-    if (!window.confirm('Emitir uma cópia auditada deste talão? A gaveta não será aberta.')) {
+    const confirmed = await confirmDialog.confirm({
+      title: 'Emitir cópia auditada do talão',
+      description: 'Será impressa uma 2.ª via identificada como cópia deste documento fiscal.',
+      auditNote: 'A emissão de cópia fica registada em auditoria e a gaveta de dinheiro não será aberta.',
+      confirmLabel: 'Imprimir Cópia',
+      cancelLabel: 'Cancelar',
+      variant: 'audit',
+    });
+    if (!confirmed) {
       focusScanner();
       return;
     }
@@ -2165,114 +2055,46 @@ export const PosView: React.FC = () => {
             </div>
 
             <div className="no-print">
-              <GlassCard className="p-3">
+              <GlassCard className="px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Unlock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span className="text-[11px] font-bold uppercase text-slate-500">
-                      Agente local de impressão
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Printer className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="text-[11px] font-bold uppercase text-slate-500 truncate">
+                      Agente de impressão
                     </span>
+                    {bridgeSeedVersion !== null && (
+                      <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
+                        v{bridgeSeedVersion}
+                      </span>
+                    )}
                   </div>
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                      bridgePaired === true
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
-                        : bridgeAwaitingCode
-                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                    }`}
-                  >
-                    {bridgePaired === null
-                      ? 'A verificar'
-                      : bridgePaired
-                        ? 'Emparelhado'
-                        : bridgeAwaitingCode
-                          ? 'Código pendente'
-                          : 'Indisponível'}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Token de ativação gerado no backend, ou código de 6 dígitos do arranque do agente
-                  (válido 5 minutos, apenas para desenvolvimento). Nunca os partilhe.
-                </p>
-                {bridgeSeedVersion !== null && (
-                  <p className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-1">
-                    Seed do catálogo no agente: v{bridgeSeedVersion}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={activationToken}
-                    onChange={(event) => setActivationToken(event.target.value)}
-                    placeholder="Token de ativação (cloud)"
-                    className="min-w-0 flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
-                  />
-                  <button
-                    type="button"
-                    disabled={bridgeBusy || bridgePaired === true}
-                    onClick={handlePairBridgeCloud}
-                    className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
-                  >
-                    Emparelhar com a cloud
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  <input
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={bridgeCode}
-                    onChange={(event) => setBridgeCode(event.target.value.replace(/\D/g, ''))}
-                    placeholder="000000"
-                    className="w-24 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold tracking-widest text-center text-slate-900 dark:text-white"
-                  />
-                  <button
-                    type="button"
-                    disabled={bridgeBusy || bridgePaired === true}
-                    onClick={handlePairBridge}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
-                  >
-                    Emparelhar
-                  </button>
-                  {bridgePaired !== true && (
-                    <button
-                      type="button"
-                      disabled={bridgeBusy}
-                      onClick={handleRequestBridgeChallenge}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                        bridgePaired === true
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
+                          : bridgeAwaitingCode
+                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                      }`}
                     >
-                      Novo código
-                    </button>
-                  )}
-                  {bridgePaired === true && (
-                    <>
+                      {bridgePaired === null
+                        ? 'Indisponível'
+                        : bridgePaired
+                          ? 'Emparelhado'
+                          : 'Por configurar'}
+                    </span>
+                    {onOpenHardwareSettings && (
                       <button
                         type="button"
-                        disabled={bridgeBusy}
-                        onClick={handleRotateBridgeToken}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                        onClick={onOpenHardwareSettings}
+                        className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
                       >
-                        Rodar token
+                        Configurar
                       </button>
-                      <button
-                        type="button"
-                        disabled={bridgeBusy}
-                        onClick={handleRevokeBridgeToken}
-                        className="px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
-                      >
-                        Revogar
-                      </button>
-                    </>
-                  )}
+                    )}
+                  </div>
                 </div>
-                {bridgeMessage && (
-                  <p className="text-[10px] text-rose-600 dark:text-rose-400 mt-1.5 flex items-start gap-1">
-                    <AlertCircle className="w-3 h-3 flex-shrink-0 mt-0.5" />
-                    {bridgeMessage}
-                  </p>
-                )}
               </GlassCard>
             </div>
 

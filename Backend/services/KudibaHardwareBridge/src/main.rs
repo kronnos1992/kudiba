@@ -36,9 +36,26 @@ impl DrawerPort for PrinterDrawer {
     }
 }
 
+fn default_home_dir() -> Option<PathBuf> {
+    env::var("HOME")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            env::var("USERPROFILE")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .or_else(|| {
+            env::var("LOCALAPPDATA")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .map(PathBuf::from)
+}
+
 fn default_db_file() -> PathBuf {
-    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join(".kudiba/bridge-jobs.sqlite3")
+    let home = default_home_dir().unwrap_or_else(|| PathBuf::from("."));
+    home.join(".kudiba/bridge-jobs.sqlite3")
 }
 
 fn printer_connection_spec() -> String {
@@ -84,11 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let credential_path = env::var("KUDIBA_BRIDGE_CREDENTIAL_FILE")
         .ok()
         .map(PathBuf::from)
-        .or_else(|| {
-            env::var("HOME")
-                .ok()
-                .map(|home| PathBuf::from(home).join(".kudiba/bridge-device.json"))
-        });
+        .or_else(|| default_home_dir().map(|home| home.join(".kudiba/bridge-device.json")));
     let credentials = Arc::new(CredentialStore::new(env_token.clone(), credential_path)?);
     if let Some(code) = credentials.pending_code() {
         tracing::warn!(code = %code, "emparelhe o terminal no POS com este código (válido 5 minutos)");

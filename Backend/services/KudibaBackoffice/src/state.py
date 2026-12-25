@@ -86,9 +86,10 @@ def create_app_state(
         if accounting_session_factory is not None
         else None
     )
+    release_dir = config.resolved_bridge_release_dir
     bridge_release_repo = (
-        FilesystemBridgeReleaseRepository(Path(config.bridge_release_dir))
-        if config.bridge_release_dir
+        FilesystemBridgeReleaseRepository(release_dir)
+        if release_dir is not None
         else None
     )
     sync_tenants = SyncTenantsUseCase(client_repo, license_repo, tenant_reader)

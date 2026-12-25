@@ -34,7 +34,7 @@ rustls-pemfile = "2"
 kudiba-gateway-signature = { path = "../../gateway_signature" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Printing", "Win32_System_SystemServices"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_System_SystemServices"] }
 
 [dev-dependencies]
 tokio = { version = "1.40", features = ["full"] }

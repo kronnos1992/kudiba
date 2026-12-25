@@ -27,6 +27,7 @@ import { GlassCard } from '../../components/common/GlassCard';
 import { websiteApi } from '../../api/website';
 import { backofficeApi } from '../../api/backoffice';
 import { toast } from '../../stores/toastStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { DEFAULT_WEBSITE_CONTENT } from '../landing/defaultWebsiteContent';
 import { LandingPageView } from '../landing/LandingPageView';
 import type {
@@ -253,8 +254,17 @@ export const WebsiteBackofficeView: React.FC = () => {
     },
   });
 
-  const handleReset = () => {
-    if (!window.confirm('Tem a certeza que deseja repor todos os textos e listas do website para o padrão original?')) {
+  const handleReset = async () => {
+    const confirmed = await confirmDialog.confirm({
+      title: 'Repor conteúdos do website',
+      description:
+        'Tem a certeza de que pretende repor todos os textos, banners e listas do website público para o padrão original?',
+      auditNote: 'As personalizações não guardadas serão substituídas pelos valores predefinidos.',
+      confirmLabel: 'Repor Padrão',
+      cancelLabel: 'Cancelar',
+      variant: 'warning',
+    });
+    if (!confirmed) {
       return;
     }
     resetMutation.mutate();

@@ -93,14 +93,37 @@ export interface BridgeCatalog {
   series: string[];
 }
 
-const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:17842';
+export const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:17842';
+const BRIDGE_URL_KEY = 'kudiba_hardware_bridge_url';
 const TOKEN_KEY = 'kudiba_hardware_bridge_token';
 const TENANT_KEY = 'kudiba_hardware_bridge_tenant';
 const PAIRED_AT_KEY = 'kudiba_hardware_bridge_paired_at';
 
+export function getBridgeUrl(): string {
+  return window.localStorage.getItem(BRIDGE_URL_KEY) || DEFAULT_BRIDGE_URL;
+}
+
+export function setBridgeUrl(url: string): string {
+  const normalized = url.trim().replace(/\/+$/, '');
+  if (!normalized || normalized === DEFAULT_BRIDGE_URL) {
+    window.localStorage.removeItem(BRIDGE_URL_KEY);
+    return DEFAULT_BRIDGE_URL;
+  }
+  window.localStorage.setItem(BRIDGE_URL_KEY, normalized);
+  return normalized;
+}
+
+export function getBridgePairingMeta(): { tenantId: string | null; pairedAt: string | null; hasToken: boolean } {
+  return {
+    tenantId: window.localStorage.getItem(TENANT_KEY),
+    pairedAt: window.localStorage.getItem(PAIRED_AT_KEY),
+    hasToken: Boolean(window.localStorage.getItem(TOKEN_KEY)),
+  };
+}
+
 function bridgeConfig(): { url: string; token: string | null } {
   return {
-    url: window.localStorage.getItem('kudiba_hardware_bridge_url') || DEFAULT_BRIDGE_URL,
+    url: getBridgeUrl(),
     token: window.localStorage.getItem(TOKEN_KEY),
   };
 }

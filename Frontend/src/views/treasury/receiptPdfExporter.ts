@@ -1,5 +1,6 @@
 import { TreasuryReceipt } from '../../api/treasury';
 import { useAuthStore } from '../../stores/authStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { buildCompanyReportMeta, escapeHtml } from '../../utils/corporateReportExporter';
 
 export interface ReceiptCompanyMeta {
@@ -400,7 +401,11 @@ export const printReceiptPdf = (
   const html = generateReceiptHtml(receipt, company);
   const printWindow = window.open('', '_blank');
   if (!printWindow) {
-    alert('Por favor, permita popups para imprimir o recibo.');
+    void confirmDialog.alert({
+      title: 'Janela de impressão bloqueada',
+      description: 'O navegador bloqueou a abertura da janela de impressão. Permita popups para este endereço e tente novamente.',
+      variant: 'warning',
+    });
     return;
   }
   printWindow.document.open();
