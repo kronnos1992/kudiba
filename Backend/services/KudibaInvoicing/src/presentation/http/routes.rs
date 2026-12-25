@@ -319,6 +319,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/fiscal/agt/invoices",
             get(list_agt_invoices_handler),
         )
+        .route(
+            "/api/v1/fiscal/agt/invoices/validate",
+            post(validate_agt_document_handler),
+        )
         // REST: Gestão de chaves criptográficas para certificação AGT
         .route("/api/v1/fiscal/keys/generate", post(generate_keys_handler))
         // REST: Parametrização cadastral e fiscal da empresa (Tenant)
@@ -4207,6 +4211,26 @@ async fn list_agt_invoices_handler(
     };
 
     match state.sync_agt.list_agt_invoices(tenant_id, filter).await {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn validate_agt_document_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(command): Json<crate::application::commands::sync_agt::ValidateAgtDocumentCommand>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .sync_agt
+        .validate_agt_document(tenant_id, command)
+        .await
+    {
         Ok(result) => (StatusCode::OK, Json(result)).into_response(),
         Err(err) => domain_error(err),
     }

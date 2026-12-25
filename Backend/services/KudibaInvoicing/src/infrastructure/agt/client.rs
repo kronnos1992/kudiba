@@ -171,10 +171,38 @@ pub struct AgtDocumentData {
     pub customer_tax_id: String,
     pub customer_country: String,
     pub company_name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub lines: Vec<AgtLineItem>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub payment_receipt: Option<AgtPaymentReceipt>,
     pub document_totals: AgtDocumentTotals,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub withholding_tax_list: Vec<AgtWithholdingTaxItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtPaymentReceipt {
+    pub source_documents: Vec<AgtPaymentReceiptSourceDoc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtPaymentReceiptSourceDoc {
+    pub line_no: i32,
+    #[serde(rename = "sourceDocumentID")]
+    pub source_document_id: AgtPaymentReceiptSourceId,
+    pub credit_amount: f64,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub debit_amount: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtPaymentReceiptSourceId {
+    #[serde(rename = "OriginatingON")]
+    pub originating_on: String,
+    pub document_date: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -413,6 +441,56 @@ struct AgtListarFacturasSignaturePayload<'a> {
 pub struct AgtListInvoicesOutcome {
     pub total_count: usize,
     pub documents: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub error_list: Vec<AgtResponseErrorItem>,
+    pub raw: serde_json::Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgtValidarDocumentoParams {
+    pub document_no: String,
+    pub action: String,
+    pub deductible_vat_percentage: Option<String>,
+    pub non_deductible_amount: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtValidarDocumentoRequest {
+    pub schema_version: String,
+    #[serde(rename = "submissionUUID")]
+    pub submission_uuid: String,
+    pub tax_registration_number: String,
+    pub submission_time_stamp: String,
+    pub software_info: AgtSoftwareInfo,
+    pub jws_signature: String,
+    pub document_no: String,
+    pub action: String,
+    #[serde(
+        rename = "deductibleVATPercentage",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub deductible_vat_percentage: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub non_deductible_amount: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgtValidarDocumentoSignaturePayload<'a> {
+    tax_registration_number: &'a str,
+    document_no: &'a str,
+    action: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgtValidateDocumentOutcome {
+    pub document_no: String,
+    pub action: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub error_list: Vec<AgtResponseErrorItem>,
     pub raw: serde_json::Value,
@@ -687,17 +765,11 @@ impl AgtClient {
         }
     }
 
-    fn build_software_info(&self, tenant: &Tenant) -> Result<AgtSoftwareInfo, AgtClientError> {
-        let cert = tenant
-            .agt_cert_number
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&self.cert_number);
-
+    fn build_software_info(&self, _tenant: &Tenant) -> Result<AgtSoftwareInfo, AgtClientError> {
         let detail = AgtSoftwareInfoDetail {
             product_id: self.product_id.clone(),
             product_version: self.product_version.clone(),
-            software_validation_number: cert.to_string(),
+            software_validation_number: self.cert_number.clone(),
         };
 
         let detail_value = serde_json::to_value(&detail).map_err(|e| {
@@ -862,6 +934,22 @@ impl AgtClient {
                 .sign_jws_rs256(&sig_value)
                 .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
 
+            let payment_receipt = if inv.document_type == "RC" {
+                source_ref.map(|reference| AgtPaymentReceipt {
+                    source_documents: vec![AgtPaymentReceiptSourceDoc {
+                        line_no: 1,
+                        source_document_id: AgtPaymentReceiptSourceId {
+                            originating_on: reference.to_string(),
+                            document_date: document_date.clone(),
+                        },
+                        credit_amount: inv.gross_total.to_f64().unwrap_or(0.0),
+                        debit_amount: None,
+                    }],
+                })
+            } else {
+                None
+            };
+
             documents.push(AgtDocumentData {
                 document_no: inv.document_number.clone(),
                 document_status: "N".to_string(),
@@ -874,7 +962,12 @@ impl AgtClient {
                 customer_tax_id: inv.customer_nif.clone(),
                 customer_country,
                 company_name: inv.customer_name.clone(),
-                lines,
+                lines: if payment_receipt.is_some() {
+                    vec![]
+                } else {
+                    lines
+                },
+                payment_receipt,
                 document_totals,
                 withholding_tax_list,
             });
@@ -1811,6 +1904,152 @@ impl AgtClient {
         Ok(AgtListInvoicesOutcome {
             total_count,
             documents,
+            error_list: errors,
+            raw,
+        })
+    }
+
+    pub fn build_validar_documento_request_with_signer(
+        &self,
+        tenant: &Tenant,
+        params: &AgtValidarDocumentoParams,
+        submission_uuid: Uuid,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtValidarDocumentoRequest, AgtClientError> {
+        let active_document_signer: &dyn CryptoSigner =
+            tenant_signer.unwrap_or(self.document_signer.as_ref());
+        let issuer_nif = normalize_tax_id(&tenant.nif);
+        let document_no = params.document_no.trim();
+        let action = params.action.trim().to_uppercase();
+        let software_info = self.build_software_info(tenant)?;
+        let sig_payload = AgtValidarDocumentoSignaturePayload {
+            tax_registration_number: &issuer_nif,
+            document_no,
+            action: &action,
+        };
+        let sig_value = serde_json::to_value(&sig_payload).map_err(|e| {
+            AgtClientError::Crypto(format!(
+                "Falha ao serializar assinatura validarDocumento: {e}"
+            ))
+        })?;
+        let jws_signature = active_document_signer
+            .sign_jws_rs256(&sig_value)
+            .map_err(|e| AgtClientError::Crypto(e.to_string()))?;
+
+        Ok(AgtValidarDocumentoRequest {
+            schema_version: "2.0".to_string(),
+            submission_uuid: submission_uuid.to_string(),
+            tax_registration_number: issuer_nif,
+            submission_time_stamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            software_info,
+            jws_signature,
+            document_no: document_no.to_string(),
+            action,
+            deductible_vat_percentage: params
+                .deductible_vat_percentage
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            non_deductible_amount: params
+                .non_deductible_amount
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+        })
+    }
+
+    pub async fn validate_document_with_signer(
+        &self,
+        tenant: &Tenant,
+        params: &AgtValidarDocumentoParams,
+        tenant_signer: Option<&dyn CryptoSigner>,
+    ) -> Result<AgtValidateDocumentOutcome, AgtClientError> {
+        if !self.has_credentials() {
+            return Err(AgtClientError::InvalidResponse(
+                "validarDocumento bloqueado: configure AGT_USERNAME e AGT_PASSWORD para comunicar com a AGT.".to_string(),
+            ));
+        }
+
+        let action = params.action.trim().to_uppercase();
+        if !matches!(action.as_str(), "C" | "R") {
+            return Err(AgtClientError::InvalidResponse(format!(
+                "Ação inválida em validarDocumento: '{action}'. Utilize 'C' (Confirmar) ou 'R' (Rejeitar)."
+            )));
+        }
+
+        let payload = self.build_validar_documento_request_with_signer(
+            tenant,
+            params,
+            Uuid::new_v4(),
+            tenant_signer,
+        )?;
+        let endpoint = format!("{}/validarDocumento", self.base_url);
+        let resp = self
+            .attach_auth(
+                self.client
+                    .post(&endpoint)
+                    .timeout(Duration::from_secs(60))
+                    .json(&payload),
+            )
+            .send()
+            .await
+            .map_err(|e| {
+                AgtClientError::Network(format!("Falha ao chamar validarDocumento: {e}"))
+            })?;
+
+        let status_code = resp.status();
+        let body_text = resp.text().await.unwrap_or_default();
+        if !status_code.is_success() {
+            let errors = parse_error_list_from_body(&body_text);
+            let formatted = format_error_list(&errors);
+            return Err(AgtClientError::InvalidResponse(if formatted.is_empty() {
+                format!(
+                    "validarDocumento devolveu HTTP {}: {}",
+                    status_code,
+                    truncate_snippet(&body_text)
+                )
+            } else {
+                format!(
+                    "validarDocumento devolveu HTTP {}: {}",
+                    status_code, formatted
+                )
+            }));
+        }
+
+        let raw: serde_json::Value = serde_json::from_str(&body_text).map_err(|e| {
+            AgtClientError::InvalidResponse(format!(
+                "Falha ao interpretar resposta de validarDocumento: {e} (corpo: {})",
+                truncate_snippet(&body_text)
+            ))
+        })?;
+
+        let errors = parse_error_list_from_body(&body_text);
+        let root_obj = raw.get("statusResult").unwrap_or(&raw);
+        let result_code = ["resultCode", "actionResultCode", "code"]
+            .iter()
+            .find_map(|k| root_obj.get(*k).or_else(|| raw.get(*k)))
+            .and_then(parse_result_code);
+
+        if !errors.is_empty() && !matches!(result_code, Some(0 | 1)) {
+            return Err(AgtClientError::InvalidResponse(format!(
+                "AGT rejeitou validarDocumento: {}",
+                format_error_list(&errors)
+            )));
+        }
+
+        let status = if action == "C" {
+            "CONFIRMED".to_string()
+        } else {
+            "REJECTED".to_string()
+        };
+
+        Ok(AgtValidateDocumentOutcome {
+            document_no: params.document_no.trim().to_string(),
+            action,
+            status,
+            result_code,
             error_list: errors,
             raw,
         })
@@ -3098,6 +3337,104 @@ mod tests {
             .expect("listarFacturas válido");
         assert_eq!(listed.total_count, 2);
         assert_eq!(listed.documents.len(), 2);
+
+        server_handle.abort();
+    }
+
+    #[test]
+    fn software_validation_number_ignora_override_por_tenant_e_rc_gera_payment_receipt() {
+        let signer = test_signer();
+        let client = AgtClient::with_options(
+            "https://sifphml.minfin.gov.ao/sigt/fe/v1",
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "FE/528/AGT/2026",
+            "Kudiba ERP",
+            "v1.0",
+            signer,
+            None,
+        )
+        .expect("cliente AGT");
+
+        let mut tenant = test_tenant();
+        tenant.agt_cert_number = Some("OUTRO/999/AGT/2026".to_string());
+
+        let mut rc = test_invoice(tenant.id, "RC RC7826S1N/1");
+        rc.document_type = "RC".to_string();
+        rc.source_document_number = Some("FT FT7826S14547N/000008".to_string());
+
+        let req = client
+            .build_registar_factura_request(&tenant, &[rc], Uuid::new_v4())
+            .expect("pedido RC construído");
+        assert_eq!(
+            req.software_info
+                .software_info_detail
+                .software_validation_number,
+            "FE/528/AGT/2026"
+        );
+        let doc = &req.documents[0];
+        assert!(doc.lines.is_empty());
+        let receipt = doc.payment_receipt.as_ref().expect("paymentReceipt");
+        assert_eq!(receipt.source_documents.len(), 1);
+        assert_eq!(
+            receipt.source_documents[0]
+                .source_document_id
+                .originating_on,
+            "FT FT7826S14547N/000008"
+        );
+    }
+
+    #[tokio::test]
+    async fn valida_documento_recebido_contra_mock_http_agt() {
+        let app = Router::new().route(
+            "/validarDocumento",
+            post(move |Json(body): Json<serde_json::Value>| async move {
+                assert_eq!(body["action"], "C");
+                assert_eq!(body["documentNo"], "FT FT6626S13790N/6");
+                Json(serde_json::json!({
+                    "resultCode": "1",
+                    "errorList": [""]
+                }))
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_handle = tokio::spawn(async move {
+            axum::serve(listener, app).await.ok();
+        });
+
+        let signer = test_signer();
+        let client = AgtClient::with_options(
+            &format!("http://{addr}"),
+            Duration::from_secs(5),
+            None,
+            Some("dGVzdDp0ZXN0".to_string()),
+            "FE/528/AGT/2026",
+            "Kudiba ERP",
+            "v1.0",
+            signer.clone(),
+            Some(signer.clone()),
+        )
+        .expect("cliente");
+
+        let tenant = test_tenant();
+        let outcome = client
+            .validate_document_with_signer(
+                &tenant,
+                &AgtValidarDocumentoParams {
+                    document_no: "FT FT6626S13790N/6".to_string(),
+                    action: "C".to_string(),
+                    deductible_vat_percentage: Some("100".to_string()),
+                    non_deductible_amount: None,
+                },
+                Some(signer.as_ref()),
+            )
+            .await
+            .expect("validarDocumento válido");
+        assert_eq!(outcome.status, "CONFIRMED");
+        assert_eq!(outcome.result_code, Some(1));
 
         server_handle.abort();
     }

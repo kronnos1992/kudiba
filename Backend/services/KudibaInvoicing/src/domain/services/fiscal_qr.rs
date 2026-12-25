@@ -73,6 +73,12 @@ impl AgtQrCodeService {
         Ok(matrix)
     }
 
+    pub fn use_agt_badge() -> bool {
+        !std::env::var("AGT_QR_BADGE")
+            .ok()
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("KUDIBA"))
+    }
+
     /// Renderiza uma representação vetorial SVG do QR Code
     pub fn generate_svg(payload: &str, module_size_px: u32) -> Result<String, DomainError> {
         let matrix = Self::generate_matrix(payload)?;
@@ -110,13 +116,24 @@ impl AgtQrCodeService {
         svg.push_str(&format!(
             r##"<rect x="{quiet_origin:.2}" y="{quiet_origin:.2}" width="{quiet_size:.2}" height="{quiet_size:.2}" rx="{quiet_radius:.2}" fill="#FFFFFF"/>"##
         ));
-        svg.push_str(&format!(
-            r##"<rect x="{badge_origin:.2}" y="{badge_origin:.2}" width="{badge_size:.2}" height="{badge_size:.2}" rx="{badge_radius:.2}" fill="#020617" stroke="#10B981" stroke-width="{:.2}"/>"##,
-            (badge_size * 0.05).max(1.0)
-        ));
-        svg.push_str(&format!(
-            r##"<text x="{center:.2}" y="{center:.2}" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-weight="900" font-size="{font_size:.2}" text-anchor="middle" dominant-baseline="central" fill="#FCD34D">K</text>"##
-        ));
+        if Self::use_agt_badge() {
+            let agt_font = badge_size * 0.42;
+            svg.push_str(&format!(
+                r##"<rect x="{badge_origin:.2}" y="{badge_origin:.2}" width="{badge_size:.2}" height="{badge_size:.2}" rx="{badge_radius:.2}" fill="#FFFFFF" stroke="#003399" stroke-width="{:.2}"/>"##,
+                (badge_size * 0.06).max(1.2)
+            ));
+            svg.push_str(&format!(
+                r##"<text x="{center:.2}" y="{center:.2}" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-weight="900" font-size="{agt_font:.2}" text-anchor="middle" dominant-baseline="central" fill="#003399">AGT</text>"##
+            ));
+        } else {
+            svg.push_str(&format!(
+                r##"<rect x="{badge_origin:.2}" y="{badge_origin:.2}" width="{badge_size:.2}" height="{badge_size:.2}" rx="{badge_radius:.2}" fill="#020617" stroke="#10B981" stroke-width="{:.2}"/>"##,
+                (badge_size * 0.05).max(1.0)
+            ));
+            svg.push_str(&format!(
+                r##"<text x="{center:.2}" y="{center:.2}" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-weight="900" font-size="{font_size:.2}" text-anchor="middle" dominant-baseline="central" fill="#FCD34D">K</text>"##
+            ));
+        }
 
         svg.push_str("</svg>");
         Ok(svg)

@@ -31,7 +31,8 @@ use crate::infrastructure::agt::worker::{
 use crate::infrastructure::agt::{
     build_default_agt_series_code, AgtBatchSubmissionSummary, AgtClient, AgtConsultInvoiceOutcome,
     AgtListInvoicesOutcome, AgtListSeriesOutcome, AgtListarFacturasFilter, AgtListarSeriesFilter,
-    AgtSolicitarSerieParams, AgtSubmissionResult, MAX_AGT_BATCH_SIZE,
+    AgtSolicitarSerieParams, AgtSubmissionResult, AgtValidarDocumentoParams,
+    AgtValidateDocumentOutcome, MAX_AGT_BATCH_SIZE,
 };
 use crate::infrastructure::crypto::key_vault::KeyVault;
 use crate::infrastructure::crypto::rsa_signer::normalize_and_validate_private_key_pem;
@@ -126,6 +127,22 @@ pub struct SyncAgtCommand {
     pub force: bool,
     #[serde(default, alias = "async_dispatch", alias = "queueOnly")]
     pub async_dispatch: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidateAgtDocumentCommand {
+    #[serde(alias = "document_no", alias = "invoiceNo", alias = "invoice_no")]
+    pub document_no: String,
+    pub action: String,
+    #[serde(
+        default,
+        alias = "deductibleVATPercentage",
+        alias = "deductible_vat_percentage"
+    )]
+    pub deductible_vat_percentage: Option<String>,
+    #[serde(default, alias = "non_deductible_amount")]
+    pub non_deductible_amount: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1310,6 +1327,71 @@ impl SyncAgtUseCase {
 
         self.agt_client
             .list_invoices_with_signer(&tenant, &filter, tenant_signer.as_deref())
+            .await
+            .map_err(|err| DomainError::invalid(err.to_string()))
+    }
+
+    pub async fn validate_agt_document(
+        &self,
+        tenant_id: Uuid,
+        command: ValidateAgtDocumentCommand,
+    ) -> Result<AgtValidateDocumentOutcome, DomainError> {
+        if !self.agt_client.has_basic_auth() {
+            return Err(DomainError::invalid(
+                "validarDocumento indisponível: configure AGT_USERNAME e AGT_PASSWORD no servidor.",
+            ));
+        }
+
+        let doc_no = command.document_no.trim();
+        if doc_no.is_empty() {
+            return Err(DomainError::invalid(
+                "Informe documentNo para validar documento na AGT.",
+            ));
+        }
+
+        let action = command.action.trim().to_uppercase();
+        if !matches!(action.as_str(), "C" | "R") {
+            return Err(DomainError::invalid(
+                "Ação inválida: utilize 'C' (Confirmar) ou 'R' (Rejeitar).",
+            ));
+        }
+
+        let mut session = self.session_factory.open().await?;
+        let tenant = self
+            .tenant_repository
+            .find_by_id(&mut *session, tenant_id)
+            .await?
+            .ok_or_else(|| {
+                DomainError::invalid(format!("Organização '{tenant_id}' não encontrada."))
+            })?;
+
+        if !tenant.is_electronic_invoicing_enabled() {
+            return Err(DomainError::invalid(
+                "Esta organização opera em modo SAF-T (AO). Ative a Faturação Eletrónica para validar documentos na AGT.",
+            ));
+        }
+
+        let tenant_signer = resolve_tenant_document_signer(
+            &mut *session,
+            tenant_id,
+            self.tenant_key_repository.as_ref(),
+            &self.key_vault,
+            self.require_tenant_key,
+        )
+        .await?;
+        drop(session);
+
+        self.agt_client
+            .validate_document_with_signer(
+                &tenant,
+                &AgtValidarDocumentoParams {
+                    document_no: doc_no.to_string(),
+                    action,
+                    deductible_vat_percentage: command.deductible_vat_percentage,
+                    non_deductible_amount: command.non_deductible_amount,
+                },
+                tenant_signer.as_deref(),
+            )
             .await
             .map_err(|err| DomainError::invalid(err.to_string()))
     }

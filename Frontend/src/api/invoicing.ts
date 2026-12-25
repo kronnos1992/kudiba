@@ -524,6 +524,15 @@ export interface AgtListInvoicesResponse {
   raw: Record<string, unknown>;
 }
 
+export interface AgtValidateDocumentResponse {
+  documentNo: string;
+  action: 'C' | 'R' | string;
+  status: string;
+  resultCode?: number | null;
+  errorList?: AgtResponseErrorItem[];
+  raw: Record<string, unknown>;
+}
+
 export interface TenantAgtKeyMetadata {
   tenantId: string;
   configured: boolean;
@@ -917,6 +926,7 @@ export const invoicingApi = {
     fiscalMonth?: number;
     invoiceIds?: string[];
     force?: boolean;
+    asyncDispatch?: boolean;
   }): Promise<AgtSubmissionResult> => {
     const response = await apiClient.post<AgtSubmissionResult>('/api/v1/fiscal/agt/sync', payload);
     return response.data;
@@ -1016,6 +1026,19 @@ export const invoicingApi = {
     const response = await apiClient.get<AgtListInvoicesResponse>('/api/v1/fiscal/agt/invoices', {
       params,
     });
+    return response.data;
+  },
+
+  validateAgtDocument: async (payload: {
+    documentNo: string;
+    action: 'C' | 'R';
+    deductibleVATPercentage?: string;
+    nonDeductibleAmount?: string;
+  }): Promise<AgtValidateDocumentResponse> => {
+    const response = await apiClient.post<AgtValidateDocumentResponse>(
+      '/api/v1/fiscal/agt/invoices/validate',
+      payload
+    );
     return response.data;
   },
 };

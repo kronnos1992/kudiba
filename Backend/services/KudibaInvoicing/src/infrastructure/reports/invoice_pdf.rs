@@ -1097,28 +1097,53 @@ impl InvoicePdfGenerator {
             );
 
             let badge_size = 14.0;
-            Self::draw_rounded_rect(
-                &mut operations,
-                (
-                    center_x - badge_size / 2.0,
-                    center_y - badge_size / 2.0,
-                    badge_size,
-                    badge_size,
-                ),
-                2.5,
-                (0.01, 0.02, 0.09),
-                Some(((0.05, 0.65, 0.45), 0.75)),
-            );
+            if AgtQrCodeService::use_agt_badge() {
+                Self::draw_rounded_rect(
+                    &mut operations,
+                    (
+                        center_x - badge_size / 2.0,
+                        center_y - badge_size / 2.0,
+                        badge_size,
+                        badge_size,
+                    ),
+                    2.5,
+                    (1.0, 1.0, 1.0),
+                    Some(((0.0, 0.20, 0.60), 0.9)),
+                );
 
-            Self::add_text(
-                &mut operations,
-                "F2",
-                9.0,
-                center_x - 3.25,
-                center_y - 3.25,
-                "K",
-                (0.99, 0.82, 0.30),
-            );
+                Self::add_text(
+                    &mut operations,
+                    "F2",
+                    5.6,
+                    center_x - 5.6,
+                    center_y - 2.0,
+                    "AGT",
+                    (0.0, 0.20, 0.60),
+                );
+            } else {
+                Self::draw_rounded_rect(
+                    &mut operations,
+                    (
+                        center_x - badge_size / 2.0,
+                        center_y - badge_size / 2.0,
+                        badge_size,
+                        badge_size,
+                    ),
+                    2.5,
+                    (0.01, 0.02, 0.09),
+                    Some(((0.05, 0.65, 0.45), 0.75)),
+                );
+
+                Self::add_text(
+                    &mut operations,
+                    "F2",
+                    9.0,
+                    center_x - 3.25,
+                    center_y - 3.25,
+                    "K",
+                    (0.99, 0.82, 0.30),
+                );
+            }
         }
 
         // 5.2 Menção Legal Mandatória da AGT (Decreto Presidencial n.º 71/25)

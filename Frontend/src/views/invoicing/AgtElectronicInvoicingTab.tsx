@@ -104,8 +104,10 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
   const [fiscalYear, setFiscalYear] = useState(currentYear);
   const [fiscalMonth, setFiscalMonth] = useState<string>(String(new Date().getMonth() + 1));
   const [forceResend, setForceResend] = useState(false);
+  const [asyncDispatch, setAsyncDispatch] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
   const [lastSyncResult, setLastSyncResult] = useState<AgtSubmissionResult | null>(null);
+  const [deductibleVatPct, setDeductibleVatPct] = useState('100');
   const [seriesDocType, setSeriesDocType] = useState('FT');
   const [seriesYear, setSeriesYear] = useState(currentYear);
   const [seriesEstablishment, setSeriesEstablishment] = useState('SEDE');
@@ -143,6 +145,7 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
         fiscalYear,
         ...(fiscalMonth ? { fiscalMonth: Number(fiscalMonth) } : {}),
         force: forceResend,
+        asyncDispatch,
       }),
     onSuccess: (result) => {
       setLastSyncResult(result);
@@ -269,6 +272,33 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
     },
   });
 
+  const validateDocMutation = useMutation({
+    mutationFn: (payload: { documentNo: string; action: 'C' | 'R' }) =>
+      invoicingApi.validateAgtDocument({
+        documentNo: payload.documentNo,
+        action: payload.action,
+        ...(payload.action === 'C' && deductibleVatPct.trim()
+          ? { deductibleVATPercentage: deductibleVatPct.trim() }
+          : {}),
+      }),
+    onSuccess: (result) => {
+      toast.success(
+        `Documento ${result.documentNo} ${result.action === 'C' ? 'confirmado (C)' : 'rejeitado (R)'} na AGT.`
+      );
+      if (agtInvoicesResult) {
+        listAgtInvoicesMutation.mutate();
+      }
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao validar documento na AGT.';
+      toast.error(msg);
+    },
+  });
+
   const toggleExpand = async (record: AgtSubmissionRecord) => {
     if (expandedId === record.id) {
       setExpandedId(null);
@@ -378,6 +408,56 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
 
   return (
     <div className="space-y-5 no-print">
+      {(queue?.contingencyQueuedCount ?? 0) > 0 && (() => {
+        const queuedSubs = submissions.filter((s) => s.status === 'CONTINGENCY_QUEUED');
+        const oldestTs = queuedSubs.reduce<number | null>((acc, s) => {
+          const ts = new Date(s.createdAt).getTime();
+          if (Number.isNaN(ts)) return acc;
+          return acc === null || ts < acc ? ts : acc;
+        }, null);
+        const hoursOld = oldestTs !== null ? Math.max(0, (Date.now() - oldestTs) / 3600000) : 0;
+        const daysRemaining = Math.max(0, Math.ceil(60 - hoursOld / 24));
+        const isCritical = hoursOld >= 2;
+        return (
+          <div
+            className={`px-4 py-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+              isCritical
+                ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                : 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <strong>
+                  Alerta de Contingência AGT: {queue?.contingencyQueuedCount} lote(s) em fila de reenvio automático
+                </strong>
+                <p className="mt-0.5 opacity-90">
+                  O AgtSyncWorker reenvia automaticamente com circuit breaker e backoff exponencial.
+                  {oldestTs !== null && (
+                    <span>
+                      {' '}
+                      Lote mais antigo há <strong>{hoursOld < 1 ? '< 1h' : `${Math.floor(hoursOld)}h`}</strong> ·{' '}
+                      <strong>{daysRemaining} dia(s)</strong> restantes na janela legal de 60 dias (Dec. Pres. 71/25).
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('CONTINGENCY_QUEUED');
+                statusQuery.refetch();
+                submissionsQuery.refetch();
+              }}
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white/80 dark:bg-slate-900/70 border border-current/20 hover:bg-white"
+            >
+              Ver lotes em contingência
+            </button>
+          </div>
+        );
+      })()}
       {agtStatus?.feAdhesionDate && (
         <div className="px-4 py-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2">
@@ -606,15 +686,26 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
             </select>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 py-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={forceResend}
-              onChange={(e) => setForceResend(e.target.checked)}
-              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            Forçar reenvio de já submetidos
-          </label>
+          <div className="space-y-1.5 py-1">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={forceResend}
+                onChange={(e) => setForceResend(e.target.checked)}
+                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              Forçar reenvio de já submetidos
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={asyncDispatch}
+                onChange={(e) => setAsyncDispatch(e.target.checked)}
+                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              Enfileirar em background (não aguardar AGT)
+            </label>
+          </div>
 
           <button
             type="button"
@@ -1041,7 +1132,7 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Data Inicial
@@ -1061,6 +1152,20 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
               type="date"
               value={agtListEndDate}
               onChange={(e) => setAgtListEndDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              % IVA Dedutível (Confirmar C)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step="0.5"
+              value={deductibleVatPct}
+              onChange={(e) => setDeductibleVatPct(e.target.value)}
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
             />
           </div>
@@ -1128,20 +1233,52 @@ export const AgtElectronicInvoicingTab: React.FC<AgtElectronicInvoicingTabProps>
                             label={doc.documentStatusDescription || doc.documentStatus || 'Normal'}
                           />
                         </td>
-                        <td className="py-2 px-2 text-right">
+                        <td className="py-2 px-2 text-right whitespace-nowrap space-x-1">
                           {doc.documentNo && (
-                            <button
-                              type="button"
-                              disabled={consultInvoiceMutation.isPending}
-                              onClick={() => {
-                                setConsultInvoiceNo(doc.documentNo || '');
-                                consultInvoiceMutation.mutate(doc.documentNo || '');
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800"
-                            >
-                              <Search className="w-3 h-3" />
-                              Ver
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={consultInvoiceMutation.isPending}
+                                onClick={() => {
+                                  setConsultInvoiceNo(doc.documentNo || '');
+                                  consultInvoiceMutation.mutate(doc.documentNo || '');
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800"
+                              >
+                                <Search className="w-3 h-3" />
+                                Ver
+                              </button>
+                              <button
+                                type="button"
+                                disabled={validateDocMutation.isPending}
+                                onClick={() =>
+                                  validateDocMutation.mutate({
+                                    documentNo: doc.documentNo || '',
+                                    action: 'C',
+                                  })
+                                }
+                                title="Confirmar documento recebido na AGT (validarDocumento: C)"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                C
+                              </button>
+                              <button
+                                type="button"
+                                disabled={validateDocMutation.isPending}
+                                onClick={() =>
+                                  validateDocMutation.mutate({
+                                    documentNo: doc.documentNo || '',
+                                    action: 'R',
+                                  })
+                                }
+                                title="Rejeitar documento recebido na AGT (validarDocumento: R)"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800 disabled:opacity-50"
+                              >
+                                <XCircle className="w-3 h-3" />
+                                R
+                              </button>
+                            </>
                           )}
                         </td>
                       </tr>

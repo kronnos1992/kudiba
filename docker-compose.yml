@@ -74,6 +74,7 @@ services:
       - AGT_KEY_ENCRYPTION_KEY=${AGT_KEY_ENCRYPTION_KEY:-}
       - AGT_CALLBACK_TOKEN=${AGT_CALLBACK_TOKEN:-}
       - AGT_QR_BASE_URL=${AGT_QR_BASE_URL:-https://quiosqueagt.minfin.gov.ao/facturacao-eletronica/consultar-fe}
+      - AGT_QR_BADGE=${AGT_QR_BADGE:-AGT}
       - AGT_PLATFORM_URL=${AGT_PLATFORM_URL:-https://sifphml.minfin.gov.ao/sigt/fe/v1}
       - AGT_USERNAME=${AGT_USERNAME:-}
       - AGT_PASSWORD=${AGT_PASSWORD:-}

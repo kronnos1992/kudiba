@@ -7,7 +7,8 @@ pub use client::{
     AgtClientError, AgtConsultInvoiceOutcome, AgtDocumentStatusItem, AgtHeartbeatStatus,
     AgtListInvoicesOutcome, AgtListSeriesOutcome, AgtListarFacturasFilter, AgtListarSeriesFilter,
     AgtListedSeriesItem, AgtResponseErrorItem, AgtSeriesFeResult, AgtSolicitarSerieParams,
-    AgtStatusPollOutcome, AgtSubmissionResult, MAX_AGT_BATCH_SIZE,
+    AgtStatusPollOutcome, AgtSubmissionResult, AgtValidarDocumentoParams,
+    AgtValidateDocumentOutcome, MAX_AGT_BATCH_SIZE,
 };
 #[allow(unused_imports)]
 pub use worker::AgtSyncWorker;

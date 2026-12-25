@@ -1,7 +1,7 @@
 {
   "agtStatus": {
     "agtBasicAuthConfigured": true,
-    "checkedAt": "2026-12-25T10:28:14.853094056Z",
+    "checkedAt": "2026-12-25T11:40:14.438653337Z",
     "contingencyActive": false,
     "credentialsConfigured": true,
     "electronicInvoicingMode": "FE_ENABLED",
@@ -13,11 +13,11 @@
     "message": "A especificação AGT não define um health-check. A conectividade só será confirmada numa chamada autenticada a um serviço documentado.",
     "queueSummary": {
       "contingencyQueuedCount": 0,
-      "lastSuccessfulSyncAt": "2026-12-25T09:21:38.782145Z",
+      "lastSuccessfulSyncAt": "2026-12-25T11:40:13.747858Z",
       "pendingCount": 0,
       "processingCount": 0,
-      "rejectedCount": 1,
-      "validatedCount": 10
+      "rejectedCount": 18,
+      "validatedCount": 11
     },
     "tenantKeyConfigured": true
   },
