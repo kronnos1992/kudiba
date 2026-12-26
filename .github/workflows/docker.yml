@@ -30,14 +30,14 @@ jobs:
     env:
       DOCKERHUB_USERNAME: kudiba
       POSTGRES_USER: kudiba
-      POSTGRES_PASSWORD: ci-validation-placeholder-password
-      KUDIBA_APP_PASSWORD: ci-validation-placeholder-app-password
-      JWT_SECRET: ci-validation-placeholder-jwt-secret-32bytes
-      INTERNAL_GATEWAY_SECRET: ci-validation-placeholder-gateway-secret-32b
-      INTERNAL_S2S_SECRET: ci-validation-placeholder-s2s-secret-32bytes
+      POSTGRES_PASSWORD: CHANGE_ME_CI_POSTGRES_PASSWORD
+      KUDIBA_APP_PASSWORD: CHANGE_ME_CI_APP_PASSWORD
+      JWT_SECRET: CHANGE_ME_CI_JWT_SECRET_32_BYTES_MIN
+      INTERNAL_GATEWAY_SECRET: CHANGE_ME_CI_GATEWAY_SECRET_32_BYTES
+      INTERNAL_S2S_SECRET: CHANGE_ME_CI_S2S_SECRET_32_BYTES_MIN
       RABBITMQ_DEFAULT_USER: kudiba
-      RABBITMQ_DEFAULT_PASS: ci-validation-placeholder-rabbit-pass
-      INTEGRATION_ENCRYPTION_KEY: ci-validation-placeholder-integrations-32b
+      RABBITMQ_DEFAULT_PASS: CHANGE_ME_CI_RABBITMQ_PASSWORD
+      INTEGRATION_ENCRYPTION_KEY: CHANGE_ME_CI_INTEGRATION_ENC_KEY_32B
 
     steps:
       - name: Checkout repository

@@ -302,6 +302,7 @@ fn prepare_device_pickup(payload: &Value) -> Result<(), DomainError> {
     Ok(())
 }
 
+#[cfg(test)]
 fn internal_signature(
     secret: &str,
     timestamp: &str,
