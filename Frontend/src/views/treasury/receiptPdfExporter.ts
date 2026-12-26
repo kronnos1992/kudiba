@@ -1,7 +1,11 @@
 import { TreasuryReceipt } from '../../api/treasury';
 import { useAuthStore } from '../../stores/authStore';
 import { confirmDialog } from '../../stores/confirmDialogStore';
-import { buildCompanyReportMeta, escapeHtml } from '../../utils/corporateReportExporter';
+import {
+  buildCompanyReportMeta,
+  escapeHtml,
+  sanitizeImageDataUrl,
+} from '../../utils/corporateReportExporter';
 
 export interface ReceiptCompanyMeta {
   name: string;
@@ -30,7 +34,7 @@ export const generateReceiptHtml = (
 ): string => {
   const { activeTenant, activeBranch } = useAuthStore.getState();
   const enriched = buildCompanyReportMeta(activeTenant, activeBranch);
-  const logoDataUrl = company.logoDataUrl || enriched.logoDataUrl;
+  const logoDataUrl = sanitizeImageDataUrl(company.logoDataUrl || enriched.logoDataUrl);
   const initials = (company.name || enriched.companyName)
     .split(/\s+/)
     .filter(Boolean)
@@ -85,7 +89,7 @@ export const generateReceiptHtml = (
 <html lang="pt">
 <head>
   <meta charset="utf-8">
-  <title>Recibo ${receipt.receipt_number}</title>
+  <title>Recibo ${escapeHtml(receipt.receipt_number)}</title>
   <style>
     @page {
       size: A4 portrait;
@@ -311,9 +315,9 @@ export const generateReceiptHtml = (
       <div class="card-title">Adquirente / Cliente</div>
       <div class="card-content">
         <div style="font-size: 11pt; font-weight: 700; color: #0f172a; margin-bottom: 4px;">
-          ${receipt.customer_name || 'Consumidor Final'}
+          ${escapeHtml(receipt.customer_name || 'Consumidor Final')}
         </div>
-        <div>NIF: <strong class="font-mono">${receipt.customer_nif || '999999999'}</strong></div>
+        <div>NIF: <strong class="font-mono">${escapeHtml(receipt.customer_nif || '999999999')}</strong></div>
         <div style="color: #64748b; font-size: 9pt; margin-top: 4px;">Conta Corrente / Liquidação</div>
       </div>
     </div>
@@ -321,10 +325,10 @@ export const generateReceiptHtml = (
     <div class="card">
       <div class="card-title">Dados do Pagamento</div>
       <div class="card-content">
-        <div>Meio Utilizado: <strong>${paymentMethodLabel}</strong></div>
-        ${receipt.bank_account_id ? `<div>Conta Bancária: <span class="font-mono" style="font-size: 9pt;">${receipt.bank_account_id}</span></div>` : ''}
-        ${receipt.session_id ? `<div>Sessão de Caixa: <span class="font-mono" style="font-size: 9pt;">${receipt.session_id}</span></div>` : ''}
-        ${receipt.notes ? `<div style="margin-top: 4px; font-style: italic; color: #475569;">Ref: ${receipt.notes}</div>` : ''}
+        <div>Meio Utilizado: <strong>${escapeHtml(paymentMethodLabel)}</strong></div>
+        ${receipt.bank_account_id ? `<div>Conta Bancária: <span class="font-mono" style="font-size: 9pt;">${escapeHtml(receipt.bank_account_id)}</span></div>` : ''}
+        ${receipt.session_id ? `<div>Sessão de Caixa: <span class="font-mono" style="font-size: 9pt;">${escapeHtml(receipt.session_id)}</span></div>` : ''}
+        ${receipt.notes ? `<div style="margin-top: 4px; font-style: italic; color: #475569;">Ref: ${escapeHtml(receipt.notes)}</div>` : ''}
       </div>
     </div>
   </div>
@@ -345,8 +349,8 @@ export const generateReceiptHtml = (
             (l, idx) => `
           <tr>
             <td style="color: #94a3b8;">${idx + 1}</td>
-            <td class="font-mono" style="font-weight: 700; color: #0f172a;">${l.invoice_number || 'FT s/n'}</td>
-            <td style="color: #475569;">${l.notes || (totalNum ? 'Quitação parcial / regularização' : 'Liquidação de fatura')}</td>
+            <td class="font-mono" style="font-weight: 700; color: #0f172a;">${escapeHtml(l.invoice_number || 'FT s/n')}</td>
+            <td style="color: #475569;">${escapeHtml(l.notes || (totalNum ? 'Quitação parcial / regularização' : 'Liquidação de fatura'))}</td>
             <td class="text-right font-mono" style="font-weight: 700; color: #047857;">${fmtKz(l.amount_settled)}</td>
           </tr>`
           )
@@ -381,14 +385,14 @@ export const generateReceiptHtml = (
       <div class="signature-line">O Adquirente / Cliente</div>
     </div>
     <div>
-      <div class="signature-line">Por ${company.name} (Assinatura Autorizada)</div>
+      <div class="signature-line">Por ${escapeHtml(company.name)} (Assinatura Autorizada)</div>
     </div>
   </div>
 
   <div class="footer">
     <span>Kudiba ERP — Sistema de Gestão Empresarial Integrada</span>
     <span>Software Certificado AGT · Documento Processado por Computador</span>
-    <span>ID: ${receipt.id}</span>
+    <span>ID: ${escapeHtml(receipt.id)}</span>
   </div>
 </body>
 </html>`;

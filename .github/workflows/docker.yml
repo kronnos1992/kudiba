@@ -5,6 +5,7 @@ on:
     branches: [ main, master, develop, 'gateway/**', 'auth/**', 'invoicing/**', 'inventory/**', 'treasury/**', 'accounting/**', 'payroll/**', 'frontend/**' ]
     paths:
       - 'docker-compose.yml'
+      - 'docker-compose.prod.yml'
       - 'Backend/**'
       - 'Frontend/**'
       - 'proto/**'
@@ -13,27 +14,30 @@ on:
     branches: [ main, master, develop, 'gateway/**', 'auth/**', 'invoicing/**', 'inventory/**', 'treasury/**', 'accounting/**', 'payroll/**', 'frontend/**' ]
     paths:
       - 'docker-compose.yml'
+      - 'docker-compose.prod.yml'
       - 'Backend/**'
       - 'Frontend/**'
       - 'proto/**'
       - '.github/workflows/docker.yml'
 
-env:
-  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-  POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-  POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-  KUDIBA_APP_PASSWORD: ${{ secrets.KUDIBA_APP_PASSWORD }}
-  JWT_SECRET: ${{ secrets.JWT_SECRET }}
-  INTERNAL_GATEWAY_SECRET: ${{ secrets.INTERNAL_GATEWAY_SECRET }}
-  RABBITMQ_DEFAULT_USER: ${{ secrets.RABBITMQ_DEFAULT_USER }}
-  RABBITMQ_DEFAULT_PASS: ${{ secrets.RABBITMQ_DEFAULT_PASS }}
-  AGT_RSA_PRIVATE_KEY_PEM: ${{ secrets.AGT_RSA_PRIVATE_KEY_PEM }}
-  INTEGRATION_ENCRYPTION_KEY: ${{ secrets.INTEGRATION_ENCRYPTION_KEY }}
+permissions:
+  contents: read
 
 jobs:
   validate-docker:
     name: Validate Docker Compose Configuration
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: kudiba
+      POSTGRES_USER: kudiba
+      POSTGRES_PASSWORD: ci-validation-placeholder-password
+      KUDIBA_APP_PASSWORD: ci-validation-placeholder-app-password
+      JWT_SECRET: ci-validation-placeholder-jwt-secret-32bytes
+      INTERNAL_GATEWAY_SECRET: ci-validation-placeholder-gateway-secret-32b
+      INTERNAL_S2S_SECRET: ci-validation-placeholder-s2s-secret-32bytes
+      RABBITMQ_DEFAULT_USER: kudiba
+      RABBITMQ_DEFAULT_PASS: ci-validation-placeholder-rabbit-pass
+      INTEGRATION_ENCRYPTION_KEY: ci-validation-placeholder-integrations-32b
 
     steps:
       - name: Checkout repository

@@ -2436,16 +2436,23 @@ async fn sign_direct_handler(
     headers: HeaderMap,
     Json(command): Json<SignDirectCommand>,
 ) -> Response {
+    if !state.config.allow_local_contingency {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "type": "https://api.kudiba.ao/errors/forbidden",
+                "title": "Assinatura Direta Desativada",
+                "status": 403,
+                "detail": "A assinatura direta sem registo de fatura exige ALLOW_LOCAL_CONTINGENCY=true.",
+                "code": "DIRECT_SIGN_DISABLED",
+            })),
+        )
+            .into_response();
+    }
     if let Err(response) = authorize_tenant(
         &headers,
         command.tenant_id,
-        &[
-            "ADMIN",
-            "ADMINISTRADOR",
-            "GESTOR",
-            "OPERADOR_FACTURACAO",
-            "BILLING_OPERATOR",
-        ],
+        &["ADMIN", "ADMINISTRADOR", "GESTOR"],
     ) {
         return response.into_response();
     }
@@ -5126,6 +5133,28 @@ const COMMERCIAL_ROLES: &[&str] = &[
     "SALES",
 ];
 
+const COMMERCIAL_WRITE_ROLES: &[&str] = &[
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "ADMIN",
+    "ADMINISTRADOR",
+    "GESTOR",
+    "CONTABILISTA",
+    "ACCOUNTANT",
+    "OPERADOR_FACTURACAO",
+    "BILLING_OPERATOR",
+    "VENDEDOR",
+    "SALES",
+];
+
+const SCHEDULER_ADMIN_ROLES: &[&str] = &[
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "ADMIN",
+    "ADMINISTRADOR",
+    "GESTOR",
+];
+
 fn extract_actor_label(headers: &HeaderMap) -> String {
     headers
         .get("X-Resolved-User-ID")
@@ -5238,7 +5267,7 @@ async fn create_contract_handler(
     headers: HeaderMap,
     Json(req): Json<CreateCommercialContractRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5259,7 +5288,7 @@ async fn update_contract_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateCommercialContractRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5279,7 +5308,7 @@ async fn update_contract_status_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateContractStatusRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5299,7 +5328,7 @@ async fn renew_contract_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<RenewContractRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5319,7 +5348,7 @@ async fn bill_contract_handler(
     Path(id): Path<Uuid>,
     body: Option<Json<BillContractRequest>>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5340,7 +5369,7 @@ async fn run_due_contracts_handler(
     headers: HeaderMap,
     body: Option<Json<RunDueBillingsRequest>>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5407,7 +5436,7 @@ async fn create_crm_campaign_handler(
     headers: HeaderMap,
     Json(req): Json<CreateCrmCampaignRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5424,7 +5453,7 @@ async fn update_crm_campaign_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateCrmCampaignRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5469,7 +5498,7 @@ async fn pay_crm_commission_handler(
     headers: HeaderMap,
     Path(opportunity_id): Path<Uuid>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5522,7 +5551,7 @@ async fn generate_crm_renewals_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5543,7 +5572,7 @@ async fn update_crm_contact_consent_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateContactConsentRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5563,7 +5592,7 @@ async fn anonymize_crm_contact_handler(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5624,7 +5653,7 @@ async fn create_crm_account_handler(
     headers: HeaderMap,
     Json(req): Json<CreateCrmAccountRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5641,7 +5670,7 @@ async fn update_crm_account_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateCrmAccountRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5686,7 +5715,7 @@ async fn merge_crm_contacts_handler(
     headers: HeaderMap,
     Json(req): Json<MergeCrmContactsRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5716,7 +5745,7 @@ async fn create_crm_salesperson_handler(
     headers: HeaderMap,
     Json(req): Json<CreateSalespersonRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5732,7 +5761,7 @@ async fn update_crm_salesperson_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateSalespersonRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5788,7 +5817,7 @@ async fn sync_crm_contacts_handler(
     headers: HeaderMap,
     Json(req): Json<SyncCrmContactsRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5804,7 +5833,7 @@ async fn create_crm_contact_handler(
     headers: HeaderMap,
     Json(req): Json<CreateCrmContactRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5836,7 +5865,7 @@ async fn update_crm_contact_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateCrmContactRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5852,7 +5881,7 @@ async fn convert_crm_contact_handler(
     Path(id): Path<Uuid>,
     body: Option<Json<ConvertContactToOpportunityRequest>>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5908,7 +5937,7 @@ async fn create_crm_opportunity_handler(
     headers: HeaderMap,
     Json(req): Json<CreateCrmOpportunityRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5925,7 +5954,7 @@ async fn update_crm_opportunity_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateCrmOpportunityRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5956,7 +5985,7 @@ async fn update_crm_opportunity_stage_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateOpportunityStageRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5976,7 +6005,7 @@ async fn convert_crm_opportunity_to_proforma_handler(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -5993,7 +6022,7 @@ async fn convert_crm_opportunity_to_invoice_handler(
     Path(id): Path<Uuid>,
     body: Option<Json<ConvertOpportunityToInvoiceRequest>>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -6039,7 +6068,7 @@ async fn create_crm_activity_handler(
     headers: HeaderMap,
     Json(req): Json<CreateCrmActivityRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -6055,7 +6084,7 @@ async fn complete_crm_activity_handler(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -6070,7 +6099,7 @@ async fn cancel_crm_activity_handler(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_WRITE_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -6104,7 +6133,7 @@ async fn create_scheduler_job_handler(
     headers: HeaderMap,
     Json(req): Json<CreateScheduledJobRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, SCHEDULER_ADMIN_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -6121,7 +6150,7 @@ async fn update_scheduler_job_handler(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateScheduledJobRequest>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, SCHEDULER_ADMIN_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };
@@ -6136,7 +6165,7 @@ async fn run_scheduler_job_handler(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+    let tenant_id = match authorized_tenant_id(&headers, SCHEDULER_ADMIN_ROLES) {
         Ok(id) => id,
         Err(err) => return err.into_response(),
     };

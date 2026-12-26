@@ -156,8 +156,10 @@ class PostgresPayrollRepository(PayrollRepository):
     async def save_payslips(self, period_id: UUID, payslips: List[Payslip]) -> None:
         async with self.session_factory() as session:
             async with session.begin():
-                existing_payslip_ids_stmt = select(PayslipModel.id).where(PayslipModel.period_id == period_id)
-                res = await session.execute(existing_payslip_ids_stmt)
+                stmt = select(PayslipModel.id).where(PayslipModel.period_id == period_id)
+                if payslips:
+                    stmt = stmt.where(PayslipModel.tenant_id == payslips[0].tenant_id)
+                res = await session.execute(stmt)
                 existing_ids = res.scalars().all()
 
                 if existing_ids:
@@ -228,6 +230,18 @@ class PostgresPayrollRepository(PayrollRepository):
             res = await session.execute(stmt)
             model = res.scalar_one_or_none()
             return self._to_payslip_entity(model) if model else None
+
+    async def update_payslip_status(self, tenant_id: UUID, payslip_id: UUID, status: str) -> None:
+        async with self.session_factory() as session:
+            async with session.begin():
+                stmt = select(PayslipModel).where(
+                    PayslipModel.tenant_id == tenant_id,
+                    PayslipModel.id == payslip_id,
+                )
+                res = await session.execute(stmt)
+                model = res.scalar_one_or_none()
+                if model:
+                    model.status = status
 
     async def save_outbox_event(
         self,

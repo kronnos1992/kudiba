@@ -28,9 +28,36 @@ class BackupRestoreValidationError(Exception):
     pass
 
 
+MAX_ZIP_ENTRIES = 64
+RESTORE_BLOCKED_MODULES = {"backoffice"}
+RESTORE_PROTECTED_COLUMNS = {
+    ("kudiba_core", "users"): {
+        "is_superadmin",
+        "password_hash",
+        "is_active",
+        "mfa_enabled",
+        "mfa_secret_encrypted",
+        "mfa_recovery_codes_hash",
+        "mfa_verified_at",
+    },
+    ("kudiba_core", "tenants"): {
+        "license_valid_until",
+        "subscribed_modules",
+        "status",
+        "database_connections",
+        "max_users",
+        "max_branches",
+    },
+}
+
+
 def _resolve_module_database(
     module: str, database: str, include_erp_replica: bool
 ) -> str:
+    if module in RESTORE_BLOCKED_MODULES:
+        raise BackupRestoreValidationError(
+            f"O módulo {module!r} não é elegível para restauro de tenant"
+        )
     allowed_databases = dict(DATABASES)
     if include_erp_replica:
         allowed_databases[ERP_REPLICA[0]] = ERP_REPLICA[1]
@@ -179,6 +206,20 @@ class TenantDataRestorer:
             ) from exc
 
         with archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_ZIP_ENTRIES:
+                raise BackupRestoreValidationError(
+                    "O arquivo de backup excede o número máximo de ficheiros permitidos"
+                )
+            max_uncompressed = max(
+                int(getattr(self.config, "backup_max_file_size_mb", 512) or 512) * 1024 * 1024,
+                16 * 1024 * 1024,
+            )
+            total_uncompressed = sum(info.file_size for info in infos)
+            if total_uncompressed > max_uncompressed:
+                raise BackupRestoreValidationError(
+                    "O conteúdo descomprimido do backup excede o limite permitido"
+                )
             if "manifest.json" not in archive.namelist():
                 raise BackupRestoreValidationError(
                     "O arquivo de backup não contém manifest.json"
@@ -192,8 +233,7 @@ class TenantDataRestorer:
             source_tenant_id = str((manifest.get("tenant") or {}).get("id") or "")
             if (
                 not allow_cross_tenant
-                and source_tenant_id
-                and source_tenant_id != str(target_tenant_id)
+                and (not source_tenant_id or source_tenant_id != str(target_tenant_id))
             ):
                 raise BackupRestoreValidationError(
                     f"O backup pertence a outro tenant ({source_tenant_id}) e não pode ser restaurado na empresa atual ({target_tenant_id})"
@@ -205,6 +245,8 @@ class TenantDataRestorer:
             for mod_entry in modules_meta:
                 module_name = str(mod_entry.get("module") or "")
                 module_database = str(mod_entry.get("database") or "")
+                if module_name in RESTORE_BLOCKED_MODULES:
+                    continue
                 database = _resolve_module_database(
                     module_name,
                     module_database,
@@ -223,9 +265,9 @@ class TenantDataRestorer:
                 mod_bytes = archive.read(mod_file)
                 actual_sha256 = hashlib.sha256(mod_bytes).hexdigest()
                 expected_sha256 = mod_entry.get("sha256")
-                if expected_sha256 and actual_sha256 != expected_sha256:
+                if not expected_sha256 or actual_sha256 != expected_sha256:
                     raise BackupRestoreValidationError(
-                        f"Checksum SHA-256 inválido no módulo {mod_entry.get('module')}"
+                        f"Checksum SHA-256 ausente ou inválido no módulo {mod_entry.get('module')}"
                     )
                 mod_payload = json.loads(mod_bytes.decode("utf-8"))
                 if mod_payload.get("database") != database:
@@ -339,20 +381,27 @@ class TenantDataRestorer:
                         continue
 
                     db_cols = col_types.get((schema, table), {})
+                    protected_cols = RESTORE_PROTECTED_COLUMNS.get((schema, table), set())
                     sample_cols = [
                         c
                         for c in (table_data.get("columns") or list(rows[0].keys()))
-                        if c in db_cols and not _is_sensitive(c)
+                        if c in db_cols and not _is_sensitive(c) and c not in protected_cols
                     ]
+                    if "tenant_id" in db_cols and "tenant_id" not in sample_cols:
+                        sample_cols.append("tenant_id")
                     if not sample_cols:
                         continue
 
                     pk_cols = [
                         c for c in primary_keys.get((schema, table), []) if c in sample_cols
                     ]
+                    has_tenant_col = "tenant_id" in sample_cols
+                    is_tenant_root = (schema, table) == ("kudiba_core", "tenants")
                     is_immutable = (
                         schema == "kudiba_audit"
                         or (schema, table) in GLOBAL_REFERENCE_TABLES
+                        or (schema, table) == ("kudiba_core", "users")
+                        or (not has_tenant_col and not is_tenant_root)
                     )
 
                     col_list_sql = ", ".join(_quote(c) for c in sample_cols)
@@ -362,12 +411,20 @@ class TenantDataRestorer:
 
                     if pk_cols:
                         pk_sql = ", ".join(_quote(c) for c in pk_cols)
-                        update_cols = [c for c in sample_cols if c not in pk_cols]
+                        update_cols = [
+                            c for c in sample_cols if c not in pk_cols and c != "tenant_id"
+                        ]
                         if update_cols and not is_immutable:
                             updates_sql = ", ".join(
                                 f"{_quote(c)} = EXCLUDED.{_quote(c)}" for c in update_cols
                             )
-                            conflict_sql = f" ON CONFLICT ({pk_sql}) DO UPDATE SET {updates_sql}"
+                            if has_tenant_col:
+                                conflict_sql = (
+                                    f" ON CONFLICT ({pk_sql}) DO UPDATE SET {updates_sql}"
+                                    f' WHERE {_qualified(schema, table)}."tenant_id" = EXCLUDED."tenant_id"'
+                                )
+                            else:
+                                conflict_sql = f" ON CONFLICT ({pk_sql}) DO UPDATE SET {updates_sql}"
                         else:
                             conflict_sql = f" ON CONFLICT ({pk_sql}) DO NOTHING"
                     else:
@@ -383,12 +440,9 @@ class TenantDataRestorer:
                         values = []
                         for col in sample_cols:
                             raw_val = row.get(col)
-                            if col == "tenant_id" and raw_val is not None:
+                            if col == "tenant_id":
                                 raw_val = str(target_tenant_id)
-                            elif (
-                                (schema, table) == ("kudiba_core", "tenants")
-                                and col == "id"
-                            ):
+                            elif is_tenant_root and col == "id":
                                 raw_val = str(target_tenant_id)
                             dt, udt = db_cols[col]
                             values.append(_parse_value(raw_val, dt, udt))

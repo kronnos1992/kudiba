@@ -15,17 +15,20 @@ pub struct PosCheckoutEventWorker {
     treasury_url: Option<String>,
     inventory_url: Option<String>,
     internal_gateway_secret: String,
+    internal_s2s_secret: String,
     poll_interval: Duration,
     batch_size: i64,
 }
 
 impl PosCheckoutEventWorker {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         session_factory: Arc<dyn DbSessionFactory>,
         client: reqwest::Client,
         treasury_url: Option<String>,
         inventory_url: Option<String>,
         internal_gateway_secret: String,
+        internal_s2s_secret: String,
         poll_interval: Duration,
         batch_size: i64,
     ) -> Self {
@@ -35,6 +38,7 @@ impl PosCheckoutEventWorker {
             treasury_url,
             inventory_url,
             internal_gateway_secret,
+            internal_s2s_secret,
             poll_interval,
             batch_size,
         }
@@ -164,18 +168,24 @@ impl PosCheckoutEventWorker {
         );
         let timestamp = chrono::Utc::now().timestamp().to_string();
         let body_bytes = kudiba_gateway_signature::canonical_json_bytes(&body).unwrap_or_default();
-        let signature = internal_signature(
-            &self.internal_gateway_secret,
+        let tenant_str = tenant_id.to_string();
+        let signature = kudiba_gateway_signature::compute_signature_with_identity(
+            &self.internal_s2s_secret,
             &timestamp,
             "POST",
             "/api/v1/treasury/internal/cash-movements",
+            "",
             &body_bytes,
+            Some(&tenant_str),
+            Some("pos-checkout"),
+            None,
+            None,
         );
 
         let response = self
             .client
             .post(&endpoint)
-            .header("X-Resolved-Tenant-ID", tenant_id.to_string())
+            .header("X-Resolved-Tenant-ID", tenant_str)
             .header("X-Resolved-User-ID", "pos-checkout")
             .header("X-Gateway-Timestamp", timestamp)
             .header("X-Gateway-Signature", signature)
@@ -202,18 +212,24 @@ impl PosCheckoutEventWorker {
         let timestamp = chrono::Utc::now().timestamp().to_string();
         let body_bytes =
             kudiba_gateway_signature::canonical_json_bytes(payload).unwrap_or_default();
-        let signature = internal_signature(
+        let tenant_str = tenant_id.to_string();
+        let signature = kudiba_gateway_signature::compute_signature_with_identity(
             &self.internal_gateway_secret,
             &timestamp,
             "POST",
             "/api/v1/inventory/events/invoice-issued",
+            "",
             &body_bytes,
+            Some(&tenant_str),
+            Some("pos-checkout"),
+            None,
+            None,
         );
 
         let response = self
             .client
             .post(&endpoint)
-            .header("X-Resolved-Tenant-ID", tenant_id.to_string())
+            .header("X-Resolved-Tenant-ID", tenant_str)
             .header("X-Resolved-User-ID", "pos-checkout")
             .header("X-Gateway-Timestamp", timestamp)
             .header("X-Gateway-Signature", signature)

@@ -24,6 +24,22 @@ impl StatementCommands {
         tenant_id: Uuid,
         req: CreateBankStatementRequest,
     ) -> Result<BankStatementResponse, DomainError> {
+        let owns_account: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM kudiba_treasury.bank_accounts WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant_id)
+        .bind(req.bank_account_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
+
+        if owns_account.is_none() {
+            return Err(DomainError::NotFound(format!(
+                "Conta bancária '{}' não encontrada para esta organização",
+                req.bank_account_id
+            )));
+        }
+
         let id = Uuid::new_v4();
         let now = Utc::now();
 
@@ -72,6 +88,22 @@ impl StatementCommands {
         statement_id: Uuid,
         req: CreateBankStatementLineRequest,
     ) -> Result<BankStatementLineResponse, DomainError> {
+        let owns_statement: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM kudiba_treasury.bank_statements WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant_id)
+        .bind(statement_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
+
+        if owns_statement.is_none() {
+            return Err(DomainError::NotFound(format!(
+                "Extrato bancário '{}' não encontrado para esta organização",
+                statement_id
+            )));
+        }
+
         let id = Uuid::new_v4();
 
         sqlx::query(
@@ -224,7 +256,7 @@ impl StatementCommands {
                     bs.reference_period, bs.start_balance, bs.end_balance, \
                     bs.statement_date, bs.file_name, bs.status, bs.created_at \
              FROM kudiba_treasury.bank_statements bs \
-             JOIN kudiba_treasury.bank_accounts ba ON bs.bank_account_id = ba.id \
+             JOIN kudiba_treasury.bank_accounts ba ON bs.bank_account_id = ba.id AND ba.tenant_id = bs.tenant_id \
              WHERE bs.tenant_id = $1 \
                AND ($2::uuid IS NULL OR bs.bank_account_id = $2) \
              ORDER BY bs.statement_date DESC",

@@ -61,6 +61,16 @@ impl CancelInvoiceWithCreditNoteUseCase {
 
         // 4. Validação: Apenas para estorno integral bloqueia se já existir estorno completo prévio
         let is_custom_lines = command.lines.as_ref().is_some_and(|l| !l.is_empty());
+        let previously_credited = self
+            .invoice_repository
+            .sum_credit_notes_for_source(
+                session.as_mut(),
+                command.tenant_id,
+                &original_invoice.document_number,
+            )
+            .await
+            .map_err(persistence_error)?;
+
         if !is_custom_lines {
             if let Some(existing_nc) = self
                 .invoice_repository
@@ -79,7 +89,6 @@ impl CancelInvoiceWithCreditNoteUseCase {
             }
         }
 
-        // Fecha a sessão de leitura prévia antes de delegar a emissão atómica
         drop(session);
 
         // 5. Determinação da série fiscal da Nota de Crédito
@@ -99,42 +108,67 @@ impl CancelInvoiceWithCreditNoteUseCase {
         // 6. Conversão das linhas originais ou uso das linhas personalizadas da NC (redução de quantidades/ajuste)
         let nc_lines: Vec<InvoiceLineInput> = match command.lines {
             Some(lines) if !lines.is_empty() => {
+                let mut requested_gross = rust_decimal::Decimal::ZERO;
                 for line in &lines {
                     if line.quantity <= rust_decimal::Decimal::ZERO
-                        && line.unit_price <= rust_decimal::Decimal::ZERO
+                        || line.unit_price < rust_decimal::Decimal::ZERO
                     {
                         return Err(DomainError::invalid(
-                            "As linhas da Nota de Crédito devem ter quantidade ou valor positivo.",
+                            "As linhas da Nota de Crédito devem ter quantidade positiva e preço não negativo.",
                         ));
                     }
+                    let discount = line.discount_amount.unwrap_or(rust_decimal::Decimal::ZERO);
+                    if discount < rust_decimal::Decimal::ZERO {
+                        return Err(DomainError::invalid(
+                            "O desconto nas linhas da Nota de Crédito não pode ser negativo.",
+                        ));
+                    }
+                    let net = (line.quantity * line.unit_price) - discount;
+                    let tax = net * (line.tax_rate / rust_decimal::Decimal::from(100));
+                    requested_gross += net + tax;
+                }
+                if previously_credited + requested_gross > original_invoice.gross_total {
+                    return Err(DomainError::invalid(format!(
+                        "O valor acumulado das Notas de Crédito ({:.2}) excede o total do documento original ({:.2}).",
+                        previously_credited + requested_gross,
+                        original_invoice.gross_total
+                    )));
                 }
                 lines
             }
-            _ => original_invoice
-                .lines
-                .iter()
-                .map(|l| InvoiceLineInput {
-                    product_code: l.product_code.clone(),
-                    description: format!("Anulação: {}", l.description),
-                    quantity: l.quantity,
-                    unit_price: l.unit_price,
-                    discount_amount: if l.discount_amount.is_zero() {
-                        None
-                    } else {
-                        Some(l.discount_amount)
-                    },
-                    tax_rate: l.tax_rate,
-                    tax_exemption_code: l.tax_exemption_code.clone(),
-                    is_service: Some(l.is_service),
-                    service_type: l.service_type.clone(),
-                    subject_to_withholding: Some(l.subject_to_withholding),
-                    withholding_rate: if l.subject_to_withholding {
-                        Some(l.withholding_rate)
-                    } else {
-                        None
-                    },
-                })
-                .collect(),
+            _ => {
+                if previously_credited >= original_invoice.gross_total {
+                    return Err(DomainError::invalid(format!(
+                        "O documento {} já atingiu o limite máximo creditável ({:.2}).",
+                        original_invoice.document_number, original_invoice.gross_total
+                    )));
+                }
+                original_invoice
+                    .lines
+                    .iter()
+                    .map(|l| InvoiceLineInput {
+                        product_code: l.product_code.clone(),
+                        description: format!("Anulação: {}", l.description),
+                        quantity: l.quantity,
+                        unit_price: l.unit_price,
+                        discount_amount: if l.discount_amount.is_zero() {
+                            None
+                        } else {
+                            Some(l.discount_amount)
+                        },
+                        tax_rate: l.tax_rate,
+                        tax_exemption_code: l.tax_exemption_code.clone(),
+                        is_service: Some(l.is_service),
+                        service_type: l.service_type.clone(),
+                        subject_to_withholding: Some(l.subject_to_withholding),
+                        withholding_rate: if l.subject_to_withholding {
+                            Some(l.withholding_rate)
+                        } else {
+                            None
+                        },
+                    })
+                    .collect()
+            }
         };
 
         // 7. Preparação e emissão atómica da Nota de Crédito

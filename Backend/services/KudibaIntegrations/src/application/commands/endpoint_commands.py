@@ -8,11 +8,18 @@ from src.domain.error import EntityNotFoundError, ValidationError
 from src.domain.ports.integration_repository import IntegrationRepository
 from src.domain.value_objects.enums import ConnectorType, DataFormat
 from src.infrastructure.security.crypto import SecretCipher
+from src.infrastructure.security.url_validator import (
+    validate_external_url,
+    validate_http_method,
+)
 
 
 def _validate_endpoint(endpoint: IntegrationEndpoint) -> None:
-    if endpoint.connector_type == ConnectorType.REST_PULL and not endpoint.source_url:
-        raise ValidationError("O conector REST pull exige o campo 'source_url'.")
+    if endpoint.connector_type == ConnectorType.REST_PULL:
+        if not endpoint.source_url:
+            raise ValidationError("O conector REST pull exige o campo 'source_url'.")
+        endpoint.source_url = validate_external_url(endpoint.source_url, resolve_dns=False)
+        endpoint.http_method = validate_http_method(endpoint.http_method)
     if endpoint.connector_type == ConnectorType.FILE_IMPORT and endpoint.data_format == DataFormat.JSON:
         raise ValidationError(
             "A importação de ficheiros exige 'data_format' CSV ou FIXED_WIDTH."

@@ -54,6 +54,10 @@ class BackupStorage:
         self, tenant_id: uuid.UUID, custom_folder: Optional[str] = None
     ) -> str:
         self.ensure_dir()
+        tenant_root = os.path.realpath(os.path.join(self.base_dir, str(tenant_id)))
+        base = os.path.realpath(self.base_dir)
+        if not tenant_root.startswith(base + os.sep):
+            raise ValueError("Caminho de backup invalido")
         if custom_folder and custom_folder.strip():
             raw = custom_folder.strip().replace("\\", "/")
             raw = re.sub(r"^[A-Za-z]:", "", raw)
@@ -63,14 +67,12 @@ class BackupStorage:
                 if part.strip() and part.strip() not in (".", "..")
             ]
             if parts:
-                candidate = os.path.realpath(os.path.join(self.base_dir, *parts))
-                base = os.path.realpath(self.base_dir)
-                if candidate.startswith(base + os.sep):
+                candidate = os.path.realpath(os.path.join(tenant_root, *parts))
+                if candidate.startswith(tenant_root + os.sep):
                     os.makedirs(candidate, exist_ok=True)
                     return candidate
-        tenant_dir = os.path.join(self.base_dir, str(tenant_id))
-        os.makedirs(tenant_dir, exist_ok=True)
-        return tenant_dir
+        os.makedirs(tenant_root, exist_ok=True)
+        return tenant_root
 
     def store(
         self,
@@ -147,12 +149,14 @@ class BackupStorage:
                 except OSError:
                     pass
 
-    def decrypt_bytes(self, raw: bytes) -> bytes:
-        if raw.startswith(b"PK\x03\x04") or raw.startswith(b"PK\x05\x06"):
+    def decrypt_bytes(self, raw: bytes, allow_plaintext_zip: bool = False) -> bytes:
+        if allow_plaintext_zip and (
+            raw.startswith(b"PK\x03\x04") or raw.startswith(b"PK\x05\x06")
+        ):
             return raw
         min_len = len(MAGIC) + NONCE_SIZE + TAG_SIZE
         if len(raw) < min_len or not raw.startswith(MAGIC):
-            raise ValueError("Formato de ficheiro de backup inválido ou corrompido")
+            raise ValueError("Formato de ficheiro de backup inválido ou não autenticado")
         nonce = raw[len(MAGIC) : len(MAGIC) + NONCE_SIZE]
         ciphertext_and_tag = raw[len(MAGIC) + NONCE_SIZE :]
         try:

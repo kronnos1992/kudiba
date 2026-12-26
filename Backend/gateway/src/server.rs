@@ -1,7 +1,10 @@
 use axum::{
     body::Body,
     extract::State,
-    http::{header::CONTENT_TYPE, StatusCode},
+    http::{
+        header::{self, CONTENT_TYPE},
+        HeaderName, Method, StatusCode,
+    },
     middleware as axum_mw,
     response::{Html, IntoResponse, Json, Redirect, Response},
     routing::{any, get, post},
@@ -21,7 +24,7 @@ use crate::aggregation::aggregate_system_audit_trail;
 use crate::config::Config;
 use crate::errors::ProblemDetail;
 use crate::middleware::{
-    access_log::access_log_middleware, auth::auth_middleware,
+    access_log::access_log_middleware, auth::auth_middleware, block_internal_routes_middleware,
     contingency::agt_contingency_middleware, correlation::correlation_id_middleware,
     idempotency::idempotency_middleware, ratelimit::rate_limit_middleware, sanitize_middleware,
     security_headers::security_headers_middleware, tenant::tenant_resolver_middleware,
@@ -272,8 +275,28 @@ pub fn create_router(
             .collect();
         CorsLayer::new()
             .allow_origin(origins)
-            .allow_methods(Any)
-            .allow_headers(Any)
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+                Method::OPTIONS,
+                Method::HEAD,
+            ])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                header::ACCEPT,
+                header::ORIGIN,
+                header::USER_AGENT,
+                HeaderName::from_static("x-tenant-id"),
+                HeaderName::from_static("x-branch-id"),
+                HeaderName::from_static("idempotency-key"),
+                HeaderName::from_static("x-correlation-id"),
+                HeaderName::from_static("traceparent"),
+                HeaderName::from_static("x-requested-with"),
+            ])
             .allow_credentials(true)
     }
     .expose_headers([
@@ -307,6 +330,7 @@ pub fn create_router(
         .layer(TimeoutLayer::new(state.config.write_timeout))
         .layer(RequestBodyLimitLayer::new(state.config.max_body_bytes))
         .layer(cors_layer)
+        .layer(axum_mw::from_fn(block_internal_routes_middleware))
         // Camada final (mais externa): nenhum route group confia em headers
         // de identidade ou assinatura vindos do cliente, incluindo webhooks.
         .layer(axum_mw::from_fn(sanitize_middleware))
@@ -516,4 +540,60 @@ async fn merged_openapi_handler(State(state): State<AppState>) -> Response {
         .header(CONTENT_TYPE, "application/json; charset=utf-8")
         .body(Body::from(document.to_string()))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    fn test_config(allowed_origins: &str) -> Config {
+        Config {
+            port: 8080,
+            env: "production".to_string(),
+            read_timeout: Duration::from_secs(65),
+            write_timeout: Duration::from_secs(65),
+            max_body_bytes: 1024 * 1024,
+            allowed_origins: allowed_origins.to_string(),
+            redis_url: "redis://127.0.0.1:6379/0".to_string(),
+            core_api_url: None,
+            fiscal_engine_url: "http://127.0.0.1:9090".to_string(),
+            auth_service_url: "http://127.0.0.1:8082".to_string(),
+            inventory_service_url: "http://127.0.0.1:8083".to_string(),
+            treasury_service_url: "http://127.0.0.1:8084".to_string(),
+            accounting_service_url: "http://127.0.0.1:8085".to_string(),
+            payroll_service_url: "http://127.0.0.1:8086".to_string(),
+            integrations_service_url: "http://127.0.0.1:8087".to_string(),
+            backoffice_service_url: "http://127.0.0.1:8088".to_string(),
+            jwt_secret: "explicit-test-jwt-secret-with-more-than-32-bytes".to_string(),
+            internal_gateway_secret: "explicit-test-gateway-secret-with-more-than-32-bytes"
+                .to_string(),
+            trusted_proxies: vec![],
+            agt_contingency_max_days: 60,
+            agt_platform_url: "https://example.invalid".to_string(),
+            postgres_host: "127.0.0.1".to_string(),
+            postgres_port: 5432,
+            rabbitmq_host: "127.0.0.1".to_string(),
+            rabbitmq_port: 5672,
+        }
+    }
+
+    #[tokio::test]
+    async fn production_cors_router_builds_without_panicking_and_blocks_internal_routes() {
+        let config = test_config("https://app.kudiba.ao");
+        let redis_client = redis::Client::open(config.redis_url.as_str()).unwrap();
+        let router = create_router(config, redis_client, None);
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/treasury/internal/cash-movements")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
 }

@@ -94,18 +94,29 @@ class SecurityContext:
         )
 
 
+PLATFORM_ONLY_ROLES = {"SUPER_ADMIN", "SYSADMIN"}
+
+
 def ensure_role_grant_is_allowed(
     ctx: SecurityContext, roles: List[str], valid_roles: Optional[List[str]] = None
 ) -> None:
     requested_roles = {role.strip().upper() for role in roles}
+    if requested_roles & PLATFORM_ONLY_ROLES:
+        raise AuthorizationError(
+            "Os papéis SYSADMIN e SUPER_ADMIN são exclusivos da plataforma e não podem ser atribuídos por administradores de tenant."
+        )
     if valid_roles is None:
-        assignable_roles = {role.value for role in RoleType if role is not RoleType.SUPER_ADMIN}
+        assignable_roles = {
+            role.value for role in RoleType if role.value not in PLATFORM_ONLY_ROLES
+        }
     else:
-        assignable_roles = {role.strip().upper() for role in valid_roles} - {"SUPER_ADMIN"}
+        assignable_roles = {
+            role.strip().upper() for role in valid_roles
+        } - PLATFORM_ONLY_ROLES
     if not requested_roles.issubset(assignable_roles):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Um ou mais papéis não são válidos.")
-    if requested_roles & {"ADMIN", "SYSADMIN"} and not ctx.has_role("ADMIN"):
-        raise AuthorizationError("Apenas um administrador pode atribuir o papel ADMIN ou SYSADMIN.")
+    if "ADMIN" in requested_roles and not ctx.has_role("ADMIN"):
+        raise AuthorizationError("Apenas um administrador pode atribuir o papel ADMIN.")
 
 
 async def get_security_context(

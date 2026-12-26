@@ -1,4 +1,11 @@
-use axum::{extract::Request, http::HeaderMap, middleware::Next, response::Response};
+use axum::{
+    extract::Request,
+    http::{HeaderMap, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+
+use crate::errors::ProblemDetail;
 
 pub mod access_log;
 pub mod auth;
@@ -26,6 +33,7 @@ pub fn is_gateway_owned_header(name: &str) -> bool {
             | "x-user-name"
             | "x-gateway-timestamp"
             | "x-gateway-signature"
+            | "x-gateway-origin"
     )
 }
 
@@ -45,6 +53,27 @@ pub fn sanitize_gateway_headers(headers: &mut HeaderMap) {
 
 pub async fn sanitize_middleware(mut req: Request, next: Next) -> Response {
     sanitize_gateway_headers(req.headers_mut());
+    next.run(req).await
+}
+
+pub fn is_internal_service_path(path: &str) -> bool {
+    path.split('/')
+        .any(|segment| segment.eq_ignore_ascii_case("internal"))
+}
+
+pub async fn block_internal_routes_middleware(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    if is_internal_service_path(path) {
+        return ProblemDetail::new(
+            "https://api.kudiba.ao/errors/forbidden",
+            "Rota Interna Bloqueada",
+            StatusCode::FORBIDDEN,
+            "Endpoints internos de comunicação entre microsserviços não são acessíveis através do API Gateway.",
+            path,
+            "INTERNAL_ROUTE_FORBIDDEN",
+        )
+        .into_response();
+    }
     next.run(req).await
 }
 

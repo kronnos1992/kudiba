@@ -7,7 +7,7 @@ from src.main import app
 from src.presentation.http.dependencies import get_app_state
 
 TENANT_ID = "a0000000-0000-0000-0000-000000000001"
-HEADERS = {"X-Resolved-Tenant-ID": TENANT_ID}
+HEADERS = {"X-Resolved-Tenant-ID": TENANT_ID, "X-Resolved-Roles": "GESTOR_RH"}
 
 
 class _InMemoryConflictRepo:

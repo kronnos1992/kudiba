@@ -34,6 +34,7 @@ pub struct FiscalGrpcService {
     validate_series: Arc<ValidateSeriesSequenceUseCase>,
     export_saft: Arc<ExportSaftUseCase>,
     saft_jobs: Arc<crate::infrastructure::saft::SaftJobRegistry>,
+    allow_local_contingency: bool,
 }
 
 impl FiscalGrpcService {
@@ -43,6 +44,7 @@ impl FiscalGrpcService {
         validate_series: Arc<ValidateSeriesSequenceUseCase>,
         export_saft: Arc<ExportSaftUseCase>,
         saft_jobs: Arc<crate::infrastructure::saft::SaftJobRegistry>,
+        allow_local_contingency: bool,
     ) -> Self {
         Self {
             sign_direct,
@@ -50,7 +52,59 @@ impl FiscalGrpcService {
             validate_series,
             export_saft,
             saft_jobs,
+            allow_local_contingency,
         }
+    }
+}
+
+pub const GRPC_AUTH_PATH: &str = "/kudiba.fiscal.v1.FiscalEngineService";
+
+pub fn grpc_auth_interceptor(
+    secret: String,
+    enforce: bool,
+) -> impl Fn(Request<()>) -> Result<Request<()>, Status> + Clone + Send + Sync + 'static {
+    move |req: Request<()>| {
+        if !enforce {
+            return Ok(req);
+        }
+        let metadata = req.metadata();
+        if metadata.get("x-gateway-origin").is_some() {
+            return Err(Status::permission_denied(
+                "Chamadas gRPC encaminhadas do perímetro não são permitidas.",
+            ));
+        }
+        let timestamp = metadata
+            .get("x-gateway-timestamp")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| Status::unauthenticated("Metadado x-gateway-timestamp ausente."))?;
+        let signature = metadata
+            .get("x-gateway-signature")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| Status::unauthenticated("Metadado x-gateway-signature ausente."))?;
+
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            "X-Gateway-Timestamp",
+            timestamp
+                .parse()
+                .map_err(|_| Status::unauthenticated("Timestamp gRPC inválido."))?,
+        );
+        headers.insert(
+            "X-Gateway-Signature",
+            signature
+                .parse()
+                .map_err(|_| Status::unauthenticated("Assinatura gRPC inválida."))?,
+        );
+        kudiba_gateway_signature::verify_signature(
+            &headers,
+            &secret,
+            "GRPC",
+            GRPC_AUTH_PATH,
+            "",
+            b"",
+        )
+        .map_err(|_| Status::unauthenticated("Assinatura gRPC S2S inválida ou expirada."))?;
+        Ok(req)
     }
 }
 
@@ -61,6 +115,11 @@ impl FiscalEngineService for FiscalGrpcService {
         &self,
         request: Request<SignDocumentRequest>,
     ) -> Result<Response<SignDocumentResponse>, Status> {
+        if !self.allow_local_contingency {
+            return Err(Status::permission_denied(
+                "Assinatura direta gRPC desativada (ALLOW_LOCAL_CONTINGENCY=false).",
+            ));
+        }
         let payload = request.into_inner();
         tracing::info!(
             document_number = %payload.document_number,
@@ -471,6 +530,7 @@ mod tests {
                 "1.0.0",
             )),
             Arc::new(crate::infrastructure::saft::SaftJobRegistry::new()),
+            true,
         );
 
         let server = Server::builder()
@@ -572,5 +632,50 @@ mod tests {
         assert_eq!(queued.status, "QUEUED");
         assert_eq!(queued.estimated_time, "30s");
         assert_eq!(queued.job_id.len(), 32, "jobId em formato GUID sem hífen");
+    }
+
+    #[test]
+    fn grpc_auth_interceptor_rejects_unauthenticated_and_accepts_signed_requests() {
+        let secret = "s2s-secret-with-more-than-thirty-two-bytes-length";
+        let interceptor = grpc_auth_interceptor(secret.to_string(), true);
+
+        let missing = Request::new(());
+        assert_eq!(
+            interceptor(missing).unwrap_err().code(),
+            tonic::Code::Unauthenticated
+        );
+
+        let timestamp = chrono::Utc::now().timestamp().to_string();
+        let sig = kudiba_gateway_signature::compute_signature(
+            secret,
+            &timestamp,
+            "GRPC",
+            GRPC_AUTH_PATH,
+            "",
+            b"",
+        );
+        let mut valid = Request::new(());
+        valid
+            .metadata_mut()
+            .insert("x-gateway-timestamp", timestamp.parse().unwrap());
+        valid
+            .metadata_mut()
+            .insert("x-gateway-signature", sig.parse().unwrap());
+        assert!(interceptor(valid).is_ok());
+
+        let mut perimeter = Request::new(());
+        perimeter
+            .metadata_mut()
+            .insert("x-gateway-origin", "perimeter".parse().unwrap());
+        perimeter
+            .metadata_mut()
+            .insert("x-gateway-timestamp", timestamp.parse().unwrap());
+        perimeter
+            .metadata_mut()
+            .insert("x-gateway-signature", sig.parse().unwrap());
+        assert_eq!(
+            interceptor(perimeter).unwrap_err().code(),
+            tonic::Code::PermissionDenied
+        );
     }
 }

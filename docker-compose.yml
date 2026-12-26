@@ -36,6 +36,7 @@ services:
       - RABBITMQ_PORT=5672
       - JWT_SECRET=${JWT_SECRET:-kudiba_jwt_secret_development_key_change_in_production_2026}
       - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be exported for gateway signature verification}
+      - TRUSTED_PROXY_CIDRS=${TRUSTED_PROXY_CIDRS:-172.16.0.0/12,10.0.0.0/8,127.0.0.1/32}
       - GATEWAY_READ_TIMEOUT=${GATEWAY_READ_TIMEOUT:-65}
       - GATEWAY_WRITE_TIMEOUT=${GATEWAY_WRITE_TIMEOUT:-65}
       - AGT_CONTINGENCY_MAX_DAYS=60
@@ -91,6 +92,7 @@ services:
       - DB_MAX_CONNECTIONS=20
       - RABBITMQ_URL=amqp://${RABBITMQ_DEFAULT_USER:-kudiba}:${RABBITMQ_DEFAULT_PASS:-kudiba_rabbit_pass}@rabbitmq:5672/%2f
       - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be exported for gateway signature verification}
+      - INTERNAL_S2S_SECRET=${INTERNAL_S2S_SECRET:-}
       - ENFORCE_GATEWAY_SIGNATURE=1
     depends_on:
       postgres:
@@ -116,7 +118,7 @@ services:
     environment:
       - PORT=8082
       - ENVIRONMENT=${ENVIRONMENT:-development}
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_auth
+      - DATABASE_URL=postgresql+asyncpg://kudiba_auth_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_auth
       - REDIS_URL=redis://:${REDIS_PASSWORD:-kudiba_redis_dev_pass}@gateway-redis:6379/0
       - JWT_SECRET=${JWT_SECRET:-kudiba_jwt_secret_development_key_change_in_production_2026}
       - JWT_ACCESS_EXPIRATION_MINUTES=15
@@ -199,6 +201,7 @@ services:
       - DB_MAX_CONNECTIONS=20
       - RABBITMQ_URL=amqp://${RABBITMQ_DEFAULT_USER:-kudiba}:${RABBITMQ_DEFAULT_PASS:-kudiba_rabbit_pass}@rabbitmq:5672/%2f
       - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be exported for gateway signature verification}
+      - INTERNAL_S2S_SECRET=${INTERNAL_S2S_SECRET:-}
       - ENFORCE_GATEWAY_SIGNATURE=1
     depends_on:
       postgres:
@@ -254,7 +257,7 @@ services:
     environment:
       - PORT=8086
       - ENVIRONMENT=${ENVIRONMENT:-development}
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_payroll
+      - DATABASE_URL=postgresql+asyncpg://kudiba_payroll_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_payroll
       - RABBITMQ_URL=amqp://${RABBITMQ_DEFAULT_USER:-kudiba}:${RABBITMQ_DEFAULT_PASS:-kudiba_rabbit_pass}@rabbitmq:5672/%2f
       - JWT_SECRET=${JWT_SECRET:-kudiba_jwt_secret_development_key_change_in_production_2026}
       - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be exported for gateway signature verification}
@@ -285,7 +288,7 @@ services:
     environment:
       - PORT=8087
       - ENVIRONMENT=${ENVIRONMENT:-development}
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_integrations
+      - DATABASE_URL=postgresql+asyncpg://kudiba_integrations_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_integrations
       - RABBITMQ_URL=amqp://${RABBITMQ_DEFAULT_USER:-kudiba}:${RABBITMQ_DEFAULT_PASS:-kudiba_rabbit_pass}@rabbitmq:5672/%2f
       - JWT_SECRET=${JWT_SECRET:-kudiba_jwt_secret_development_key_change_in_production_2026}
       # Chave Fernet para cifrar credenciais de integrações (em produção definir)
@@ -319,10 +322,10 @@ services:
     environment:
       - PORT=8088
       - ENVIRONMENT=${ENVIRONMENT:-development}
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_backoffice
-      - AUTH_DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_auth
-      - ACCOUNTING_DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_accounting
-      - INVOICING_DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-kudiba}:${POSTGRES_PASSWORD:-kudiba_secret_pass}@postgres:5432/kudiba_invoicing
+      - DATABASE_URL=postgresql+asyncpg://kudiba_backoffice_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_backoffice
+      - AUTH_DATABASE_URL=postgresql+asyncpg://kudiba_backoffice_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_auth
+      - ACCOUNTING_DATABASE_URL=postgresql+asyncpg://kudiba_backoffice_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_accounting
+      - INVOICING_DATABASE_URL=postgresql+asyncpg://kudiba_backoffice_app:${KUDIBA_APP_PASSWORD:-kudiba_app_secret}@postgres:5432/kudiba_invoicing
       - JWT_SECRET=${JWT_SECRET:-kudiba_jwt_secret_development_key_change_in_production_2026}
       - INTERNAL_GATEWAY_SECRET=${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET must be exported for gateway signature verification}
       - ENFORCE_GATEWAY_SIGNATURE=1

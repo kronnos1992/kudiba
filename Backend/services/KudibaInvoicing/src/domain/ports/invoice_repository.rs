@@ -67,4 +67,18 @@ pub trait InvoiceRepository: Send + Sync {
         tenant_id: Uuid,
         source_document_number: &str,
     ) -> Result<Option<Invoice>, RepositoryError>;
+
+    async fn sum_credit_notes_for_source(
+        &self,
+        session: &mut dyn DbSession,
+        tenant_id: Uuid,
+        source_document_number: &str,
+    ) -> Result<rust_decimal::Decimal, RepositoryError> {
+        let existing = self
+            .find_credit_note_for_source(session, tenant_id, source_document_number)
+            .await?;
+        Ok(existing
+            .map(|inv| inv.gross_total)
+            .unwrap_or(rust_decimal::Decimal::ZERO))
+    }
 }

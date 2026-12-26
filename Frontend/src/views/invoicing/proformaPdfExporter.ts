@@ -1,5 +1,6 @@
 import { Proforma } from '../../api/invoicing';
 import { Tenant } from '../../types/auth';
+import { escapeHtml, sanitizeImageDataUrl } from '../../utils/corporateReportExporter';
 
 const fmtKz = (val: number | null | undefined): string => {
   return (
@@ -296,21 +297,21 @@ export const exportProformaPdf = (
   <table class="header-table">
     <tr>
       <td style="width: 58%; vertical-align: top;">
-        ${tenant?.logo_data_url ? `<img src="${tenant.logo_data_url}" alt="Logo" style="max-height: 38px; max-width: 120px; object-fit: contain; margin-bottom: 4px; display: block;" />` : ''}
-        <div class="company-title">${companyName}</div>
-        ${legalName ? `<div style="font-size: 7.8pt; font-weight: 600; color: #334155;">${legalName}</div>` : ''}
+        ${sanitizeImageDataUrl(tenant?.logo_data_url) ? `<img src="${sanitizeImageDataUrl(tenant?.logo_data_url)}" alt="Logo" style="max-height: 38px; max-width: 120px; object-fit: contain; margin-bottom: 4px; display: block;" />` : ''}
+        <div class="company-title">${escapeHtml(companyName)}</div>
+        ${legalName ? `<div style="font-size: 7.8pt; font-weight: 600; color: #334155;">${escapeHtml(legalName)}</div>` : ''}
         <div class="company-sub">
-          ${addressDetail}<br/>
-          ${cityProvince}<br/>
-          NIF: <strong>${nif}</strong>${tenant?.commercial_registry ? ` &nbsp;·&nbsp; Reg. Com.: ${tenant.commercial_registry}` : ''}${tenant?.share_capital ? ` &nbsp;·&nbsp; Capital Social: ${tenant.share_capital}` : ''}<br/>
-          ${contacts ? `Contactos: ${contacts}` : ''}
+          ${escapeHtml(addressDetail)}<br/>
+          ${escapeHtml(cityProvince)}<br/>
+          NIF: <strong>${escapeHtml(nif)}</strong>${tenant?.commercial_registry ? ` &nbsp;·&nbsp; Reg. Com.: ${escapeHtml(tenant.commercial_registry)}` : ''}${tenant?.share_capital ? ` &nbsp;·&nbsp; Capital Social: ${escapeHtml(tenant.share_capital)}` : ''}<br/>
+          ${contacts ? `Contactos: ${escapeHtml(contacts)}` : ''}
         </div>
       </td>
       <td class="doc-box" style="width: 42%;">
         <div class="doc-type">FACTURA PROFORMA</div>
-        <div class="doc-number">${proforma.documentNumber}</div>
+        <div class="doc-number">${escapeHtml(proforma.documentNumber)}</div>
         <div class="company-sub" style="margin-bottom: 5px;">
-          Data de Emissão: ${new Date(proforma.createdAt).toLocaleDateString('pt-AO')}
+          Data de Emissão: ${escapeHtml(new Date(proforma.createdAt).toLocaleDateString('pt-AO'))}
         </div>
         <div>
           <span class="badge badge-proforma">PROFORMA</span>
@@ -326,14 +327,14 @@ export const exportProformaPdf = (
     <tr>
       <td class="party-box" style="border-right: none; border-top-right-radius: 0; border-bottom-right-radius: 0;">
         <div class="party-title">Exmo.(s) Sr.(s) / Adquirente</div>
-        <div class="party-name">${proforma.customerName}</div>
-        <div class="party-detail">NIF: <strong>${proforma.customerNif || 'Consumidor Final'}</strong></div>
-        ${proforma.customerAddress ? `<div class="party-detail">${proforma.customerAddress}</div>` : ''}
-        ${proforma.customerCity || proforma.customerCountry ? `<div class="party-detail">${[proforma.customerCity, proforma.customerCountry].filter(Boolean).join(' — ')}</div>` : ''}
+        <div class="party-name">${escapeHtml(proforma.customerName)}</div>
+        <div class="party-detail">NIF: <strong>${escapeHtml(proforma.customerNif || 'Consumidor Final')}</strong></div>
+        ${proforma.customerAddress ? `<div class="party-detail">${escapeHtml(proforma.customerAddress)}</div>` : ''}
+        ${proforma.customerCity || proforma.customerCountry ? `<div class="party-detail">${escapeHtml([proforma.customerCity, proforma.customerCountry].filter(Boolean).join(' — '))}</div>` : ''}
       </td>
       <td class="party-box" style="border-top-left-radius: 0; border-bottom-left-radius: 0;">
         <div class="party-title">Dados da Operação Comercial</div>
-        <div class="party-detail">Moeda: <strong>${proforma.currency || 'Kwanzas (AOA)'}</strong></div>
+        <div class="party-detail">Moeda: <strong>${escapeHtml(proforma.currency || 'Kwanzas (AOA)')}</strong></div>
         <div class="party-detail">Estado: <strong>${proforma.status === 'CONVERTED' ? 'Convertida em Factura' : proforma.status === 'CONVERTING' ? 'A Converter' : 'Aberta / Aguarda Adjudicação'}</strong></div>
         <div class="party-detail">Validade da Proposta: <strong>30 dias a contar da emissão</strong></div>
         <div class="party-detail">Condições de Pagamento: <strong>Pronto Pagamento / Transferência</strong></div>
@@ -359,9 +360,9 @@ export const exportProformaPdf = (
         return `
           <tr>
             <td class="text-center font-mono">${String(i + 1).padStart(2, '0')}</td>
-            <td class="font-mono">${line.productCode}</td>
-            <td>${line.description}</td>
-            <td class="text-center font-mono">${line.quantity}</td>
+            <td class="font-mono">${escapeHtml(line.productCode)}</td>
+            <td>${escapeHtml(line.description)}</td>
+            <td class="text-center font-mono">${escapeHtml(line.quantity)}</td>
             <td class="text-right font-mono">${fmtKz(line.unitPrice)}</td>
             <td class="text-right font-mono"><strong>${fmtKz(lineTotal)}</strong></td>
           </tr>
@@ -386,10 +387,10 @@ export const exportProformaPdf = (
           <tbody>
             ${Object.entries(vatGroups).map(([rate, g]) => `
               <tr>
-                <td>${rate}% ${Number(rate) === 0 ? '(Isento)' : ''}</td>
+                <td>${escapeHtml(rate)}% ${Number(rate) === 0 ? '(Isento)' : ''}</td>
                 <td class="text-right font-mono">${fmtKz(g.base)}</td>
                 <td class="text-right font-mono">${fmtKz(g.tax)}</td>
-                <td>${g.exemption ? `${g.exemption}` : '—'}</td>
+                <td>${g.exemption ? `${escapeHtml(g.exemption)}` : '—'}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -398,7 +399,7 @@ export const exportProformaPdf = (
         ${bankAccounts.length > 0 ? `
           <div class="iban-box">
             <strong>Coordenadas Bancárias para Liquidação (IBAN):</strong><br/>
-            ${bankAccounts.map((b) => `${b.bank_name}: ${b.iban} (${companyName})`).join('<br/>')}
+            ${bankAccounts.map((b) => `${escapeHtml(b.bank_name)}: ${escapeHtml(b.iban)} (${escapeHtml(companyName)})`).join('<br/>')}
           </div>
         ` : ''}
       </td>

@@ -255,13 +255,15 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_auth" <<-EO
 EOSQL
 
 # 8e. Papéis de aplicação sem privilégios de superutilizador ou bypass de RLS
-echo "Provisionando papéis de aplicação para os serviços Rust..."
+echo "Provisionando papéis de aplicação para todos os serviços..."
 APP_PASSWORD="${KUDIBA_APP_PASSWORD:-kudiba_app_secret}"
-while IFS=' ' read -r DB_TARGET APP_ROLE; do
-    psql -v ON_ERROR_STOP=1 \
-        --username "$POSTGRES_USER" \
-        --dbname "$DB_TARGET" \
-        -f $RUNTIME_SQL_DIR/16-row-level-security.sql
+while IFS=' ' read -r DB_TARGET APP_ROLE APPLY_RLS; do
+    if [ "$APPLY_RLS" = "rls" ]; then
+        psql -v ON_ERROR_STOP=1 \
+            --username "$POSTGRES_USER" \
+            --dbname "$DB_TARGET" \
+            -f $RUNTIME_SQL_DIR/16-row-level-security.sql
+    fi
     psql -v ON_ERROR_STOP=1 \
         --username "$POSTGRES_USER" \
         --dbname "$DB_TARGET" \
@@ -270,11 +272,35 @@ while IFS=' ' read -r DB_TARGET APP_ROLE; do
         --set=app_password="$APP_PASSWORD" \
         -f $RUNTIME_SQL_DIR/17-application-role.sql
 done <<'ROLES'
-kudiba_invoicing kudiba_invoicing_app
-kudiba_inventory kudiba_inventory_app
-kudiba_treasury kudiba_treasury_app
-kudiba_accounting kudiba_accounting_app
+kudiba_invoicing kudiba_invoicing_app rls
+kudiba_inventory kudiba_inventory_app rls
+kudiba_treasury kudiba_treasury_app rls
+kudiba_accounting kudiba_accounting_app rls
+kudiba_auth kudiba_auth_app norls
+kudiba_payroll kudiba_payroll_app norls
+kudiba_integrations kudiba_integrations_app norls
+kudiba_backoffice kudiba_backoffice_app norls
 ROLES
+
+for CROSS_DB in kudiba_auth kudiba_accounting kudiba_invoicing; do
+    psql -v ON_ERROR_STOP=1 \
+        --username "$POSTGRES_USER" \
+        --dbname "$CROSS_DB" \
+        --set=owner_role="$POSTGRES_USER" \
+        --set=app_role="kudiba_backoffice_app" \
+        --set=app_password="$APP_PASSWORD" \
+        -f $RUNTIME_SQL_DIR/17-application-role.sql
+done
+
+for BACKUP_DB in kudiba_invoicing kudiba_inventory kudiba_treasury kudiba_accounting kudiba_payroll kudiba_integrations; do
+    psql -v ON_ERROR_STOP=1 \
+        --username "$POSTGRES_USER" \
+        --dbname "$BACKUP_DB" \
+        --set=owner_role="$POSTGRES_USER" \
+        --set=app_role="kudiba_auth_app" \
+        --set=app_password="$APP_PASSWORD" \
+        -f $RUNTIME_SQL_DIR/17-application-role.sql
+done
 
 if [ -f "$SQL_DIR/34-pos-hardware.sql" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "kudiba_treasury" <<-EOSQL

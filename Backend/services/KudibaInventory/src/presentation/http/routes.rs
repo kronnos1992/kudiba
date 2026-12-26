@@ -100,6 +100,76 @@ pub async fn gateway_signature_middleware(
         .await
 }
 
+const INVENTORY_READ_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "GESTOR",
+    "GESTOR_STOCK",
+    "CONTABILISTA",
+    "ACCOUNTANT",
+    "AUDITOR",
+    "OPERADOR_CAIXA",
+    "OPERADOR_FACTURACAO",
+    "BILLING_OPERATOR",
+    "VENDEDOR",
+    "SALES",
+];
+
+const INVENTORY_WRITE_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "GESTOR",
+    "GESTOR_STOCK",
+];
+
+fn has_any_role(headers: &HeaderMap, allowed: &[&str]) -> bool {
+    headers
+        .get("X-Resolved-Roles")
+        .and_then(|v| v.to_str().ok())
+        .map(|raw| {
+            raw.split(',')
+                .map(|r| r.trim().to_uppercase())
+                .any(|r| allowed.iter().any(|a| a.eq_ignore_ascii_case(&r)))
+        })
+        .unwrap_or(false)
+}
+
+async fn inventory_rbac_middleware(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    if matches!(path, "/health" | "/ready") {
+        return next.run(req).await;
+    }
+    let is_internal_event = path.starts_with("/api/v1/inventory/events/");
+    if is_internal_event && !req.headers().contains_key("x-gateway-origin") {
+        return next.run(req).await;
+    }
+    let required = if matches!(
+        *req.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) {
+        INVENTORY_READ_ROLES
+    } else {
+        INVENTORY_WRITE_ROLES
+    };
+    if !has_any_role(req.headers(), required) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ProblemDetail::new(
+                StatusCode::FORBIDDEN,
+                "Acesso Negado",
+                "Permissões insuficientes para esta operação de inventário.",
+                "INSUFFICIENT_ROLE",
+            )),
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 fn map_domain_error(err: InventoryError) -> (StatusCode, Json<ProblemDetail>) {
     match err {
         InventoryError::InvalidTaxId(msg) => (
@@ -1137,11 +1207,18 @@ async fn process_invoice_issued_handler(
     headers: HeaderMap,
     Json(payload): Json<InvoiceIssuedPayload>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ProblemDetail>)> {
-    let tenant_id = headers
-        .get("X-Resolved-Tenant-ID")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .unwrap_or(payload.tenant_id);
+    let tenant_id = extract_tenant_id(&headers)?;
+    if payload.tenant_id != tenant_id {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(ProblemDetail::new(
+                StatusCode::FORBIDDEN,
+                "Tenant Divergente",
+                "O tenant_id do evento não corresponde ao contexto autenticado.",
+                "TENANT_MISMATCH",
+            )),
+        ));
+    }
     let user_id = extract_user_id(&headers);
 
     let (actor_id, actor_name, ip) = extract_actor_info(&headers);
@@ -1767,6 +1844,7 @@ pub fn create_router(state: AppState) -> Router {
             "/api/v1/inventory/logistics/documents/{id}/cancel",
             post(cancel_logistics_document_handler),
         )
+        .layer(axum::middleware::from_fn(inventory_rbac_middleware))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             gateway_signature_middleware,

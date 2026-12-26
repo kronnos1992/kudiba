@@ -32,10 +32,12 @@ import { useTableSort } from '../../hooks/useTableSort';
 import {
   buildCompanyReportMeta,
   CorporateReportDocument,
+  escapeHtml,
   exportCorporateReportCsv,
   exportCorporateReportExcel,
   exportCorporateReportPdf,
   fmtReportKz,
+  sanitizeImageDataUrl,
 } from '../../utils/corporateReportExporter';
 import {
   treasuryApi,
@@ -400,10 +402,10 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
       .map(
         (m) => `
         <tr>
-          <td style="padding: 4px 0;">${new Date(m.created_at).toLocaleTimeString('pt-AO')}</td>
-          <td style="padding: 4px 0; font-weight: bold;">${m.movement_type}</td>
-          <td style="padding: 4px 0;">${m.reason}</td>
-          <td style="padding: 4px 0; text-align: right; font-weight: bold;">${Number(m.amount).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} Kz</td>
+          <td style="padding: 4px 0;">${escapeHtml(new Date(m.created_at).toLocaleTimeString('pt-AO'))}</td>
+          <td style="padding: 4px 0; font-weight: bold;">${escapeHtml(m.movement_type)}</td>
+          <td style="padding: 4px 0;">${escapeHtml(m.reason)}</td>
+          <td style="padding: 4px 0; text-align: right; font-weight: bold;">${escapeHtml(Number(m.amount).toLocaleString('pt-AO', { minimumFractionDigits: 2 }))} Kz</td>
         </tr>`
       )
       .join('');
@@ -414,11 +416,12 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
       new Date().toLocaleDateString('pt-AO'),
       'Controlo de Sessão de Caixa (Fecho X / Z)'
     );
+    const safeLogoUrl = sanitizeImageDataUrl(companyMeta.logoDataUrl);
 
     printWindow.document.write(`
       <html>
         <head>
-          <title>Relatório de Sessão - ${sessionReport.register_code}</title>
+          <title>Relatório de Sessão - ${escapeHtml(sessionReport.register_code)}</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace, sans-serif; font-size: 11px; margin: 0; padding: 16px; color: #000; width: 320px; }
             .header { text-align: center; border-bottom: 1px dashed #444; padding-bottom: 8px; margin-bottom: 10px; }
@@ -438,14 +441,14 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
         <body>
           <div class="header">
             ${
-              companyMeta.logoDataUrl
-                ? `<div style="margin-bottom:6px;"><img src="${companyMeta.logoDataUrl}" alt="Logo" style="max-height:44px; max-width:120px; object-fit:contain;" /></div>`
+              safeLogoUrl
+                ? `<div style="margin-bottom:6px;"><img src="${safeLogoUrl}" alt="Logo" style="max-height:44px; max-width:120px; object-fit:contain;" /></div>`
                 : ''
             }
-            <p class="title">${companyMeta.companyName}</p>
-            <p class="meta">NIF: <strong>${companyMeta.nif}</strong> · Moeda: <strong>${companyMeta.currency || 'AOA'}</strong> · Filial: ${activeBranch?.name || 'Sede Principal'}</p>
+            <p class="title">${escapeHtml(companyMeta.companyName)}</p>
+            <p class="meta">NIF: <strong>${escapeHtml(companyMeta.nif)}</strong> · Moeda: <strong>${escapeHtml(companyMeta.currency || 'AOA')}</strong> · Filial: ${escapeHtml(activeBranch?.name || 'Sede Principal')}</p>
             <p class="meta" style="margin-top:4px; font-weight:bold;">RELATÓRIO DE SESSÃO DE CAIXA / FECHO X</p>
-            <p class="meta">Posto: <strong>${sessionReport.register_code} — ${sessionReport.register_name}</strong></p>
+            <p class="meta">Posto: <strong>${escapeHtml(sessionReport.register_code)} — ${escapeHtml(sessionReport.register_name)}</strong></p>
             <p class="meta">Data/Hora: ${new Date().toLocaleString('pt-AO')}</p>
           </div>
 
