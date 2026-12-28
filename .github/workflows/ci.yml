@@ -206,7 +206,7 @@ jobs:
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          cargo-lock: Backend/Cargo.lock
+          working-directory: Backend
 
       - name: Setup Python
         uses: actions/setup-python@v5
