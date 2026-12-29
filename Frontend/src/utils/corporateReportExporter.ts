@@ -211,12 +211,24 @@ export const escapeHtml = (raw: string | number | null | undefined): string => {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+export const sanitizeImageDataUrl = (raw: string | null | undefined): string | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return SAFE_IMAGE_DATA_URL_RE.test(trimmed) ? trimmed : null;
 };
 
 const escapeCsvCell = (raw: string | number | null | undefined): string => {
   if (raw === null || raw === undefined) return '';
-  const str = String(raw).replace(/\r?\n/g, ' ').trim();
+  let str = String(raw).replace(/\r?\n/g, ' ').trim();
+  if (typeof raw !== 'number' && /^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (str.includes(';') || str.includes('"')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -618,8 +630,9 @@ export const exportCorporateReportPdf = (doc: CorporateReportDocument) => {
     .map((w) => w[0]?.toUpperCase() || '')
     .join('');
 
-  const logoHtml = doc.meta.logoDataUrl
-    ? `<img src="${doc.meta.logoDataUrl}" alt="Logotipo" class="company-logo" />`
+  const safeLogoUrl = sanitizeImageDataUrl(doc.meta.logoDataUrl);
+  const logoHtml = safeLogoUrl
+    ? `<img src="${safeLogoUrl}" alt="Logotipo" class="company-logo" />`
     : `<div class="company-monogram">${escapeHtml(initials || 'KD')}</div>`;
 
   const kpisHtml =

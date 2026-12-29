@@ -57,15 +57,17 @@ class PayslipPdfExporter:
             leading=12,
         )
 
+        from xml.sax.saxutils import escape as xml_escape
+
         story = [
             Paragraph("RECIBO DE VENCIMENTO", title_style),
-            Paragraph(company_name, company_style),
-            Paragraph(f"NIF: {company_nif}", company_style),
+            Paragraph(xml_escape(str(company_name or "")), company_style),
+            Paragraph(f"NIF: {xml_escape(str(company_nif or ''))}", company_style),
             Spacer(1, 4 * mm),
-            Paragraph(f"<b>Período:</b> {period.title} ({period.month:02d}/{period.year})", info_style),
-            Paragraph(f"<b>Colaborador:</b> {employee.full_name} ({employee.code})", info_style),
-            Paragraph(f"<b>NIF:</b> {employee.nif} &nbsp;&nbsp; <b>BI:</b> {employee.identity_card_number}", info_style),
-            Paragraph(f"<b>IBAN:</b> {employee.iban}", info_style),
+            Paragraph(f"<b>Período:</b> {xml_escape(str(period.title or ''))} ({period.month:02d}/{period.year})", info_style),
+            Paragraph(f"<b>Colaborador:</b> {xml_escape(str(employee.full_name or ''))} ({xml_escape(str(employee.code or ''))})", info_style),
+            Paragraph(f"<b>NIF:</b> {xml_escape(str(employee.nif or ''))} &nbsp;&nbsp; <b>BI:</b> {xml_escape(str(employee.identity_card_number or ''))}", info_style),
+            Paragraph(f"<b>IBAN:</b> {xml_escape(str(employee.iban or ''))}", info_style),
             Paragraph(f"<b>Dias Trabalhados:</b> {payslip.days_worked}", info_style),
             Spacer(1, 4 * mm),
         ]

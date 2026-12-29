@@ -6,17 +6,18 @@ on:
     paths:
       - 'Backend/**'
       - 'Frontend/**'
+      - 'deploy/**'
+      - 'docker-compose*.yml'
+      - '.gitleaks.toml'
+      - '.env*'
       - 'scripts/test-e2e-flow.py'
       - 'proto/**'
       - '.github/workflows/ci.yml'
   pull_request:
     branches: [ main, master, develop, 'gateway/**', 'auth/**', 'invoicing/**', 'inventory/**', 'treasury/**', 'accounting/**', 'payroll/**' ]
-    paths:
-      - 'Backend/**'
-      - 'Frontend/**'
-      - 'scripts/test-e2e-flow.py'
-      - 'proto/**'
-      - '.github/workflows/ci.yml'
+
+permissions:
+  contents: read
 
 jobs:
   frontend-build:
@@ -198,16 +199,15 @@ jobs:
           cache: npm
           cache-dependency-path: Frontend/package-lock.json
 
-      - name: Frontend npm audit (high/critical)
-        continue-on-error: true
-        run: npm --prefix Frontend audit --omit=dev --audit-level=high
+      - name: Frontend npm audit (critical)
+        run: npm --prefix Frontend audit --omit=dev --audit-level=critical
 
       - name: Rust cargo-audit
         continue-on-error: true
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          cargo-lock: Backend/Cargo.lock
+          working-directory: Backend
 
       - name: Setup Python
         uses: actions/setup-python@v5

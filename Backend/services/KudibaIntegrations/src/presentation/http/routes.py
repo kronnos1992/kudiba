@@ -23,8 +23,8 @@ from src.presentation.http.dependencies import get_app_state, get_current_tenant
 
 
 def extract_actor(request: Request) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-    actor_id = request.headers.get("X-User-ID")
-    actor_name = request.headers.get("X-User-Name")
+    actor_id = request.headers.get("X-Resolved-User-ID") or request.headers.get("X-User-ID")
+    actor_name = request.headers.get("X-Resolved-User-Name") or request.headers.get("X-User-Name")
     ip_addr = request.headers.get("X-Forwarded-For")
     if ip_addr:
         ip_addr = ip_addr.split(",")[0].strip()
@@ -329,7 +329,7 @@ def create_integrations_router() -> APIRouter:
             entity_id=str(run.id),
             document_reference=f"RUN-{run.id}",
             request=request,
-            details={"status": status_val, "webhook_key": webhook_key},
+            details={"status": status_val},
         )
         return WebhookAcceptedResponse(
             accepted=run.status != "FAILED",

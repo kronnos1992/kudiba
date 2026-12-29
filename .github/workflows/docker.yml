@@ -5,6 +5,7 @@ on:
     branches: [ main, master, develop, 'gateway/**', 'auth/**', 'invoicing/**', 'inventory/**', 'treasury/**', 'accounting/**', 'payroll/**', 'frontend/**' ]
     paths:
       - 'docker-compose.yml'
+      - 'docker-compose.prod.yml'
       - 'Backend/**'
       - 'Frontend/**'
       - 'proto/**'
@@ -13,27 +14,30 @@ on:
     branches: [ main, master, develop, 'gateway/**', 'auth/**', 'invoicing/**', 'inventory/**', 'treasury/**', 'accounting/**', 'payroll/**', 'frontend/**' ]
     paths:
       - 'docker-compose.yml'
+      - 'docker-compose.prod.yml'
       - 'Backend/**'
       - 'Frontend/**'
       - 'proto/**'
       - '.github/workflows/docker.yml'
 
-env:
-  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-  POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-  POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-  KUDIBA_APP_PASSWORD: ${{ secrets.KUDIBA_APP_PASSWORD }}
-  JWT_SECRET: ${{ secrets.JWT_SECRET }}
-  INTERNAL_GATEWAY_SECRET: ${{ secrets.INTERNAL_GATEWAY_SECRET }}
-  RABBITMQ_DEFAULT_USER: ${{ secrets.RABBITMQ_DEFAULT_USER }}
-  RABBITMQ_DEFAULT_PASS: ${{ secrets.RABBITMQ_DEFAULT_PASS }}
-  AGT_RSA_PRIVATE_KEY_PEM: ${{ secrets.AGT_RSA_PRIVATE_KEY_PEM }}
-  INTEGRATION_ENCRYPTION_KEY: ${{ secrets.INTEGRATION_ENCRYPTION_KEY }}
+permissions:
+  contents: read
 
 jobs:
   validate-docker:
     name: Validate Docker Compose Configuration
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: kudiba
+      POSTGRES_USER: kudiba
+      POSTGRES_PASSWORD: CHANGE_ME_CI_POSTGRES_PASSWORD
+      KUDIBA_APP_PASSWORD: CHANGE_ME_CI_APP_PASSWORD
+      JWT_SECRET: CHANGE_ME_CI_JWT_SECRET_32_BYTES_MIN
+      INTERNAL_GATEWAY_SECRET: CHANGE_ME_CI_GATEWAY_SECRET_32_BYTES
+      INTERNAL_S2S_SECRET: CHANGE_ME_CI_S2S_SECRET_32_BYTES_MIN
+      RABBITMQ_DEFAULT_USER: kudiba
+      RABBITMQ_DEFAULT_PASS: CHANGE_ME_CI_RABBITMQ_PASSWORD
+      INTEGRATION_ENCRYPTION_KEY: CHANGE_ME_CI_INTEGRATION_ENC_KEY_32B
 
     steps:
       - name: Checkout repository

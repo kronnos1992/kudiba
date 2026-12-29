@@ -11,13 +11,39 @@ MAX_SIGNATURE_AGE_SECS = 300
 MAX_SIGNATURE_BODY_BYTES = 10 * 1024 * 1024
 
 
+IDENTITY_HEADERS = (
+    b"x-resolved-tenant-id",
+    b"x-resolved-user-id",
+    b"x-resolved-roles",
+    b"x-resolved-branch-id",
+)
+
+
+def extract_identity_binding(raw_headers) -> tuple[str | None, bool]:
+    values = []
+    for target in IDENTITY_HEADERS:
+        matches = [v.decode("latin-1").strip() for k, v in raw_headers if k.lower() == target]
+        if len(matches) > 1:
+            return None, True
+        values.append(matches[0] if matches else "")
+    if not any(values):
+        return None, False
+    return "|".join(values), False
+
+
 def canonical_request(
-    timestamp: str, method: str, raw_path: bytes, query_string: bytes, body: bytes
+    timestamp: str,
+    method: str,
+    raw_path: bytes,
+    query_string: bytes,
+    body: bytes,
+    identity: str | None = None,
 ) -> str:
     path = bytes(raw_path).split(b"?", 1)[0].decode("latin-1")
     query = bytes(query_string).decode("latin-1")
     digest = hashlib.sha256(body).hexdigest()
-    return f"{timestamp}:{method}:{path}:{query}:{digest}"
+    base = f"{timestamp}:{method}:{path}:{query}:{digest}"
+    return f"{base}:{identity}" if identity else base
 
 
 async def verify_internal_gateway_signature(
@@ -36,6 +62,13 @@ async def verify_internal_gateway_signature(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Assinatura perimétrica do Gateway duplicada.",
             )
+
+    identity, duplicated = extract_identity_binding(raw_headers)
+    if duplicated:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Cabeçalhos de identidade perimétricos duplicados.",
+        )
 
     if not x_gateway_signature or not x_gateway_timestamp:
         raise HTTPException(
@@ -70,6 +103,7 @@ async def verify_internal_gateway_signature(
         request.scope.get("raw_path") or request.url.path.encode("latin-1"),
         request.scope.get("query_string", b""),
         body,
+        identity,
     )
     expected = hmac.new(
         settings.internal_gateway_secret.encode("utf-8"),
@@ -84,10 +118,34 @@ async def verify_internal_gateway_signature(
         )
 
 
+PAYROLL_READ_ROLES = frozenset(
+    {
+        "ADMIN",
+        "ADMINISTRADOR",
+        "SYSADMIN",
+        "SUPER_ADMIN",
+        "GESTOR_RH",
+        "GESTOR",
+        "CONTABILISTA",
+        "AUDITOR",
+    }
+)
+PAYROLL_WRITE_ROLES = frozenset(
+    {"ADMIN", "ADMINISTRADOR", "SYSADMIN", "SUPER_ADMIN", "GESTOR_RH", "GESTOR"}
+)
+
+
+def _extract_roles(raw_roles: str | None) -> set[str]:
+    if not raw_roles:
+        return set()
+    return {role.strip().upper() for role in raw_roles.split(",") if role.strip()}
+
+
 async def get_current_tenant_id(
     request: Request,
     x_resolved_tenant_id: str | None = Header(None, alias="X-Resolved-Tenant-ID"),
     x_tenant_id: str | None = Header(None, alias="X-Tenant-ID"),
+    x_resolved_roles: str | None = Header(None, alias="X-Resolved-Roles"),
     x_gateway_signature: str | None = Header(None, alias="X-Gateway-Signature"),
     x_gateway_timestamp: str | None = Header(None, alias="X-Gateway-Timestamp"),
 ) -> UUID:
@@ -101,12 +159,25 @@ async def get_current_tenant_id(
             detail="Header 'X-Resolved-Tenant-ID' ou 'X-Tenant-ID' é obrigatório.",
         )
     try:
-        return UUID(raw_id)
+        tenant_id = UUID(raw_id)
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Identificador de organização (tenant_id) inválido.",
         )
+
+    roles = _extract_roles(x_resolved_roles)
+    required = (
+        PAYROLL_READ_ROLES
+        if request.method in ("GET", "HEAD", "OPTIONS")
+        else PAYROLL_WRITE_ROLES
+    )
+    if not (roles & required):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Permissões insuficientes para aceder ao módulo de recursos humanos e folha salarial.",
+        )
+    return tenant_id
 
 
 def get_app_state(request: Request):

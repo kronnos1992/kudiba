@@ -5,17 +5,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEVELOPMENT_INTERNAL_GATEWAY_SECRET = "kudiba_internal_gateway_secret_development_key_change_in_production_2026"
 _DEVELOPMENT_DATABASE_URL = "postgresql+asyncpg://kudiba:kudiba_secret_pass@localhost:5432/kudiba_payroll"
+_DEVELOPMENT_JWT_SECRET = "kudiba_jwt_secret_development_key_change_in_production_2026"
+_DEVELOPMENT_RABBITMQ_URL = "amqp://kudiba:kudiba_rabbit_pass@localhost:5672/%2f"
 
 
 class Settings(BaseSettings):
     port: int = 8086
     environment: str = "development"
     database_url: str = _DEVELOPMENT_DATABASE_URL
-    rabbitmq_url: Optional[str] = "amqp://kudiba:kudiba_rabbit_pass@localhost:5672/%2f"
+    rabbitmq_url: Optional[str] = _DEVELOPMENT_RABBITMQ_URL
     event_exchange: str = "fiscal.events"
     attendance_queue: str = "kudiba.payroll.attendance"
     attendance_consumer_enabled: bool = True
-    jwt_secret: str = "kudiba_jwt_secret_development_key_change_in_production_2026"
+    jwt_secret: str = _DEVELOPMENT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     internal_gateway_secret: str = _DEVELOPMENT_INTERNAL_GATEWAY_SECRET
     enforce_gateway_signature: bool = True
@@ -37,6 +39,18 @@ class Settings(BaseSettings):
             raise ValueError(
                 "INTERNAL_GATEWAY_SECRET must be an explicit, non-default secret of at least 32 bytes."
             )
+        if is_production:
+            if (
+                self.jwt_secret == _DEVELOPMENT_JWT_SECRET
+                or len(self.jwt_secret.encode("utf-8")) < 32
+            ):
+                raise ValueError(
+                    "JWT_SECRET must be an explicit, non-default secret of at least 32 bytes in production."
+                )
+            if self.database_url == _DEVELOPMENT_DATABASE_URL:
+                raise ValueError("DATABASE_URL must be explicitly configured in production.")
+            if self.rabbitmq_url == _DEVELOPMENT_RABBITMQ_URL:
+                raise ValueError("RABBITMQ_URL must be explicitly configured in production.")
         return self
 
     @property

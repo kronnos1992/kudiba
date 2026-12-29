@@ -57,8 +57,8 @@ def _get_val(obj, key, default=None):
 
 
 def extract_actor(request: Request) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-    actor_id = request.headers.get("X-User-ID")
-    actor_name = request.headers.get("X-User-Name")
+    actor_id = request.headers.get("X-Resolved-User-ID") or request.headers.get("X-User-ID")
+    actor_name = request.headers.get("X-Resolved-User-Name") or request.headers.get("X-User-Name")
     ip_addr = request.headers.get("X-Forwarded-For")
     if ip_addr:
         ip_addr = ip_addr.split(",")[0].strip()
@@ -178,9 +178,9 @@ def create_payroll_router() -> APIRouter:
             action="ADMISSAO_COLABORADOR",
             entity_type="EMPLOYEE",
             entity_id=str(res.id),
-            document_reference=res.employee_number,
+            document_reference=res.code,
             request=request,
-            details={"name": f"{res.first_name} {res.last_name}", "nif": res.nif},
+            details={"name": res.full_name, "nif": res.nif},
         )
         return res
 
@@ -215,9 +215,9 @@ def create_payroll_router() -> APIRouter:
             action="ATUALIZACAO_COLABORADOR",
             entity_type="EMPLOYEE",
             entity_id=str(employee_id),
-            document_reference=res.employee_number,
+            document_reference=res.code,
             request=request,
-            details={"name": f"{res.first_name} {res.last_name}"},
+            details={"name": res.full_name},
         )
         return res
 
@@ -237,9 +237,9 @@ def create_payroll_router() -> APIRouter:
             action="DEMISSAO_COLABORADOR",
             entity_type="EMPLOYEE",
             entity_id=str(employee_id),
-            document_reference=res.employee_number,
+            document_reference=res.code,
             request=request,
-            details={"reason": req.reason},
+            details={"termination_date": str(req.termination_date)},
         )
         return res
 

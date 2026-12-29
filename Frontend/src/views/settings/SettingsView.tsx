@@ -41,6 +41,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { authApi, TenantMember, InviteMemberPayload, RoleCatalogItem } from '../../api/auth';
 import { TenantBankAccount } from '../../types/auth';
 import { invoicingApi } from '../../api/invoicing';
+import { treasuryApi } from '../../api/treasury';
 import { toast } from '../../stores/toastStore';
 import { RolesManager } from './RolesManager';
 import { BackupManager } from './BackupManager';
@@ -504,6 +505,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding, in
         // Sincronização secundária silenciosa
       }
 
+      try {
+        await treasuryApi.syncBankAccountsFromTenant(cleanedBanks);
+        queryClient.invalidateQueries({ queryKey: ['treasury_bank_accounts'] });
+      } catch {
+        // Sincronização secundária silenciosa
+      }
       updateActiveTenantSettings({
         ...saved,
         onboarding_completed: true,

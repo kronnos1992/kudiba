@@ -91,6 +91,8 @@ pub struct Config {
     pub service_version: &'static str,
     /// Segredo partilhado para validação da assinatura perimétrica do Gateway
     pub internal_gateway_secret: String,
+    /// Segredo dedicado para chamadas internas serviço-a-serviço (S2S / gRPC)
+    pub internal_s2s_secret: String,
     /// Se ativado, rejeita requisições sem assinatura perimétrica válida do Gateway
     pub enforce_gateway_signature: bool,
     /// CONTINGENCY_LOCAL só pode ser ativado após parecer jurídico AGT e seed assinado
@@ -194,7 +196,8 @@ impl Config {
             environment: environment.clone(),
             service_version: env!("CARGO_PKG_VERSION"),
             internal_gateway_secret: read_internal_gateway_secret(&environment),
-            enforce_gateway_signature: read_enforce_gateway_signature(),
+            internal_s2s_secret: read_internal_s2s_secret(&environment),
+            enforce_gateway_signature: read_enforce_gateway_signature(&environment),
             allow_local_contingency: env::var("ALLOW_LOCAL_CONTINGENCY")
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false),
@@ -271,7 +274,7 @@ fn read_internal_gateway_secret(environment: &str) -> String {
         .unwrap_or_else(|_| DEVELOPMENT_INTERNAL_GATEWAY_SECRET.to_string());
     let is_production =
         environment.eq_ignore_ascii_case("production") || environment.eq_ignore_ascii_case("prod");
-    if (is_production || read_enforce_gateway_signature())
+    if (is_production || read_enforce_gateway_signature(environment))
         && (secret == DEVELOPMENT_INTERNAL_GATEWAY_SECRET || secret.len() < 32)
     {
         panic!("INTERNAL_GATEWAY_SECRET must be an explicit, non-default secret when signature enforcement is on or in production.");
@@ -279,10 +282,32 @@ fn read_internal_gateway_secret(environment: &str) -> String {
     secret
 }
 
-fn read_enforce_gateway_signature() -> bool {
-    env::var("ENFORCE_GATEWAY_SIGNATURE")
+fn read_internal_s2s_secret(environment: &str) -> String {
+    let fallback = read_internal_gateway_secret(environment);
+    let secret = env::var("INTERNAL_S2S_SECRET")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(fallback);
+    let is_production =
+        environment.eq_ignore_ascii_case("production") || environment.eq_ignore_ascii_case("prod");
+    if (is_production || read_enforce_gateway_signature(environment))
+        && (secret == DEVELOPMENT_INTERNAL_GATEWAY_SECRET || secret.len() < 32)
+    {
+        panic!("INTERNAL_S2S_SECRET must be an explicit, non-default secret of at least 32 bytes when signature enforcement is on or in production.");
+    }
+    secret
+}
+
+fn read_enforce_gateway_signature(environment: &str) -> bool {
+    let is_production =
+        environment.eq_ignore_ascii_case("production") || environment.eq_ignore_ascii_case("prod");
+    let enforced = env::var("ENFORCE_GATEWAY_SIGNATURE")
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        .unwrap_or(false)
+        .unwrap_or(is_production);
+    if is_production && !enforced {
+        panic!("ENFORCE_GATEWAY_SIGNATURE cannot be disabled in production.");
+    }
+    enforced
 }
 
 fn read_port(variable: &str, default: u16) -> u16 {

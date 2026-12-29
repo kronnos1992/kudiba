@@ -26,12 +26,11 @@ export const SessionIdleWatcher: React.FC = () => {
     let lastResetAt = 0;
 
     const endSession = () => {
-      const { refreshToken, logout } = useAuthStore.getState();
-      if (refreshToken) {
-        void authApi.logout(refreshToken);
-      }
-      queryClient.clear();
-      logout('idle');
+      const { logout } = useAuthStore.getState();
+      void authApi.logout().finally(() => {
+        queryClient.clear();
+        logout('idle');
+      });
     };
 
     const onActivity = () => {

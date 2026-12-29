@@ -178,6 +178,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         app_state.validate_series.clone(),
         app_state.export_saft.clone(),
         app_state.saft_jobs.clone(),
+        config.allow_local_contingency,
+    );
+    let grpc_interceptor = crate::presentation::grpc::grpc_auth_interceptor(
+        config.internal_s2s_secret.clone(),
+        config.enforce_gateway_signature || config.is_production(),
     );
 
     tokio::spawn(async move {
@@ -186,7 +191,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             grpc_addr
         );
         let result = Server::builder()
-            .add_service(FiscalEngineServiceServer::new(grpc_service))
+            .add_service(FiscalEngineServiceServer::with_interceptor(
+                grpc_service,
+                grpc_interceptor,
+            ))
             .serve_with_shutdown(grpc_addr, shutdown_signal())
             .await;
 

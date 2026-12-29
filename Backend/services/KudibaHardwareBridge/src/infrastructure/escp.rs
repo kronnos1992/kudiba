@@ -43,7 +43,18 @@ pub fn select_code_page(profile: &EscPosProfile) -> Vec<u8> {
     }
 }
 
+fn strip_control_chars(text: &str) -> String {
+    text.chars()
+        .filter(|&c| {
+            let code = c as u32;
+            !(code < 0x20 || code == 0x7F)
+        })
+        .collect()
+}
+
 pub fn encode_text(text: &str, profile: &EscPosProfile) -> Vec<u8> {
+    let sanitized = strip_control_chars(text);
+    let text = sanitized.as_str();
     match profile.code_page {
         CodePage::Cp850 | CodePage::Cp1252 => text
             .chars()

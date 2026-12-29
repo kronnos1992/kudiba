@@ -140,8 +140,12 @@ class _InMemoryRefreshRepo:
     async def save(self, token):
         self.saved.append(token)
 
-    async def revoke_all_for_user(self, user_id: uuid.UUID):
+    async def revoke_user_tokens(self, user_id: uuid.UUID):
         self.revoked_users.append(user_id)
+        return 1
+
+    async def revoke_all_for_user(self, user_id: uuid.UUID):
+        return await self.revoke_user_tokens(user_id)
 
 
 class _InMemoryAuditRepo:

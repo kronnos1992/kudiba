@@ -553,4 +553,21 @@ impl InvoiceRepository for PgInvoiceRepository {
             None => Ok(None),
         }
     }
+
+    async fn sum_credit_notes_for_source(
+        &self,
+        session: &mut dyn DbSession,
+        tenant_id: Uuid,
+        source_document_number: &str,
+    ) -> Result<rust_decimal::Decimal, RepositoryError> {
+        let total: rust_decimal::Decimal = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(gross_total), 0) FROM kudiba_core.invoices \
+             WHERE tenant_id = $1 AND document_type = 'NC' AND source_document_number = $2",
+        )
+        .bind(tenant_id)
+        .bind(source_document_number)
+        .fetch_one(&mut *session.connection())
+        .await?;
+        Ok(total)
+    }
 }

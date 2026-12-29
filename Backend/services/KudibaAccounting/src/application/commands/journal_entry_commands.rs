@@ -290,6 +290,17 @@ impl UpdateEntryHandler {
             ));
         }
 
+        if entry
+            .source_service
+            .as_deref()
+            .is_some_and(|src| !src.eq_ignore_ascii_case("manual"))
+        {
+            return Err(DomainError::ValidationError(
+                "Lançamentos gerados automaticamente por documentos fiscais ou outros módulos são imutáveis; utilize um estorno."
+                    .to_string(),
+            ));
+        }
+
         let fiscal_year = self
             .year_repo
             .find_by_id(tenant_id, entry.fiscal_year_id)
@@ -301,6 +312,20 @@ impl UpdateEntryHandler {
         if fiscal_year.status != FiscalYearStatus::Open {
             return Err(DomainError::InvalidFiscalYear(
                 "Não é permitido editar lançamentos num exercício fiscal fechado".to_string(),
+            ));
+        }
+
+        if !(1..=14).contains(&req.period) {
+            return Err(DomainError::ValidationError(
+                "O período contabilístico deve estar entre 1 e 14".to_string(),
+            ));
+        }
+
+        if req.transaction_date < fiscal_year.start_date
+            || req.transaction_date > fiscal_year.end_date
+        {
+            return Err(DomainError::ValidationError(
+                "A data do lançamento deve pertencer ao intervalo do exercício fiscal".to_string(),
             ));
         }
 

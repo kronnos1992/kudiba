@@ -199,6 +199,20 @@ impl CredentialStore {
         credential_epoch: i64,
         label: &str,
     ) -> Result<String, DeviceError> {
+        if self.fixed {
+            return Err(DeviceError::FixedToken);
+        }
+        if self
+            .credential
+            .read()
+            .map_err(|_| DeviceError::Busy("credencial".to_string()))?
+            .is_some()
+        {
+            return Err(DeviceError::Busy(
+                "agente já emparelhado; revogue a credencial atual antes de re-emparelhar"
+                    .to_string(),
+            ));
+        }
         if !is_lowercase_hex_64(token) {
             return Err(DeviceError::InvalidProfile(
                 "token local devolvido pelo cloud é inválido".to_string(),
@@ -316,6 +330,16 @@ impl CredentialStore {
         }
         if self.credential.read().unwrap().is_some() {
             return Err(DeviceError::Busy("agente já emparelhado".to_string()));
+        }
+        {
+            let mut pairing = self
+                .pairing
+                .write()
+                .map_err(|_| DeviceError::Busy("emparelhamento".to_string()))?;
+            self.normalize(&mut pairing);
+            if matches!(*pairing, PairingState::LockedUntil(_)) {
+                return Err(DeviceError::PairingLocked);
+            }
         }
         Ok(self.issue_challenge())
     }

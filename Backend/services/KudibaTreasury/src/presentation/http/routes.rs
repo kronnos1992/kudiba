@@ -875,9 +875,20 @@ pub async fn internal_record_cash_movement_handler(
                 )),
             )
         })?;
+    if parts.headers.contains_key("x-gateway-origin") {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(ProblemDetail::new(
+                StatusCode::FORBIDDEN,
+                "Acesso Externo Negado",
+                "Rotas internas de tesouraria não aceitam chamadas encaminhadas pelo perímetro do Gateway.",
+                "INTERNAL_ROUTE_FORBIDDEN",
+            )),
+        ));
+    }
     verify_internal_signature(
         &parts.headers,
-        &state.config.internal_gateway_secret,
+        &state.config.internal_s2s_secret,
         "POST",
         path,
         parts.uri.query().unwrap_or(""),
@@ -928,11 +939,22 @@ pub async fn list_session_movements_handler(
 // Bank Accounts Handlers
 // -----------------------------------------------------------------------------
 
+const TREASURY_FINANCE_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "GESTOR",
+    "CONTABILISTA",
+    "TESOUREIRO",
+];
+
 pub async fn create_bank_account_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(payload): Json<CreateBankAccountRequest>,
 ) -> Result<(StatusCode, Json<BankAccountResponse>), (StatusCode, Json<ProblemDetail>)> {
+    require_roles(&headers, TREASURY_FINANCE_ROLES)?;
     let tenant_id = extract_tenant_id(&headers)?;
     let account = state
         .create_bank_account_cmd
@@ -1144,6 +1166,7 @@ pub async fn create_payable_handler(
     headers: HeaderMap,
     Json(payload): Json<CreatePayableRequest>,
 ) -> Result<(StatusCode, Json<InvoicePayableResponse>), (StatusCode, Json<ProblemDetail>)> {
+    require_roles(&headers, TREASURY_FINANCE_ROLES)?;
     let tenant_id = extract_tenant_id(&headers)?;
     let user_id = extract_user_id(&headers)?;
     let payable = state
@@ -1161,6 +1184,7 @@ pub async fn settle_payable_handler(
     Path(id): Path<Uuid>,
     Json(payload): Json<SettlePayableRequest>,
 ) -> Result<(StatusCode, Json<PayableSettlementResponse>), (StatusCode, Json<ProblemDetail>)> {
+    require_roles(&headers, TREASURY_FINANCE_ROLES)?;
     let tenant_id = extract_tenant_id(&headers)?;
     let user_id = extract_user_id(&headers)?;
     let settlement = state
@@ -1210,6 +1234,7 @@ pub async fn execute_transfer_handler(
     headers: HeaderMap,
     Json(payload): Json<CreateCashTransferRequest>,
 ) -> Result<(StatusCode, Json<CashTransferResponse>), (StatusCode, Json<ProblemDetail>)> {
+    require_roles(&headers, TREASURY_FINANCE_ROLES)?;
     let tenant_id = extract_tenant_id(&headers)?;
     let user_id = extract_user_id(&headers)?;
     let transfer = state
@@ -1246,6 +1271,7 @@ pub async fn create_bank_statement_handler(
     Path(bank_id): Path<Uuid>,
     Json(mut payload): Json<CreateBankStatementRequest>,
 ) -> Result<(StatusCode, Json<BankStatementResponse>), (StatusCode, Json<ProblemDetail>)> {
+    require_roles(&headers, TREASURY_FINANCE_ROLES)?;
     let tenant_id = extract_tenant_id(&headers)?;
     payload.bank_account_id = bank_id;
     let statement = state
@@ -1278,6 +1304,7 @@ pub async fn add_statement_line_handler(
     Path(statement_id): Path<Uuid>,
     Json(payload): Json<CreateBankStatementLineRequest>,
 ) -> Result<(StatusCode, Json<BankStatementLineResponse>), (StatusCode, Json<ProblemDetail>)> {
+    require_roles(&headers, TREASURY_FINANCE_ROLES)?;
     let tenant_id = extract_tenant_id(&headers)?;
     let line = state
         .statement_cmd
@@ -1294,6 +1321,7 @@ pub async fn reconcile_line_handler(
     Path(line_id): Path<Uuid>,
     Json(payload): Json<ReconcileLineRequest>,
 ) -> Result<Json<BankStatementLineResponse>, (StatusCode, Json<ProblemDetail>)> {
+    require_roles(&headers, TREASURY_FINANCE_ROLES)?;
     let tenant_id = extract_tenant_id(&headers)?;
     let user_id = extract_user_id(&headers)?;
     let line = state

@@ -267,3 +267,52 @@ def test_restore_destination_is_bound_to_known_module():
         _resolve_module_database("auth", "kudiba_treasury", False)
     with pytest.raises(BackupRestoreValidationError):
         _resolve_module_database("erp_replica", "kudiba_erp", False)
+    with pytest.raises(BackupRestoreValidationError):
+        _resolve_module_database("backoffice", "kudiba_backoffice", False)
+
+
+@pytest.mark.asyncio
+async def test_restorer_rejects_plaintext_zip_and_missing_sha256(tmp_path):
+    config = _config(tmp_path)
+    storage = BackupStorage(config)
+    restorer = TenantDataRestorer(config, storage)
+    tenant_id = uuid.uuid4()
+    backup_id = uuid.uuid4()
+
+    plain_zip = tmp_path / "plain.zip"
+    with zipfile.ZipFile(plain_zip, "w") as archive:
+        archive.writestr("manifest.json", json.dumps({"format": "kudiba-tenant-backup"}))
+    with pytest.raises(BackupRestoreValidationError):
+        await restorer.restore_from_bytes(plain_zip.read_bytes(), target_tenant_id=tenant_id, dry_run=True)
+
+    auth_bytes = json.dumps({"database": "kudiba_auth", "tables": {}}).encode("utf-8")
+    manifest = {
+        "format": "kudiba-tenant-backup",
+        "backup_id": str(backup_id),
+        "tenant": {"id": str(tenant_id)},
+        "modules": [
+            {
+                "module": "auth",
+                "database": "kudiba_auth",
+                "file": "modules/kudiba_auth.json",
+            }
+        ],
+    }
+    no_sha_zip = tmp_path / "nosha.zip"
+    with zipfile.ZipFile(no_sha_zip, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr("modules/kudiba_auth.json", auth_bytes)
+    stored = storage.store(str(no_sha_zip), tenant_id, backup_id)
+    with pytest.raises(BackupRestoreValidationError):
+        await restorer.restore_from_file(str(stored["file_path"]), target_tenant_id=tenant_id, dry_run=True)
+
+
+def test_storage_custom_folder_stays_scoped_to_tenant_root(tmp_path):
+    storage = BackupStorage(_config(tmp_path))
+    tenant_a = uuid.uuid4()
+    tenant_b = uuid.uuid4()
+    resolved = storage._resolve_tenant_dir(tenant_a, custom_folder=str(tenant_b))
+    expected_root = os.path.realpath(os.path.join(str(tmp_path), str(tenant_a)))
+    assert resolved.startswith(expected_root + os.sep)
+    assert _is_sensitive("is_superadmin")
+    assert _is_sensitive("database_connections")

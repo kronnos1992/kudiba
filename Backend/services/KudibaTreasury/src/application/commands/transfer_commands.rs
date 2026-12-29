@@ -28,8 +28,17 @@ impl TransferCommands {
             ));
         }
 
-        let source_type = req.source_type.to_uppercase();
-        let target_type = req.target_type.to_uppercase();
+        let source_type = req.source_type.trim().to_uppercase();
+        let target_type = req.target_type.trim().to_uppercase();
+
+        if !matches!(source_type.as_str(), "BANK" | "REGISTER")
+            || !matches!(target_type.as_str(), "BANK" | "REGISTER")
+        {
+            return Err(DomainError::ValidationError(
+                "Os tipos de origem e destino devem ser exclusivamente 'BANK' ou 'REGISTER'."
+                    .to_string(),
+            ));
+        }
 
         if source_type == target_type && req.source_id == req.target_id {
             return Err(DomainError::ValidationError(
@@ -38,6 +47,11 @@ impl TransferCommands {
         }
 
         let fee = req.fee_amount.unwrap_or(Decimal::ZERO);
+        if fee < Decimal::ZERO {
+            return Err(DomainError::ValidationError(
+                "A comissão da transferência não pode ser negativa".to_string(),
+            ));
+        }
         let currency = req.currency.unwrap_or_else(|| "AOA".to_string());
         let total_source_debit = req.amount + fee;
 
@@ -77,7 +91,8 @@ impl TransferCommands {
                 "SELECT cs.id, cr.name \
                  FROM kudiba_treasury.cash_sessions cs \
                  JOIN kudiba_treasury.cash_registers cr ON cs.register_id = cr.id \
-                 WHERE cs.tenant_id = $1 AND cs.register_id = $2 AND cs.status = 'OPEN'",
+                 WHERE cs.tenant_id = $1 AND cs.register_id = $2 AND cs.status = 'OPEN' \
+                 FOR UPDATE OF cs",
             )
             .bind(tenant_id)
             .bind(req.source_id)
@@ -143,7 +158,8 @@ impl TransferCommands {
                 "SELECT cs.id, cr.name \
                  FROM kudiba_treasury.cash_sessions cs \
                  JOIN kudiba_treasury.cash_registers cr ON cs.register_id = cr.id \
-                 WHERE cs.tenant_id = $1 AND cs.register_id = $2 AND cs.status = 'OPEN'",
+                 WHERE cs.tenant_id = $1 AND cs.register_id = $2 AND cs.status = 'OPEN' \
+                 FOR UPDATE OF cs",
             )
             .bind(tenant_id)
             .bind(req.target_id)

@@ -89,7 +89,10 @@ impl Config {
             .unwrap_or_else(|_| DEVELOPMENT_INTERNAL_GATEWAY_SECRET.to_string());
         let enforce_gateway_signature = env::var("ENFORCE_GATEWAY_SIGNATURE")
             .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
+            .unwrap_or(is_production);
+        if is_production && !enforce_gateway_signature {
+            panic!("ENFORCE_GATEWAY_SIGNATURE cannot be disabled in production.");
+        }
         if (enforce_gateway_signature || is_production)
             && (internal_gateway_secret == DEVELOPMENT_INTERNAL_GATEWAY_SECRET
                 || internal_gateway_secret.len() < 32)

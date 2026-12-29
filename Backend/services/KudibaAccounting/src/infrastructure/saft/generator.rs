@@ -4,6 +4,22 @@ use uuid::Uuid;
 
 use crate::domain::entities::{Account, Journal, JournalEntry};
 
+fn xml_escape(input: &str) -> String {
+    let mut escaped = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            c if c.is_control() && c != '\n' && c != '\r' && c != '\t' => {}
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
 pub struct SaftAccountingGenerator;
 
 impl SaftAccountingGenerator {
@@ -36,12 +52,12 @@ impl SaftAccountingGenerator {
         xml.push_str(&format!("    <CompanyID>{}</CompanyID>\n", tenant_id));
         xml.push_str(&format!(
             "    <TaxRegistrationNumber>{}</TaxRegistrationNumber>\n",
-            tax_registration_number
+            xml_escape(tax_registration_number)
         ));
         xml.push_str("    <TaxAccountingBasis>C</TaxAccountingBasis>\n");
         xml.push_str(&format!(
             "    <CompanyName>{}</CompanyName>\n",
-            company_name
+            xml_escape(company_name)
         ));
         xml.push_str(&format!("    <FiscalYear>{}</FiscalYear>\n", fiscal_year));
         xml.push_str(&format!("    <StartDate>{}</StartDate>\n", start_date));
@@ -77,11 +93,11 @@ impl SaftAccountingGenerator {
             xml.push_str("      <Account>\n");
             xml.push_str(&format!(
                 "        <AccountID>{}</AccountID>\n",
-                acc.account_code
+                xml_escape(&acc.account_code)
             ));
             xml.push_str(&format!(
                 "        <AccountDescription>{}</AccountDescription>\n",
-                acc.account_name
+                xml_escape(&acc.account_name)
             ));
             xml.push_str(&format!(
                 "        <OpeningDebitBalance>{:.2}</OpeningDebitBalance>\n",
@@ -104,7 +120,10 @@ impl SaftAccountingGenerator {
                 if acc.is_analytical { "AR" } else { "GR" }
             ));
             if let Some(ref grp) = acc.saft_grouping_code {
-                xml.push_str(&format!("        <GroupingCode>{}</GroupingCode>\n", grp));
+                xml.push_str(&format!(
+                    "        <GroupingCode>{}</GroupingCode>\n",
+                    xml_escape(grp)
+                ));
             }
             xml.push_str("      </Account>\n");
         }
@@ -137,17 +156,21 @@ impl SaftAccountingGenerator {
             }
 
             xml.push_str("    <Journal>\n");
-            xml.push_str(&format!("      <JournalID>{}</JournalID>\n", journal.code));
+            xml.push_str(&format!(
+                "      <JournalID>{}</JournalID>\n",
+                xml_escape(&journal.code)
+            ));
             xml.push_str(&format!(
                 "      <Description>{}</Description>\n",
-                journal.name
+                xml_escape(&journal.name)
             ));
 
             for entry in j_entries {
                 xml.push_str("      <Transaction>\n");
                 xml.push_str(&format!(
                     "        <TransactionID>{} {}</TransactionID>\n",
-                    journal.code, entry.entry_number
+                    xml_escape(&journal.code),
+                    entry.entry_number
                 ));
                 xml.push_str(&format!("        <Period>{}</Period>\n", entry.period));
                 xml.push_str(&format!(
@@ -156,11 +179,11 @@ impl SaftAccountingGenerator {
                 ));
                 xml.push_str(&format!(
                     "        <SourceID>{}</SourceID>\n",
-                    entry.source_service.as_deref().unwrap_or("manual")
+                    xml_escape(entry.source_service.as_deref().unwrap_or("manual"))
                 ));
                 xml.push_str(&format!(
                     "        <Description>{}</Description>\n",
-                    entry.description
+                    xml_escape(&entry.description)
                 ));
 
                 for line in &entry.lines {
@@ -171,10 +194,13 @@ impl SaftAccountingGenerator {
                     ));
                     xml.push_str(&format!(
                         "          <AccountID>{}</AccountID>\n",
-                        line.account_code
+                        xml_escape(&line.account_code)
                     ));
                     if let Some(ref desc) = line.description {
-                        xml.push_str(&format!("          <Description>{}</Description>\n", desc));
+                        xml.push_str(&format!(
+                            "          <Description>{}</Description>\n",
+                            xml_escape(desc)
+                        ));
                     }
                     if line.debit_amount > Decimal::ZERO {
                         xml.push_str(&format!(

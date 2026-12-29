@@ -324,14 +324,13 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception("Erro interno não tratado em %s: %s", request.url.path, exc)
-    detail_msg = str(exc) if str(exc) else "Ocorreu um erro interno inesperado no servidor."
     return JSONResponse(
         status_code=500,
         content={
             "type": "https://api.kudiba.ao/errors/internal-error",
             "title": "Erro Interno do Servidor",
             "status": 500,
-            "detail": detail_msg,
+            "detail": "Ocorreu um erro interno inesperado no servidor.",
             "instance": request.url.path,
             "code": "INTERNAL_SERVER_ERROR",
         },

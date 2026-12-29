@@ -34,6 +34,9 @@ class PayrollRepository(ABC):
     async def get_payslip_by_id(self, tenant_id: UUID, payslip_id: UUID) -> Optional[Payslip]:
         pass
 
+    async def update_payslip_status(self, tenant_id: UUID, payslip_id: UUID, status: str) -> None:
+        raise NotImplementedError
+
     @abstractmethod
     async def save_outbox_event(
         self,

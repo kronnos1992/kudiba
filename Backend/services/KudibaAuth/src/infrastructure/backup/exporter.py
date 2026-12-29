@@ -75,6 +75,8 @@ SENSITIVE_COLUMNS = {
     "totp_recovery_codes",
     "two_factor_secret",
     "reset_token",
+    "is_superadmin",
+    "database_connections",
 }
 
 README_TEMPLATE = """KUDIBA ERP — COPIA DE SEGURANCA LOGICA POR TENANT

@@ -27,13 +27,40 @@ async def test_missing_tenant_header():
 @pytest.mark.asyncio
 async def test_create_employee_validation_error():
     transport = ASGITransport(app=app)
-    headers = {"X-Resolved-Tenant-ID": "00000000-0000-0000-0000-000000000001"}
+    headers = {
+        "X-Resolved-Tenant-ID": "00000000-0000-0000-0000-000000000001",
+        "X-Resolved-Roles": "GESTOR_RH",
+    }
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         # Faltam campos obrigatórios
         response = await ac.post("/api/v1/payroll/employees", json={}, headers=headers)
         assert response.status_code == 422
         data = response.json()
         assert data["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_rbac_blocks_unauthorized_roles_on_payroll():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp_cashier = await ac.get(
+            "/api/v1/payroll/employees",
+            headers={
+                "X-Resolved-Tenant-ID": "00000000-0000-0000-0000-000000000001",
+                "X-Resolved-Roles": "OPERADOR_CAIXA",
+            },
+        )
+        assert resp_cashier.status_code == 403
+
+        resp_auditor_write = await ac.post(
+            "/api/v1/payroll/employees",
+            json={},
+            headers={
+                "X-Resolved-Tenant-ID": "00000000-0000-0000-0000-000000000001",
+                "X-Resolved-Roles": "AUDITOR",
+            },
+        )
+        assert resp_auditor_write.status_code == 403
 
 
 def test_all_hr_and_payroll_routes_are_registered():
@@ -87,7 +114,9 @@ async def test_gateway_signature_verification():
 
         now = str(int(time.time()))
         path = "/api/v1/payroll/departments"
-        canonical = f"{now}:GET:{path}::{hashlib.sha256(b'').hexdigest()}"
+        tenant_id = "00000000-0000-0000-0000-000000000001"
+        identity = f"{tenant_id}||GESTOR_RH|"
+        canonical = f"{now}:GET:{path}::{hashlib.sha256(b'').hexdigest()}:{identity}"
         valid_sig = hmac.new(
             settings.internal_gateway_secret.encode("utf-8"),
             canonical.encode("utf-8"),
@@ -96,7 +125,8 @@ async def test_gateway_signature_verification():
 
         # Assinatura válida deve ser aceite
         headers_valid = {
-            "X-Resolved-Tenant-ID": "00000000-0000-0000-0000-000000000001",
+            "X-Resolved-Tenant-ID": tenant_id,
+            "X-Resolved-Roles": "GESTOR_RH",
             "X-Gateway-Timestamp": now,
             "X-Gateway-Signature": valid_sig,
         }
@@ -104,9 +134,19 @@ async def test_gateway_signature_verification():
             resp = await ac.get(path, headers=headers_valid)
             assert resp.status_code == 200
 
+        # Adulterar X-Resolved-Roles mantendo a assinatura deve falhar com 401
+        headers_tampered_role = {
+            **headers_valid,
+            "X-Resolved-Roles": "SUPER_ADMIN",
+        }
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            resp = await ac.get(path, headers=headers_tampered_role)
+            assert resp.status_code == 401
+
         # Assinatura inválida deve ser rejeitada com 401
         headers_invalid = {
-            "X-Resolved-Tenant-ID": "00000000-0000-0000-0000-000000000001",
+            "X-Resolved-Tenant-ID": tenant_id,
+            "X-Resolved-Roles": "GESTOR_RH",
             "X-Gateway-Timestamp": now,
             "X-Gateway-Signature": "invalid_signature_hex",
         }

@@ -1295,6 +1295,74 @@ pub async fn gateway_signature_middleware(
         .await
 }
 
+const ACCOUNTING_READ_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "CONTABILISTA",
+    "ACCOUNTANT",
+    "GESTOR",
+    "AUDITOR",
+];
+
+const ACCOUNTING_WRITE_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "CONTABILISTA",
+    "ACCOUNTANT",
+    "GESTOR",
+];
+
+const ACCOUNTING_ADMIN_ROLES: &[&str] = &["ADMIN", "ADMINISTRADOR", "SYSADMIN", "SUPER_ADMIN"];
+
+fn has_any_role(headers: &HeaderMap, allowed: &[&str]) -> bool {
+    headers
+        .get("X-Resolved-Roles")
+        .and_then(|v| v.to_str().ok())
+        .map(|raw| {
+            raw.split(',')
+                .map(|r| r.trim().to_uppercase())
+                .any(|r| allowed.iter().any(|a| a.eq_ignore_ascii_case(&r)))
+        })
+        .unwrap_or(false)
+}
+
+async fn accounting_rbac_middleware(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    if matches!(path, "/health" | "/ready") {
+        return next.run(req).await;
+    }
+    let required = if req.method() == axum::http::Method::DELETE
+        && path == "/api/v1/accounting/cost-centers"
+    {
+        ACCOUNTING_ADMIN_ROLES
+    } else if matches!(
+        *req.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) {
+        ACCOUNTING_READ_ROLES
+    } else {
+        ACCOUNTING_WRITE_ROLES
+    };
+
+    if !has_any_role(req.headers(), required) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ProblemDetail::new(
+                StatusCode::FORBIDDEN,
+                "Acesso Negado",
+                "Permissões insuficientes para esta operação contabilística.",
+                "INSUFFICIENT_ROLE",
+            )),
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 async fn tenant_scope_middleware(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -1428,6 +1496,7 @@ pub fn create_router(state: AppState) -> Router {
             "/api/v1/accounting/fixed-assets/{id}/maintenances",
             get(list_fixed_asset_maintenances_handler).post(create_fixed_asset_maintenance_handler),
         )
+        .layer(axum::middleware::from_fn(accounting_rbac_middleware))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             gateway_signature_middleware,

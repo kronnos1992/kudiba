@@ -12,4 +12,5 @@ paths = [
 ]
 regexes = [
     '''CHANGE_ME_[A-Z0-9_]+''',
+    '''ci-validation-placeholder-[a-z0-9-]+''',
 ]

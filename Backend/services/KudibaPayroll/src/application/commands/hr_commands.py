@@ -168,5 +168,7 @@ class MarkPayslipPaidUseCase:
             raise ValidationError("O recibo de vencimento já se encontra liquidado/pago.")
 
         payslip.mark_paid()
-        await self.payroll_repo.save_payslips(payslip.period_id, [payslip])
+        await self.payroll_repo.update_payslip_status(
+            tenant_id, payslip.id, payslip.status.value
+        )
         return payslip

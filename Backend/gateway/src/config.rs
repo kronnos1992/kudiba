@@ -1,5 +1,106 @@
 use std::env;
+use std::net::IpAddr;
 use std::time::Duration;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedProxyCidr {
+    network: IpAddr,
+    prefix_len: u8,
+}
+
+impl TrustedProxyCidr {
+    pub fn parse(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if let Some((ip_str, prefix_str)) = trimmed.split_once('/') {
+            let network: IpAddr = ip_str.trim().parse().ok()?;
+            let prefix_len: u8 = prefix_str.trim().parse().ok()?;
+            let max_prefix = match network {
+                IpAddr::V4(_) => 32,
+                IpAddr::V6(_) => 128,
+            };
+            if prefix_len > max_prefix {
+                return None;
+            }
+            Some(Self {
+                network,
+                prefix_len,
+            })
+        } else {
+            let network: IpAddr = trimmed.parse().ok()?;
+            let prefix_len = match network {
+                IpAddr::V4(_) => 32,
+                IpAddr::V6(_) => 128,
+            };
+            Some(Self {
+                network,
+                prefix_len,
+            })
+        }
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        match (self.network, ip) {
+            (IpAddr::V4(net), IpAddr::V4(addr)) => {
+                if self.prefix_len == 0 {
+                    return true;
+                }
+                let mask = u32::MAX << (32 - self.prefix_len);
+                (u32::from(net) & mask) == (u32::from(addr) & mask)
+            }
+            (IpAddr::V6(net), IpAddr::V6(addr)) => {
+                if self.prefix_len == 0 {
+                    return true;
+                }
+                let mask = u128::MAX << (128 - self.prefix_len);
+                (u128::from(net) & mask) == (u128::from(addr) & mask)
+            }
+            _ => false,
+        }
+    }
+}
+
+pub fn parse_trusted_proxies(raw: &str) -> Vec<TrustedProxyCidr> {
+    raw.split(',').filter_map(TrustedProxyCidr::parse).collect()
+}
+
+pub fn resolve_client_ip(
+    headers: &axum::http::HeaderMap,
+    peer_ip: Option<IpAddr>,
+    trusted_proxies: &[TrustedProxyCidr],
+) -> Option<String> {
+    let peer = peer_ip?;
+    let is_trusted_peer = trusted_proxies.iter().any(|cidr| cidr.contains(peer));
+    if !is_trusted_peer {
+        return Some(peer.to_string());
+    }
+
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        let mut hops: Vec<IpAddr> = xff
+            .split(',')
+            .filter_map(|part| part.trim().parse::<IpAddr>().ok())
+            .collect();
+        while let Some(ip) = hops.pop() {
+            if !trusted_proxies.iter().any(|cidr| cidr.contains(ip)) {
+                return Some(ip.to_string());
+            }
+        }
+    }
+
+    if let Some(real_ip) = headers
+        .get("x-real-ip")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<IpAddr>().ok())
+    {
+        if !trusted_proxies.iter().any(|cidr| cidr.contains(real_ip)) {
+            return Some(real_ip.to_string());
+        }
+    }
+
+    Some(peer.to_string())
+}
 
 const DEVELOPMENT_INTERNAL_GATEWAY_SECRET: &str =
     "kudiba_internal_gateway_secret_development_key_change_in_production_2026";
@@ -46,6 +147,7 @@ pub struct Config {
 
     pub jwt_secret: String,
     pub internal_gateway_secret: String,
+    pub trusted_proxies: Vec<TrustedProxyCidr>,
 
     // Regulamentação AGT - Decreto Presidencial n.º 71/25
     pub agt_contingency_max_days: i64,
@@ -234,6 +336,9 @@ impl Config {
 
         let (postgres_host, postgres_port) = parse_postgres_config();
         let (rabbitmq_host, rabbitmq_port) = parse_rabbitmq_config();
+        let trusted_proxies = env::var("TRUSTED_PROXY_CIDRS")
+            .map(|raw| parse_trusted_proxies(&raw))
+            .unwrap_or_default();
 
         Self {
             port,
@@ -254,6 +359,7 @@ impl Config {
             backoffice_service_url,
             jwt_secret,
             internal_gateway_secret,
+            trusted_proxies,
             agt_contingency_max_days: env::var("AGT_CONTINGENCY_MAX_DAYS")
                 .unwrap_or_else(|_| "60".to_string())
                 .parse::<i64>()
@@ -346,5 +452,23 @@ mod tests {
             gateway_secret_validation_error("explicit-secret-with-at-least-32-bytes", false)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn resolves_client_ip_only_through_trusted_proxies() {
+        let trusted = super::parse_trusted_proxies("172.16.0.0/12, 127.0.0.1/32");
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            "x-forwarded-for",
+            "198.51.100.7, 172.18.0.5".parse().unwrap(),
+        );
+
+        let via_proxy =
+            super::resolve_client_ip(&headers, Some("172.18.0.10".parse().unwrap()), &trusted);
+        assert_eq!(via_proxy.as_deref(), Some("198.51.100.7"));
+
+        let direct =
+            super::resolve_client_ip(&headers, Some("203.0.113.9".parse().unwrap()), &trusted);
+        assert_eq!(direct.as_deref(), Some("203.0.113.9"));
     }
 }
