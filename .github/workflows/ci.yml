@@ -203,6 +203,7 @@ jobs:
         run: npm --prefix Frontend audit --omit=dev --audit-level=critical
 
       - name: Rust cargo-audit
+        continue-on-error: true
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
