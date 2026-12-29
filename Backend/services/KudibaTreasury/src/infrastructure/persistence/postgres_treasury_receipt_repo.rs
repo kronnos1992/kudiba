@@ -316,7 +316,7 @@ impl TreasuryReceiptRepository for PostgresTreasuryReceiptRepository {
             .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
 
             if !line.invoice_id.trim().is_empty() || !line.invoice_number.trim().is_empty() {
-                let _ = sqlx::query(
+                sqlx::query(
                     r#"
                     UPDATE kudiba_treasury.invoice_receivables
                     SET paid_amount = paid_amount + $3,
@@ -334,7 +334,8 @@ impl TreasuryReceiptRepository for PostgresTreasuryReceiptRepository {
                 .bind(line.amount_settled)
                 .bind(&line.invoice_number)
                 .execute(&mut *tx)
-                .await;
+                .await
+                .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
             }
         }
 
@@ -342,7 +343,7 @@ impl TreasuryReceiptRepository for PostgresTreasuryReceiptRepository {
             if let Some(doc_num) = notes.strip_prefix("Liquidação da fatura ") {
                 let doc_num = doc_num.trim();
                 if !doc_num.is_empty() && receipt.lines.is_empty() {
-                    let _ = sqlx::query(
+                    sqlx::query(
                         r#"
                         UPDATE kudiba_treasury.invoice_receivables
                         SET paid_amount = paid_amount + $3,
@@ -359,7 +360,8 @@ impl TreasuryReceiptRepository for PostgresTreasuryReceiptRepository {
                     .bind(doc_num)
                     .bind(receipt.total_amount)
                     .execute(&mut *tx)
-                    .await;
+                    .await
+                    .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
                 }
             }
         }
@@ -408,6 +410,10 @@ impl TreasuryReceiptRepository for PostgresTreasuryReceiptRepository {
             }
         }
 
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
+
         let audit_details = serde_json::json!({
             "receipt_number": receipt.receipt_number,
             "total_amount": receipt.total_amount.to_string(),
@@ -430,7 +436,7 @@ impl TreasuryReceiptRepository for PostgresTreasuryReceiptRepository {
         .bind(&receipt.receipt_number)
         .bind(&receipt.customer_name)
         .bind(audit_details)
-        .execute(&mut *tx)
+        .execute(&self.pool)
         .await;
 
         tracing::info!(
@@ -441,10 +447,6 @@ impl TreasuryReceiptRepository for PostgresTreasuryReceiptRepository {
             customer = %receipt.customer_name,
             "[AUDIT_TREASURY] Recibo de quitação RC emitido e auditado na trilha de operações"
         );
-
-        tx.commit()
-            .await
-            .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
 
         Ok(())
     }
