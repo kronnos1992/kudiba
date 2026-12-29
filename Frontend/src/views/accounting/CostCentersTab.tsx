@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { confirmDialog } from '../../stores/confirmDialogStore';
+import { toast } from '../../stores/toastStore';
 import {
   Layers,
   Building2,
@@ -166,7 +168,7 @@ export const CostCentersTab: React.FC = () => {
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : 'Erro inesperado.';
-      window.alert(`Não foi possível limpar os dados dos centros de custos: ${message}`);
+      toast.error(`Não foi possível limpar os dados dos centros de custos: ${message}`);
     },
   });
 
@@ -747,10 +749,17 @@ export const CostCentersTab: React.FC = () => {
           <button
             type="button"
             disabled={clearCostCentersMutation.isPending}
-            onClick={() => {
-              const confirmed = window.confirm(
-                'Isto apagará todos os centros de custos, orçamentos, rateios, reclassificações e auditoria analítica deste tenant. Os lançamentos contabilísticos serão preservados, mas perderão a associação ao centro de custos. Esta ação não pode ser desfeita. Continuar?'
-              );
+            onClick={async () => {
+              const confirmed = await confirmDialog.confirm({
+                title: 'Limpar todos os dados analíticos',
+                description:
+                  'Esta operação apagará todos os centros de custos, orçamentos, rateios, reclassificações e auditoria analítica desta empresa.',
+                auditNote:
+                  'Os lançamentos contabilísticos serão preservados, mas perderão a associação ao centro de custos. Esta ação não pode ser desfeita.',
+                confirmLabel: 'Limpar Dados',
+                cancelLabel: 'Cancelar',
+                variant: 'danger',
+              });
               if (confirmed) clearCostCentersMutation.mutate();
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50 text-xs font-bold transition shadow-xs"

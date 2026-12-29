@@ -149,9 +149,15 @@ pub struct InvoiceLineInput {
     pub tax_rate: Decimal,
     #[serde(default)]
     pub tax_exemption_code: Option<String>,
-    /// Identifica se a linha é uma prestação de serviço (sujeita a retenção na fonte de 6.5%)
+    /// Identifica se a linha é uma prestação de serviço
     #[serde(default)]
     pub is_service: Option<bool>,
+    #[serde(default)]
+    pub service_type: Option<String>,
+    #[serde(default)]
+    pub subject_to_withholding: Option<bool>,
+    #[serde(default, with = "rust_decimal::serde::float_option")]
+    pub withholding_rate: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

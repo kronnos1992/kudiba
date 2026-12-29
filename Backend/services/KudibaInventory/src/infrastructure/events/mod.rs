@@ -203,16 +203,38 @@ impl InvoiceEventConsumer {
             };
 
             if let Err(e) = channel
-                .queue_bind(
-                    queue.name().clone(),
-                    ShortString::from("fiscal.events"),
-                    ShortString::from("fiscal.event.#"),
-                    QueueBindOptions::default(),
-                    FieldTable::default(),
-                )
+                .basic_qos(20, lapin::options::BasicQosOptions::default())
                 .await
             {
-                tracing::warn!(error = %e, "Falha ao associar fila à exchange 'fiscal.events'");
+                tracing::warn!(error = %e, "Falha ao configurar QoS AMQP no inventário");
+                tokio::select! {
+                    _ = tokio::time::sleep(tokio::time::Duration::from_secs(5)) => continue,
+                    _ = shutdown_rx.changed() => break,
+                }
+            }
+
+            let bindings = [
+                "fiscal.event.fiscal.document.issued",
+                "fiscal.event.invoice.issued",
+            ];
+            let mut bind_failed = false;
+            for rk in bindings {
+                if let Err(e) = channel
+                    .queue_bind(
+                        queue.name().clone(),
+                        ShortString::from("fiscal.events"),
+                        ShortString::from(rk),
+                        QueueBindOptions::default(),
+                        FieldTable::default(),
+                    )
+                    .await
+                {
+                    tracing::warn!(error = %e, routing_key = rk, "Falha ao associar fila à exchange 'fiscal.events'");
+                    bind_failed = true;
+                    break;
+                }
+            }
+            if bind_failed {
                 tokio::select! {
                     _ = tokio::time::sleep(tokio::time::Duration::from_secs(5)) => continue,
                     _ = shutdown_rx.changed() => break,
@@ -417,6 +439,7 @@ impl InvoiceEventConsumer {
 
         let properties = BasicProperties::default()
             .with_content_type(ShortString::from("application/json"))
+            .with_delivery_mode(2)
             .with_headers(headers);
 
         channel
@@ -427,6 +450,7 @@ impl InvoiceEventConsumer {
                 data,
                 properties,
             )
+            .await?
             .await?;
 
         Ok(())

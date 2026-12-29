@@ -1,24 +1,33 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use sqlx::postgres::PgRow;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::domain::entities::tenant::{Tenant, TenantBankAccount};
+use crate::domain::entities::tenant::{
+    Tenant, TenantBankAccount, ELECTRONIC_INVOICING_MODE_SAFT_ONLY,
+};
 use crate::domain::ports::db_session::{DbSession, RepositoryError};
 use crate::domain::ports::tenant_repository::TenantRepository;
 
 const SELECT_TENANT_BY_ID: &str =
     "SELECT id, slug, company_name, trade_name, nif, address_detail, city, province, postal_code, country, \
      phone, email, website, logo_data_url, alvara_number, commercial_registry, share_capital, currency, tax_office_code, \
-     agt_cert_number, invoice_footer_notes, bank_accounts::text AS bank_accounts, status, tax_regime_code, contingency_started_at \
+     agt_cert_number, invoice_footer_notes, bank_accounts::text AS bank_accounts, status, tax_regime_code, \
+     electronic_invoicing_mode, fe_adhesion_date, contingency_started_at \
      FROM kudiba_core.tenants WHERE id = $1";
 
 #[allow(dead_code)]
 const SELECT_TENANT_BY_SLUG: &str =
     "SELECT id, slug, company_name, trade_name, nif, address_detail, city, province, postal_code, country, \
      phone, email, website, logo_data_url, alvara_number, commercial_registry, share_capital, currency, tax_office_code, \
-     agt_cert_number, invoice_footer_notes, bank_accounts::text AS bank_accounts, status, tax_regime_code, contingency_started_at \
+     agt_cert_number, invoice_footer_notes, bank_accounts::text AS bank_accounts, status, tax_regime_code, \
+     electronic_invoicing_mode, fe_adhesion_date, contingency_started_at \
      FROM kudiba_core.tenants WHERE slug = $1";
+
+const UPDATE_ELECTRONIC_INVOICING_MODE: &str = "UPDATE kudiba_core.tenants \
+     SET electronic_invoicing_mode = $2, fe_adhesion_date = $3, updated_at = NOW() \
+     WHERE id = $1";
 
 /// Repositório PostgreSQL de dados cadastrais e fiscais do tenant
 #[derive(Debug, Default, Clone, Copy)]
@@ -30,15 +39,10 @@ impl PgTenantRepository {
     }
 
     pub fn map_row(row: &PgRow) -> Result<Tenant, RepositoryError> {
-        let bank_accounts: Vec<TenantBankAccount> = if let Ok(Some(raw)) =
-            row.try_get::<Option<String>, _>("bank_accounts")
-        {
-            serde_json::from_str(&raw).unwrap_or_default()
-        } else if let Ok(Some(val)) = row.try_get::<Option<serde_json::Value>, _>("bank_accounts") {
-            serde_json::from_value(val).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let bank_accounts_raw: Option<String> = row.try_get("bank_accounts").ok().flatten();
+        let bank_accounts: Vec<TenantBankAccount> = bank_accounts_raw
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
 
         Ok(Tenant {
             id: row.try_get("id")?,
@@ -65,6 +69,13 @@ impl PgTenantRepository {
             bank_accounts,
             status: row.try_get("status")?,
             tax_regime_code: row.try_get("tax_regime_code")?,
+            electronic_invoicing_mode: row
+                .try_get::<Option<String>, _>("electronic_invoicing_mode")
+                .ok()
+                .flatten()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| ELECTRONIC_INVOICING_MODE_SAFT_ONLY.to_string()),
+            fe_adhesion_date: row.try_get("fe_adhesion_date").ok().flatten(),
             contingency_started_at: row.try_get("contingency_started_at")?,
         })
     }
@@ -96,5 +107,21 @@ impl TenantRepository for PgTenantRepository {
             .await?;
 
         row.as_ref().map(Self::map_row).transpose()
+    }
+
+    async fn update_electronic_invoicing_mode(
+        &self,
+        session: &mut dyn DbSession,
+        id: Uuid,
+        mode: &str,
+        fe_adhesion_date: Option<DateTime<Utc>>,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query(UPDATE_ELECTRONIC_INVOICING_MODE)
+            .bind(id)
+            .bind(mode)
+            .bind(fe_adhesion_date)
+            .execute(&mut *session.connection())
+            .await?;
+        Ok(())
     }
 }

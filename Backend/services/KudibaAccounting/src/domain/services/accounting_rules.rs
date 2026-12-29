@@ -415,4 +415,156 @@ impl AccountingRulesService {
             None,
         )
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_supplier_invoice_entry(
+        tenant_id: Uuid,
+        fiscal_year_id: Uuid,
+        journal_id: Uuid,
+        entry_number: i64,
+        issue_date: NaiveDate,
+        period: i32,
+        doc_ref: &str,
+        supplier_name: &str,
+        expense_account_code: &str,
+        subtotal: Decimal,
+        vat_deductible: Decimal,
+        withholding_amount: Decimal,
+        net_payable: Decimal,
+    ) -> Result<JournalEntry, DomainError> {
+        let entry_id = Uuid::new_v4();
+        let mut lines = Vec::new();
+        let mut seq = 1;
+        let debit_account = if expense_account_code.trim().is_empty() {
+            "21.1"
+        } else {
+            expense_account_code.trim()
+        };
+
+        lines.push(JournalLine::new_debit(
+            tenant_id,
+            entry_id,
+            seq,
+            debit_account.to_string(),
+            subtotal,
+            Some(format!("Compra {} - {}", doc_ref, supplier_name)),
+            None,
+            None,
+        )?);
+        seq += 1;
+
+        if vat_deductible > Decimal::ZERO {
+            lines.push(JournalLine::new_debit(
+                tenant_id,
+                entry_id,
+                seq,
+                "34.5.2".to_string(),
+                vat_deductible,
+                Some(format!("IVA Dedutível s/ {}", doc_ref)),
+                None,
+                None,
+            )?);
+            seq += 1;
+        }
+
+        if net_payable > Decimal::ZERO {
+            lines.push(JournalLine::new_credit(
+                tenant_id,
+                entry_id,
+                seq,
+                "32.1.2.1".to_string(),
+                net_payable,
+                Some(format!("Fornecedor {} - {}", supplier_name, doc_ref)),
+                None,
+                None,
+            )?);
+            seq += 1;
+        }
+
+        if withholding_amount > Decimal::ZERO {
+            lines.push(JournalLine::new_credit(
+                tenant_id,
+                entry_id,
+                seq,
+                "34.2.2".to_string(),
+                withholding_amount,
+                Some(format!("Retenção na Fonte 6,5% s/ {}", doc_ref)),
+                None,
+                None,
+            )?);
+        }
+
+        JournalEntry::new(
+            tenant_id,
+            fiscal_year_id,
+            journal_id,
+            entry_number,
+            issue_date,
+            period,
+            format!("Fatura de Fornecedor {} - {}", doc_ref, supplier_name),
+            Some("kudiba-inventory".to_string()),
+            Some("SUPPLIER_INVOICE".to_string()),
+            None,
+            Some(doc_ref.to_string()),
+            lines,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_internal_consumption_entry(
+        tenant_id: Uuid,
+        fiscal_year_id: Uuid,
+        journal_id: Uuid,
+        entry_number: i64,
+        movement_date: NaiveDate,
+        period: i32,
+        doc_ref: &str,
+        expense_account_code: &str,
+        total_cost: Decimal,
+    ) -> Result<JournalEntry, DomainError> {
+        let entry_id = Uuid::new_v4();
+        let debit_account = if expense_account_code.trim().is_empty() {
+            "71.1"
+        } else {
+            expense_account_code.trim()
+        };
+
+        let line1 = JournalLine::new_debit(
+            tenant_id,
+            entry_id,
+            1,
+            debit_account.to_string(),
+            total_cost,
+            Some(format!("Consumo interno ref. {}", doc_ref)),
+            None,
+            None,
+        )?;
+        let line2 = JournalLine::new_credit(
+            tenant_id,
+            entry_id,
+            2,
+            "26.1".to_string(),
+            total_cost,
+            Some(format!("Abate de stock por consumo interno {}", doc_ref)),
+            None,
+            None,
+        )?;
+
+        JournalEntry::new(
+            tenant_id,
+            fiscal_year_id,
+            journal_id,
+            entry_number,
+            movement_date,
+            period,
+            format!("Consumo Interno de Existências {}", doc_ref),
+            Some("kudiba-inventory".to_string()),
+            Some("INTERNAL_CONSUMPTION".to_string()),
+            None,
+            Some(doc_ref.to_string()),
+            vec![line1, line2],
+            None,
+        )
+    }
 }

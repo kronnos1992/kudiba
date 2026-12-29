@@ -67,3 +67,39 @@ CREATE INDEX IF NOT EXISTS idx_licenses_valid_until
     ON kudiba_backoffice.licenses(valid_until);
 CREATE INDEX IF NOT EXISTS idx_licenses_status
     ON kudiba_backoffice.licenses(status);
+
+-- -----------------------------------------------------------------------------
+-- 3. CONTEÚDO DO WEBSITE (CMS no-code gerido pelo Backoffice)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS kudiba_backoffice.website_content (
+    slug VARCHAR(64) PRIMARY KEY DEFAULT 'default',
+    content JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_by VARCHAR(255),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- -----------------------------------------------------------------------------
+-- 4. LEADS E SUBSCRIÇÕES DO WEBSITE (demonstrações, chamadas e newsletter)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS kudiba_backoffice.website_leads (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind VARCHAR(24) NOT NULL DEFAULT 'DEMO'
+        CHECK (kind IN ('DEMO', 'CALLBACK', 'NEWSLETTER')),
+    name VARCHAR(255),
+    company VARCHAR(255),
+    nif VARCHAR(32),
+    phone VARCHAR(64),
+    email VARCHAR(255),
+    province VARCHAR(128),
+    interest VARCHAR(255),
+    status VARCHAR(24) NOT NULL DEFAULT 'NEW'
+        CHECK (status IN ('NEW', 'CONTACTED', 'CONVERTED', 'ARCHIVED')),
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_website_leads_status
+    ON kudiba_backoffice.website_leads(status);
+CREATE INDEX IF NOT EXISTS idx_website_leads_created
+    ON kudiba_backoffice.website_leads(created_at DESC);

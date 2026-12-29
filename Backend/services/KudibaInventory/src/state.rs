@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use crate::application::commands::{
     AdjustStockCommand, CreateBatchCommand, CreateProductCommand, CreateWarehouseCommand,
-    DispatchSaleCommand, ProcessInvoiceIssuedCommand, ReceivePurchaseCommand,
-    RegisterEntityCommand, TransferStockCommand, UpdateEntityCommand, UpdateProductCommand,
-    UpdateProductPriceCommand, UpdateWarehouseCommand,
+    DispatchSaleCommand, InternalLogisticsService, ProcessInvoiceIssuedCommand, PurchaseService,
+    ReceivePurchaseCommand, RegisterEntityCommand, TransferStockCommand, UpdateEntityCommand,
+    UpdateProductCommand, UpdateProductPriceCommand, UpdateWarehouseCommand,
 };
 use crate::application::queries::{
     GetBatchQuery, GetDashboardSummaryQuery, GetEntityQuery, GetProductQuery, GetStockQuery,
@@ -46,6 +46,8 @@ pub struct AppState {
     pub get_stock_query: Arc<GetStockQuery>,
     pub get_batch_query: Arc<GetBatchQuery>,
     pub get_dashboard_summary_query: Arc<GetDashboardSummaryQuery>,
+    pub purchase_service: Arc<PurchaseService>,
+    pub logistics_service: Arc<InternalLogisticsService>,
 }
 
 impl AppState {
@@ -159,6 +161,12 @@ impl AppState {
         let get_stock_query = Arc::new(GetStockQuery::new(session_factory.clone(), stock_repo));
         let get_batch_query = Arc::new(GetBatchQuery::new(session_factory.clone(), batch_repo));
         let get_dashboard_summary_query = Arc::new(GetDashboardSummaryQuery::new(session_factory));
+        let purchase_service =
+            Arc::new(PurchaseService::new(pool.clone(), event_publisher.clone()));
+        let logistics_service = Arc::new(InternalLogisticsService::new(
+            pool.clone(),
+            event_publisher.clone(),
+        ));
         Self {
             config: Arc::new(config),
             db_pool: pool,
@@ -183,6 +191,8 @@ impl AppState {
             get_stock_query,
             get_batch_query,
             get_dashboard_summary_query,
+            purchase_service,
+            logistics_service,
         }
     }
 }

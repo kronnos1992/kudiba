@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" fill="none">
+  <rect x="10" y="12" width="40" height="40" rx="11" fill="#1E3A8A"/>
+  <path d="M30 18l11 4v10c0 6.8-4.7 11.4-11 13.5-6.3-2.1-11-6.7-11-13.5V22l11-4z" stroke="#93C5FD" stroke-width="2.2" fill="#1D4ED8"/>
+  <path d="M25.5 32.5l3 3 6.5-6.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="31" font-family="system-ui,-apple-system,sans-serif" font-size="14.8" font-weight="900" fill="#0F172A">Kwanza Proteção</text>
+  <text x="60" y="46" font-family="system-ui,-apple-system,sans-serif" font-size="8.6" font-weight="700" letter-spacing="1.4" fill="#1D4ED8">SEGUROS S.A.</text>
+</svg>

@@ -7,13 +7,17 @@ use crate::domain::error::InventoryError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StockMovementType {
-    InPurchase,    // Entrada por compra de fornecedor (recalcula CMP)
-    InTransfer,    // Transferência recebida de outro armazém
-    InAdjustment,  // Acerto positivo de inventário
-    OutSale,       // Saída por venda / faturação
-    OutTransfer,   // Transferência enviada para outro armazém
-    OutWaste,      // Quebra, avaria, perda
-    OutAdjustment, // Acerto negativo de inventário
+    InPurchase,
+    InTransfer,
+    InAdjustment,
+    InReturn,
+    OutSale,
+    OutTransfer,
+    OutWaste,
+    OutAdjustment,
+    OutConsumption,
+    OutConsignment,
+    OutReturn,
 }
 
 impl StockMovementType {
@@ -23,6 +27,7 @@ impl StockMovementType {
             StockMovementType::InPurchase
                 | StockMovementType::InTransfer
                 | StockMovementType::InAdjustment
+                | StockMovementType::InReturn
         )
     }
 

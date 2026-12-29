@@ -3,15 +3,20 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
+use crate::application::commands::commercial_contracts::CommercialContractService;
 use crate::application::commands::coordinate_checkout::CoordinateCheckoutUseCase;
 use crate::application::commands::create_fiscal_series::CreateFiscalSeriesUseCase;
+use crate::application::commands::crm::CrmService;
 use crate::application::commands::issue_invoice::IssueInvoiceUseCase;
 use crate::application::commands::resolve_tax_regime::ResolveTaxRegimeUseCase;
+use crate::application::commands::scheduler::SchedulerService;
 use crate::application::commands::sign_direct::SignDirectUseCase;
 use crate::application::commands::sync_agt::SyncAgtUseCase;
 use crate::application::queries::export_saft::ExportSaftUseCase;
+use crate::application::queries::fiscal_maps::FiscalMapsService;
 use crate::application::queries::fiscal_reports::FiscalReportsUseCase;
 use crate::application::queries::get_invoice::GetInvoiceUseCase;
+use crate::application::queries::search_customers::SearchCustomersUseCase;
 use crate::application::queries::tax_regime::{
     GetTaxRegimeUseCase, ListTaxRegimesUseCase, ValidateExemptionCodeUseCase,
 };
@@ -19,18 +24,24 @@ use crate::application::queries::validate_series_sequence::ValidateSeriesSequenc
 use crate::application::queries::verify_signature::VerifySignatureUseCase;
 use crate::config::Config;
 use crate::domain::error::DomainError;
+use crate::domain::ports::agt_submission_repository::AgtSubmissionRepository;
 use crate::domain::ports::crypto_signer::CryptoSigner;
 use crate::domain::ports::db_session::DbSessionFactory;
 use crate::domain::ports::invoice_repository::InvoiceRepository;
+use crate::domain::ports::pos_checkout_repository::PosCheckoutRepository;
 use crate::domain::ports::series_repository::FiscalSeriesRepository;
 use crate::domain::ports::tax_regime_repository::TaxRegimeRepository;
+use crate::domain::ports::tenant_agt_key_repository::TenantAgtKeyRepository;
 use crate::domain::ports::tenant_repository::TenantRepository;
 use crate::domain::ports::unit_of_work::UnitOfWorkFactory;
-use crate::infrastructure::agt::AgtClient;
+use crate::infrastructure::agt::{AgtClient, AgtSyncWorker};
+use crate::infrastructure::crypto::key_vault::KeyVault;
 use crate::infrastructure::crypto::rsa_signer::RsaCryptoSigner;
+use crate::infrastructure::persistence::agt_submission_repository::PgAgtSubmissionRepository;
 use crate::infrastructure::persistence::invoice_repository::PgInvoiceRepository;
 use crate::infrastructure::persistence::series_repository::PgFiscalSeriesRepository;
 use crate::infrastructure::persistence::tax_regime_repository::PgTaxRegimeRepository;
+use crate::infrastructure::persistence::tenant_agt_key_repository::PgTenantAgtKeyRepository;
 use crate::infrastructure::persistence::tenant_repository::PgTenantRepository;
 use crate::infrastructure::persistence::unit_of_work::{PgSessionFactory, PgUnitOfWorkFactory};
 
@@ -43,6 +54,7 @@ pub struct AppState {
     pub agt_client: Arc<AgtClient>,
     pub issue_invoice: Arc<IssueInvoiceUseCase>,
     pub coordinate_checkout: Arc<CoordinateCheckoutUseCase>,
+    pub pos_checkout_repository: Arc<dyn PosCheckoutRepository>,
     pub cancel_invoice:
         Arc<crate::application::commands::cancel_invoice::CancelInvoiceWithCreditNoteUseCase>,
     pub create_series: Arc<CreateFiscalSeriesUseCase>,
@@ -60,12 +72,18 @@ pub struct AppState {
     pub dashboard_summary:
         Arc<crate::application::queries::dashboard_summary::DashboardSummaryUseCase>,
     pub sync_agt: Arc<SyncAgtUseCase>,
+    pub agt_sync_worker: Arc<AgtSyncWorker>,
     #[allow(dead_code)]
     pub event_publisher: Arc<crate::infrastructure::outbox::MultiChannelEventPublisher>,
     pub outbox_worker: Arc<crate::infrastructure::outbox::OutboxWorker>,
     pub pos_checkout_worker:
         Arc<crate::infrastructure::pos_checkout::worker::PosCheckoutEventWorker>,
     pub saft_jobs: Arc<crate::infrastructure::saft::SaftJobRegistry>,
+    pub commercial_contracts: Arc<CommercialContractService>,
+    pub crm: Arc<CrmService>,
+    pub scheduler: Arc<SchedulerService>,
+    pub fiscal_maps: Arc<FiscalMapsService>,
+    pub search_customers: Arc<SearchCustomersUseCase>,
 }
 
 impl AppState {
@@ -99,11 +117,22 @@ impl AppState {
         let tax_regime_repository: Arc<dyn TaxRegimeRepository> =
             Arc::new(PgTaxRegimeRepository::new());
         let tenant_repository: Arc<dyn TenantRepository> = Arc::new(PgTenantRepository::new());
+        let agt_submission_repository: Arc<dyn AgtSubmissionRepository> =
+            Arc::new(PgAgtSubmissionRepository::new());
+        let tenant_agt_key_repository: Arc<dyn TenantAgtKeyRepository> =
+            Arc::new(PgTenantAgtKeyRepository::new());
+        let key_vault = Arc::new(KeyVault::from_config(&config)?);
+        let require_tenant_key = config.is_production();
         let crypto_signer: Arc<dyn CryptoSigner> = signer.clone();
+        let software_signer: Option<Arc<dyn CryptoSigner>> =
+            RsaCryptoSigner::from_optional_software_config(&config)?
+                .map(|s| Arc::new(s) as Arc<dyn CryptoSigner>);
 
-        let agt_client = Arc::new(AgtClient::from_config(&config).map_err(|err| {
-            DomainError::invalid(format!("Falha ao inicializar conector fiscal: {err}"))
-        })?);
+        let agt_client = Arc::new(
+            AgtClient::from_config(&config, crypto_signer.clone(), software_signer).map_err(
+                |err| DomainError::invalid(format!("Falha ao inicializar conector fiscal: {err}")),
+            )?,
+        );
 
         let issue_invoice = Arc::new(IssueInvoiceUseCase::new(
             uow_factory.clone(),
@@ -113,12 +142,13 @@ impl AppState {
             crypto_signer.clone(),
             config.allow_local_contingency,
         ));
-        let coordinate_checkout = Arc::new(CoordinateCheckoutUseCase::new(
-            Arc::new(
-                crate::infrastructure::persistence::pos_checkout_repository::PgPosCheckoutRepository::new(
-                    pool.clone(),
-                ),
+        let pos_checkout_repository: Arc<dyn PosCheckoutRepository> = Arc::new(
+            crate::infrastructure::persistence::pos_checkout_repository::PgPosCheckoutRepository::new(
+                pool.clone(),
             ),
+        );
+        let coordinate_checkout = Arc::new(CoordinateCheckoutUseCase::new(
+            pos_checkout_repository.clone(),
             issue_invoice.clone(),
             config.internal_gateway_secret.clone(),
         ));
@@ -129,11 +159,23 @@ impl AppState {
                 issue_invoice.clone(),
             ),
         );
+        let commercial_contracts = Arc::new(CommercialContractService::new(
+            pool.clone(),
+            issue_invoice.clone(),
+        ));
+        let crm = Arc::new(CrmService::new(pool.clone(), issue_invoice.clone()));
+        let scheduler = Arc::new(SchedulerService::new(
+            pool.clone(),
+            commercial_contracts.clone(),
+        ));
+        let fiscal_maps = Arc::new(FiscalMapsService::new(pool.clone()));
+        let search_customers = Arc::new(SearchCustomersUseCase::new(pool.clone()));
 
         Ok(Self {
             pool: pool.clone(),
             issue_invoice,
             coordinate_checkout,
+            pos_checkout_repository,
             cancel_invoice,
             create_series: Arc::new(CreateFiscalSeriesUseCase::new(
                 session_factory.clone(),
@@ -147,7 +189,7 @@ impl AppState {
             verify_signature: Arc::new(VerifySignatureUseCase::new(crypto_signer.clone())),
             validate_series: Arc::new(ValidateSeriesSequenceUseCase::new(
                 read_session_factory.clone(),
-                series_repository,
+                series_repository.clone(),
             )),
             resolve_tax_regime: Arc::new(ResolveTaxRegimeUseCase::new(
                 uow_factory.clone(),
@@ -183,10 +225,27 @@ impl AppState {
                 ),
             ),
             sync_agt: Arc::new(SyncAgtUseCase::new(
-                read_session_factory.clone(),
+                session_factory.clone(),
+                tenant_repository.clone(),
+                invoice_repository.clone(),
+                series_repository,
+                agt_submission_repository.clone(),
+                tenant_agt_key_repository.clone(),
+                key_vault.clone(),
+                agt_client.clone(),
+                require_tenant_key,
+            )),
+            agt_sync_worker: Arc::new(AgtSyncWorker::new(
+                session_factory.clone(),
                 tenant_repository,
                 invoice_repository,
+                agt_submission_repository,
+                tenant_agt_key_repository,
+                key_vault,
                 agt_client.clone(),
+                require_tenant_key,
+                std::time::Duration::from_secs(config.agt_worker_poll_interval_secs),
+                config.agt_worker_batch_size,
             )),
             event_publisher: {
                 Arc::new(
@@ -225,6 +284,11 @@ impl AppState {
                 ),
             ),
             saft_jobs: Arc::new(crate::infrastructure::saft::SaftJobRegistry::new()),
+            commercial_contracts,
+            crm,
+            scheduler,
+            fiscal_maps,
+            search_customers,
             agt_client,
             signer,
             config,

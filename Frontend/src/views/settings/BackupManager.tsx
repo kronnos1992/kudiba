@@ -28,6 +28,7 @@ import {
 } from '../../api/auth';
 import { GlassCard } from '../../components/common/GlassCard';
 import { toast } from '../../stores/toastStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 
 export interface BackupManagerProps {
   tenantId?: string;
@@ -395,10 +396,15 @@ export const BackupManager: React.FC<BackupManagerProps> = ({ tenantId, tenantNa
     }
   };
 
-  const handleDelete = (backup: TenantBackup) => {
-    const confirmed = window.confirm(
-      'Eliminar definitivamente esta cópia de segurança? Esta ação não pode ser revertida.'
-    );
+  const handleDelete = async (backup: TenantBackup) => {
+    const confirmed = await confirmDialog.confirm({
+      title: 'Eliminar cópia de segurança',
+      description: 'Tem a certeza de que pretende eliminar definitivamente esta cópia de segurança?',
+      auditNote: 'Esta ação é irreversível e o pacote de restauro deixará de estar disponível.',
+      confirmLabel: 'Eliminar Definitivamente',
+      cancelLabel: 'Cancelar',
+      variant: 'danger',
+    });
     if (confirmed) {
       deleteMutation.mutate(backup.id);
     }

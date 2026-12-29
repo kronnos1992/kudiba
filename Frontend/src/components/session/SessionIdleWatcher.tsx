@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../stores/authStore';
 import { authApi } from '../../api/auth';
 
@@ -18,6 +19,8 @@ const ACTIVITY_EVENTS: Array<keyof WindowEventMap> = [
 ];
 
 export const SessionIdleWatcher: React.FC = () => {
+  const queryClient = useQueryClient();
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let lastResetAt = 0;
@@ -27,6 +30,7 @@ export const SessionIdleWatcher: React.FC = () => {
       if (refreshToken) {
         void authApi.logout(refreshToken);
       }
+      queryClient.clear();
       logout('idle');
     };
 
@@ -46,7 +50,7 @@ export const SessionIdleWatcher: React.FC = () => {
       if (timer) clearTimeout(timer);
       ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, onActivity));
     };
-  }, []);
+  }, [queryClient]);
 
   return null;
 };

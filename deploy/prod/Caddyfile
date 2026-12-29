@@ -1,0 +1,29 @@
+{
+	email {$KUDIBA_TLS_EMAIL:admin@kudiba.ao}
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+{$KUDIBA_DOMAIN:app.kudiba.ao} {
+	encode zstd gzip
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	reverse_proxy frontend:80 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote_host}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

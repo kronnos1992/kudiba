@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Network,
@@ -23,6 +23,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import {
@@ -39,36 +40,14 @@ import {
   EndpointResponse,
   MappingField,
 } from '../../api/integrations';
-import { useUiStore } from '../../stores/uiStore';
 
 type ActiveTab = 'endpoints' | 'mappings' | 'runs' | 'templates' | 'docs';
-
-const formatSystemType = (value: string) => {
-  const normalized = value.toUpperCase();
-  if (['PRIMAVERA', 'PHC', 'SAGE', 'SAP'].includes(normalized)) return 'ERP_EXTERNO';
-  if (['SHOPIFY', 'WOOCOMMERCE'].includes(normalized)) return 'ECOMMERCE';
-  if (normalized === 'EXCEL_CSV') return 'CSV';
-  if (['ZKTECO', 'HIKVISION'].includes(normalized)) return 'ATTENDANCE';
-  return value;
-};
 
 export const IntegrationsView: React.FC = () => {
   const { activeTenant } = useAuthStore();
   const queryClient = useQueryClient();
-  const { activeSubTabs } = useUiStore();
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(
-    (activeSubTabs.integrations as ActiveTab) || 'endpoints'
-  );
-
-  useEffect(() => {
-    if (
-      activeSubTabs.integrations &&
-      ['endpoints', 'mappings', 'runs', 'templates', 'docs'].includes(activeSubTabs.integrations)
-    ) {
-      setActiveTab(activeSubTabs.integrations as ActiveTab);
-    }
-  }, [activeSubTabs.integrations]);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('endpoints');
 
   const [endpointTypeFilter, setEndpointTypeFilter] = useState<string>('ALL');
   const [endpointSearch, setEndpointSearch] = useState<string>('');
@@ -91,7 +70,7 @@ export const IntegrationsView: React.FC = () => {
 
   const [endpointForm, setEndpointForm] = useState<CreateEndpointPayload>({
     name: '',
-    system_type: 'ERP_EXTERNO',
+    system_type: 'PRIMAVERA',
     connector_type: 'REST_PULL' as ConnectorType,
     description: '',
     auth_type: 'BEARER' as AuthType,
@@ -147,7 +126,7 @@ export const IntegrationsView: React.FC = () => {
       setSelectedEndpointForImport(newEp.id);
       setEndpointForm({
         name: '',
-        system_type: 'ERP_EXTERNO',
+        system_type: 'PRIMAVERA',
         connector_type: 'REST_PULL',
         description: '',
         auth_type: 'BEARER',
@@ -365,7 +344,7 @@ export const IntegrationsView: React.FC = () => {
   };
 
   const getWebhookUrl = (webhookKey?: string | null) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://api.kudiba.ao';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kudiba.mona-it.ao';
     return `${origin}/api/v1/integrations/webhooks/${webhookKey || 'CHAVE_DO_WEBHOOK'}`;
   };
 
@@ -606,7 +585,7 @@ export const IntegrationsView: React.FC = () => {
                   >
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block">
-                        {formatSystemType(tmpl.system_type)}
+                        {tmpl.system_type}
                       </span>
                       <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
                         {tmpl.title}
@@ -672,7 +651,7 @@ export const IntegrationsView: React.FC = () => {
                             </span>
                           </td>
                           <td className="px-4 py-3 font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
-                            {formatSystemType(ep.system_type)}
+                            {ep.system_type}
                           </td>
                           <td className="px-4 py-3">
                             <span
@@ -748,8 +727,16 @@ export const IntegrationsView: React.FC = () => {
                               </button>
 
                               <button
-                                onClick={() => {
-                                  if (confirm(`Deseja remover o conector "${ep.name}"?`)) {
+                                onClick={async () => {
+                                  const confirmed = await confirmDialog.confirm({
+                                    title: 'Remover conector de integração',
+                                    description: `Pretende remover definitivamente o conector "${ep.name}"?`,
+                                    auditNote: 'As sincronizações associadas a este endpoint deixarão de ser executadas.',
+                                    confirmLabel: 'Remover Conector',
+                                    cancelLabel: 'Cancelar',
+                                    variant: 'danger',
+                                  });
+                                  if (confirmed) {
                                     deleteEndpointMutation.mutate(ep.id);
                                   }
                                 }}
@@ -851,8 +838,16 @@ export const IntegrationsView: React.FC = () => {
                           </td>
                           <td className="px-4 py-3 text-center">
                             <button
-                              onClick={() => {
-                                if (confirm(`Eliminar o mapeamento "${m.name}"?`)) {
+                              onClick={async () => {
+                                const confirmed = await confirmDialog.confirm({
+                                  title: 'Eliminar mapeamento de campos',
+                                  description: `Pretende eliminar o mapeamento "${m.name}"?`,
+                                  auditNote: 'Esta ação remove a regra de transformação configurada para o conector.',
+                                  confirmLabel: 'Eliminar Mapeamento',
+                                  cancelLabel: 'Cancelar',
+                                  variant: 'danger',
+                                });
+                                if (confirmed) {
                                   deleteMappingMutation.mutate(m.id);
                                 }
                               }}
@@ -1001,7 +996,7 @@ export const IntegrationsView: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 uppercase">
-                      {formatSystemType(tmpl.system_type)} • {tmpl.connector_type}
+                      {tmpl.system_type} • {tmpl.connector_type}
                     </span>
                     <span className="text-xs font-mono font-bold text-emerald-600">
                       {tmpl.data_format}
@@ -1149,7 +1144,7 @@ export const IntegrationsView: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="Ex: API de Catálogo / Integração Externa"
+                  placeholder="Ex: Primavera ERP Vendas / Catálogo PHC"
                   value={endpointForm.name}
                   onChange={(e) => setEndpointForm({ ...endpointForm, name: e.target.value })}
                   className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
@@ -1166,10 +1161,11 @@ export const IntegrationsView: React.FC = () => {
                     onChange={(e) => setEndpointForm({ ...endpointForm, system_type: e.target.value })}
                     className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
-                    <option value="ERP_EXTERNO">ERP Externo / API</option>
-                    <option value="CSV">Ficheiro CSV</option>
-                    <option value="ECOMMERCE">Loja Online</option>
-                    <option value="ATTENDANCE">Relógio Biométrico</option>
+                    <option value="PRIMAVERA">Primavera ERP</option>
+                    <option value="PHC">PHC Software</option>
+                    <option value="SAP">SAP ERP</option>
+                    <option value="SHOPIFY">Shopify / E-Commerce</option>
+                    <option value="EXCEL_CSV">Ficheiro CSV / Folha Excel</option>
                     <option value="CUSTOM">API Personalizada</option>
                   </select>
                 </div>
@@ -1375,7 +1371,7 @@ export const IntegrationsView: React.FC = () => {
                   >
                     {endpoints.map((ep) => (
                       <option key={ep.id} value={ep.id}>
-                        {ep.name} ({formatSystemType(ep.system_type)} — {ep.data_format})
+                        {ep.name} ({ep.system_type} — {ep.data_format})
                       </option>
                     ))}
                   </select>
@@ -1487,7 +1483,7 @@ export const IntegrationsView: React.FC = () => {
                   >
                     {endpoints.map((ep) => (
                       <option key={ep.id} value={ep.id}>
-                        {ep.name} ({formatSystemType(ep.system_type)})
+                        {ep.name} ({ep.system_type})
                       </option>
                     ))}
                   </select>
@@ -1502,7 +1498,7 @@ export const IntegrationsView: React.FC = () => {
                     required
                     value={mappingForm.name}
                     onChange={(e) => setMappingForm({ ...mappingForm, name: e.target.value })}
-                    placeholder="Ex: Mapeamento de Artigos / Catálogo"
+                    placeholder="Ex: Mapeamento de Faturas Primavera"
                     className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
@@ -1622,6 +1618,7 @@ export const IntegrationsView: React.FC = () => {
                 </div>
 
                 <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs font-mono">
                     <thead className="bg-slate-50 dark:bg-slate-800 font-sans font-bold text-slate-600 dark:text-slate-300">
                       <tr>
@@ -1734,6 +1731,7 @@ export const IntegrationsView: React.FC = () => {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               </div>
 
@@ -1835,7 +1833,7 @@ export const IntegrationsView: React.FC = () => {
                   Instruções de Configuração Externa:
                 </span>
                 <p>
-                  1. Cole este URL no painel do seu provedor (loja online, gateway de pagamento ou ERP).
+                  1. Cole este URL no painel do seu provedor (Shopify, Stripe, WooCommerce ou ERP).
                 </p>
                 <p>2. Método HTTP: <span className="font-mono font-bold">POST</span></p>
                 <p>

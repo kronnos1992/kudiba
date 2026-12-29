@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
   MapPin,
@@ -20,9 +21,10 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { authApi } from '../../api/auth';
-import { invoicingApi } from '../../api/invoicing';
+import { ElectronicInvoicingMode, TenantAgtKeyMetadata, invoicingApi } from '../../api/invoicing';
 import { TenantBankAccount } from '../../types/auth';
 import { toast } from '../../stores/toastStore';
+import { ElectronicInvoicingModeFields } from '../fiscal/ElectronicInvoicingModeFields';
 import { TermsAndPoliciesModal } from '../legal/TermsAndPoliciesModal';
 
 const ANGOLA_PROVINCES = [
@@ -77,6 +79,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
 }) => {
   const { activeTenant, updateActiveTenantSettings } = useAuthStore();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -107,6 +110,16 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
   const [invoiceFooterNotes, setInvoiceFooterNotes] = useState(
     'Os bens ou serviços foram colocados à disposição do adquirente na data e local do presente documento.'
   );
+  const [electronicInvoicingMode, setElectronicInvoicingMode] =
+    useState<ElectronicInvoicingMode>('SAFT_ONLY');
+  const [initialElectronicInvoicingMode, setInitialElectronicInvoicingMode] =
+    useState<ElectronicInvoicingMode>('SAFT_ONLY');
+  const [agtBasicAuthConfigured, setAgtBasicAuthConfigured] = useState(false);
+  const [feAdhesionDate, setFeAdhesionDate] = useState('');
+  const [initialFeAdhesionDate, setInitialFeAdhesionDate] = useState('');
+  const [agtPrivateKeyPem, setAgtPrivateKeyPem] = useState('');
+  const [agtKeyVersion, setAgtKeyVersion] = useState('1');
+  const [agtKeyMeta, setAgtKeyMeta] = useState<TenantAgtKeyMetadata | null>(null);
 
   const [bankAccounts, setBankAccounts] = useState<TenantBankAccount[]>([
     {
@@ -150,7 +163,37 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
       activeTenant.invoice_footer_notes ||
         'Os bens ou serviços foram colocados à disposição do adquirente na data e local do presente documento.'
     );
-    setBankAccounts(activeTenant.bank_accounts || []);
+    if (activeTenant.bank_accounts && activeTenant.bank_accounts.length > 0) {
+      setBankAccounts(activeTenant.bank_accounts);
+    }
+
+    let active = true;
+    setAgtPrivateKeyPem('');
+    Promise.all([
+      invoicingApi.getAgtMode().catch(() => null),
+      invoicingApi.getAgtTenantKey().catch(() => null),
+    ]).then(([modeData, keyData]) => {
+      if (!active) return;
+      if (modeData) {
+        const isoDate = modeData.feAdhesionDate
+          ? (/^(\d{4}-\d{2}-\d{2})/.exec(modeData.feAdhesionDate)?.[1] ?? '')
+          : '';
+        setElectronicInvoicingMode(modeData.electronicInvoicingMode);
+        setInitialElectronicInvoicingMode(modeData.electronicInvoicingMode);
+        setAgtBasicAuthConfigured(Boolean(modeData.agtBasicAuthConfigured));
+        setFeAdhesionDate(isoDate);
+        setInitialFeAdhesionDate(isoDate);
+      }
+      if (keyData) {
+        setAgtKeyMeta(keyData);
+        if (keyData.keyVersion) {
+          setAgtKeyVersion(keyData.keyVersion);
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen, activeTenant]);
 
   if (!isOpen || !activeTenant) return null;
@@ -221,29 +264,17 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
         return false;
       }
     }
-    return true;
-  };
-
-  const validateAllRequired = (): boolean => {
-    if (!companyName.trim() || companyName.trim().length < 2) {
-      setStep(1);
-      toast.warning('Indique a Denominação Social (Razão Social) da empresa (Passo 1).');
-      return false;
-    }
-    if (!nif.trim() || nif.trim().length < 5) {
-      setStep(1);
-      toast.warning('Indique um NIF válido da empresa (Passo 1).');
-      return false;
-    }
-    if (!addressDetail.trim()) {
-      setStep(2);
-      toast.warning('O endereço completo da sede é obrigatório para documentos fiscais (Passo 2).');
-      return false;
-    }
-    if (!city.trim()) {
-      setStep(2);
-      toast.warning('Indique a cidade / município da sede (Passo 2).');
-      return false;
+    if (step === 3) {
+      if (
+        electronicInvoicingMode === 'FE_ENABLED' &&
+        !agtKeyMeta?.configured &&
+        !agtPrivateKeyPem.trim()
+      ) {
+        toast.warning(
+          'Para ativar a Faturação Eletrónica (AGT), cole ou carregue a chave privada RSA do contribuinte.'
+        );
+        return false;
+      }
     }
     return true;
   };
@@ -254,39 +285,16 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
   };
 
   const handleFinish = async () => {
-    if (!validateAllRequired()) return;
+    if (!validateCurrentStep()) return;
     if (!termsAccepted) {
       toast.warning('É necessário aceitar os Termos de Uso e Políticas de Privacidade para concluir a parametrização.');
       return;
     }
-    const hasIncompleteBankAccount = bankAccounts.some((account) => {
-      const hasAnyDetails =
-        account.bank_name.trim() ||
-        account.account_number?.trim() ||
-        account.iban.trim();
-      return Boolean(
-        hasAnyDetails &&
-          (!account.bank_name.trim() || !account.iban.trim())
-      );
-    });
-    if (hasIncompleteBankAccount) {
-      toast.warning('Indique a Instituição Bancária e o IBAN em cada conta configurada, ou remova a linha incompleta.');
-      return;
-    }
     setSaving(true);
-    let tenantSettingsSaved = false;
     try {
-      const cleanedBanks = bankAccounts
-        .filter(
-          (b) => b.bank_name.trim() !== '' && b.iban.trim() !== ''
-        )
-        .map((b) => ({
-          ...b,
-          bank_name: b.bank_name.trim(),
-          iban: b.iban.trim(),
-          account_number: b.account_number?.trim() || '',
-          currency: b.currency || 'AOA',
-        }));
+      const cleanedBanks = bankAccounts.filter(
+        (b) => b.bank_name.trim() !== '' && b.iban.trim() !== ''
+      );
       const payload = {
         company_name: companyName.trim(),
         trade_name: tradeName.trim() || companyName.trim(),
@@ -316,26 +324,51 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
       };
 
       const saved = await authApi.updateTenantSettings(payload);
-      tenantSettingsSaved = true;
-      await invoicingApi.syncFiscalTenant({
-        ...payload,
-        slug: activeTenant.slug || saved.slug,
-      });
+
+      try {
+        await invoicingApi.syncFiscalTenant({
+          ...payload,
+          slug: activeTenant.slug || saved.slug,
+        });
+      } catch {
+        // Sincronização secundária silenciosa caso o motor fiscal esteja em arranque
+      }
+
+      const trimmedPrivateKey = agtPrivateKeyPem.trim();
+      if (trimmedPrivateKey) {
+        await invoicingApi.saveAgtTenantKey({
+          privateKeyPem: trimmedPrivateKey,
+          keyVersion: agtKeyVersion.trim() || '1',
+        });
+        setAgtPrivateKeyPem('');
+      }
+
+      const modeChanged = initialElectronicInvoicingMode !== electronicInvoicingMode;
+      const dateChanged = initialFeAdhesionDate !== feAdhesionDate.trim();
+      if (modeChanged || dateChanged || trimmedPrivateKey) {
+        await invoicingApi.updateAgtMode({
+          electronicInvoicingMode,
+          feAdhesionDate:
+            electronicInvoicingMode === 'FE_ENABLED'
+              ? feAdhesionDate.trim() || new Date().toISOString().slice(0, 10)
+              : feAdhesionDate.trim() || null,
+        });
+      }
 
       updateActiveTenantSettings({
         ...saved,
         onboarding_completed: true,
       });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'agt'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'tenant'] });
 
       toast.success('Parametrização oficial da empresa concluída com sucesso!');
       onClose();
     } catch (err: any) {
-      const details =
-        err.response?.data?.detail || err.response?.data?.error || err.message;
       toast.error(
-        tenantSettingsSaved
-          ? `Os dados foram guardados, mas falhou a sincronização com a faturação${details ? `: ${details}` : '.'} Tente guardar novamente.`
-          : details || 'Erro ao guardar a parametrização da empresa.'
+        err.response?.data?.detail ||
+          err.response?.data?.error ||
+          'Erro ao guardar a parametrização da empresa.'
       );
     } finally {
       setSaving(false);
@@ -764,9 +797,25 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
                   3. Enquadramento Fiscal &amp; Regras de Faturação
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Parametrize o regime de IVA aplicável ao sujeito passivo, a repartição fiscal e as menções obrigatórias do Decreto Presidencial n.º 71/25.
+                  Parametrize o tipo de faturação (SAF-T AO ou Faturação Eletrónica AGT), o regime de IVA aplicável ao sujeito passivo, a repartição fiscal e as menções obrigatórias do Decreto Presidencial n.º 71/25.
                 </p>
               </div>
+
+              <ElectronicInvoicingModeFields
+                mode={electronicInvoicingMode}
+                onModeChange={setElectronicInvoicingMode}
+                adhesionDate={feAdhesionDate}
+                onAdhesionDateChange={setFeAdhesionDate}
+                privateKeyPem={agtPrivateKeyPem}
+                onPrivateKeyPemChange={setAgtPrivateKeyPem}
+                keyVersion={agtKeyVersion}
+                onKeyVersionChange={setAgtKeyVersion}
+                keyConfigured={Boolean(agtKeyMeta?.configured)}
+                configuredKeyVersion={agtKeyMeta?.keyVersion}
+                configuredFingerprint={agtKeyMeta?.keyFingerprintSha256}
+                configuredUpdatedAt={agtKeyMeta?.updatedAt}
+                agtBasicAuthConfigured={agtBasicAuthConfigured}
+              />
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {[
@@ -899,7 +948,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
                     key={idx}
                     className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50"
                   >
-                    <div className="md:col-span-3">
+                    <div className="md:col-span-4">
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">
                         Instituição Bancária
                       </label>
@@ -912,7 +961,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
                         className="input-field text-xs py-1.5"
                       />
                     </div>
-                    <div className="md:col-span-4">
+                    <div className="md:col-span-5">
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">
                         IBAN Oficial
                       </label>
@@ -924,19 +973,7 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
                         className="input-field font-mono text-xs py-1.5"
                       />
                     </div>
-                    <div className="md:col-span-3">
-                      <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">
-                        N.º de Conta <span className="font-normal text-slate-400 lowercase">(opcional)</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={acc.account_number || ''}
-                        onChange={(e) => updateBankAccount(idx, 'account_number', e.target.value)}
-                        placeholder="Ex: 123456789.10.001"
-                        className="input-field font-mono text-xs py-1.5"
-                      />
-                    </div>
-                    <div className="md:col-span-1">
+                    <div className="md:col-span-2">
                       <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase mb-0.5">
                         Moeda
                       </label>
@@ -1040,8 +1077,8 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
                           .filter((b) => b.iban.trim())
                           .map((b, i) => (
                             <p key={i} className="text-slate-700 font-mono text-[11px]">
-                              <strong className="font-sans">{b.bank_name}:</strong> {b.iban}
-                              {b.account_number?.trim() ? ` • Conta: ${b.account_number.trim()}` : ''} ({b.currency || 'AOA'})
+                              <strong className="font-sans">{b.bank_name}:</strong> {b.iban} (
+                              {b.currency || 'AOA'})
                             </p>
                           ))}
                       </div>

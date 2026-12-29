@@ -1,0 +1,1564 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Header>
+    <AuditFileVersion>1.01_01</AuditFileVersion>
+    <CompanyID>5000413178</CompanyID>
+    <TaxRegistrationNumber>5000413178</TaxRegistrationNumber>
+    <TaxAccountingBasis>F</TaxAccountingBasis>
+    <CompanyName>Kudiba Comercial &amp; Serviços Lda</CompanyName>
+    <BusinessName>Kudiba Comercial</BusinessName>
+    <CompanyAddress>
+      <AddressDetail>Avenida 4 de Fevereiro, Edifício Baía de Luanda, 7.º Andar</AddressDetail>
+      <City>Luanda</City>
+      <Country>AO</Country>
+    </CompanyAddress>
+    <FiscalYear>2026</FiscalYear>
+    <StartDate>2026-12-01</StartDate>
+    <EndDate>2026-12-31</EndDate>
+    <CurrencyCode>AOA</CurrencyCode>
+    <DateCreated>2026-12-25</DateCreated>
+    <TaxEntity>Global</TaxEntity>
+    <ProductCompanyTaxID>5000413178</ProductCompanyTaxID>
+    <SoftwareValidationNumber>528/AGT/2026</SoftwareValidationNumber>
+    <ProductID>Kudiba ERP/YHADI SOLUÇÕES - PRESTAÇÃO DE SERVIÇOS, (SU), LDA</ProductID>
+    <ProductVersion>v1.0</ProductVersion>
+    <HeaderComment>SAF-T (AO) Mensal gerado pelo Kudiba ERP em conformidade com o Decreto Presidencial n.º 71/25</HeaderComment>
+    <Telephone>+244 923 000 000</Telephone>
+    <Email>geral@kudiba.mona-it.ao</Email>
+    <Website>https://kudiba.ao</Website>
+  </Header>
+  <MasterFiles>
+    <Customer>
+      <CustomerID>5000123456</CustomerID>
+      <AccountID>Desconhecido</AccountID>
+      <CustomerTaxID>5000123456</CustomerTaxID>
+      <CompanyName>Cliente de Teste Integrado E2E</CompanyName>
+      <BillingAddress>
+        <AddressDetail>Rua Principal 10, Luanda</AddressDetail>
+        <City>Luanda</City>
+        <Country>AO</Country>
+      </BillingAddress>
+      <SelfBillingIndicator>0</SelfBillingIndicator>
+    </Customer>
+    <Customer>
+      <CustomerID>5000471283</CustomerID>
+      <AccountID>Desconhecido</AccountID>
+      <CustomerTaxID>5000471283</CustomerTaxID>
+      <CompanyName>PROJECTO SIGT - NIF TESTE - DRT</CompanyName>
+      <BillingAddress>
+        <AddressDetail>Luanda, Angola</AddressDetail>
+        <City>Luanda</City>
+        <Country>AO</Country>
+      </BillingAddress>
+      <SelfBillingIndicator>0</SelfBillingIndicator>
+    </Customer>
+    <Customer>
+      <CustomerID>5000537039</CustomerID>
+      <AccountID>Desconhecido</AccountID>
+      <CustomerTaxID>5000537039</CustomerTaxID>
+      <CompanyName>SONHE TESTE</CompanyName>
+      <BillingAddress>
+        <AddressDetail>Luanda, Angola</AddressDetail>
+        <City>Luanda</City>
+        <Country>AO</Country>
+      </BillingAddress>
+      <SelfBillingIndicator>0</SelfBillingIndicator>
+    </Customer>
+    <Customer>
+      <CustomerID>5000930091</CustomerID>
+      <AccountID>Desconhecido</AccountID>
+      <CustomerTaxID>5000930091</CustomerTaxID>
+      <CompanyName>ESTE PETROLIFERO</CompanyName>
+      <BillingAddress>
+        <AddressDetail>Luanda, Angola</AddressDetail>
+        <City>Luanda</City>
+        <Country>AO</Country>
+      </BillingAddress>
+      <SelfBillingIndicator>0</SelfBillingIndicator>
+    </Customer>
+    <Customer>
+      <CustomerID>999999999</CustomerID>
+      <AccountID>Desconhecido</AccountID>
+      <CustomerTaxID>999999999</CustomerTaxID>
+      <CompanyName>Consumidor Final</CompanyName>
+      <BillingAddress>
+        <AddressDetail>Venda ao Balcão (POS)</AddressDetail>
+        <City>Luanda</City>
+        <Country>AO</Country>
+      </BillingAddress>
+      <SelfBillingIndicator>0</SelfBillingIndicator>
+    </Customer>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-CONT-01</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Venda emitida em serie de contingencia AGT</ProductDescription>
+      <ProductNumberCode>HML-CONT-01</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-DESC-14</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Licenca Software c/ Desconto 10% (IVA 14%)</ProductDescription>
+      <ProductNumberCode>HML-DESC-14</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-ISENTO-01</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Anulação: Agua de Mesa 1L (Cesta Basica)</ProductDescription>
+      <ProductNumberCode>HML-ISENTO-01</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-IVA-00</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Formacao Isenta (IVA 0% ISE/M02)</ProductDescription>
+      <ProductNumberCode>HML-IVA-00</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-IVA-05</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Genero Cesta Basica (IVA 5% RED)</ProductDescription>
+      <ProductNumberCode>HML-IVA-05</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-IVA-07</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Servico de Hotelaria (IVA 7% INT)</ProductDescription>
+      <ProductNumberCode>HML-IVA-07</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-IVA-14</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Equipamento Informatico (IVA 14% NOR)</ProductDescription>
+      <ProductNumberCode>HML-IVA-14</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-MIX-SE</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Curso de Operacao Fiscal</ProductDescription>
+      <ProductNumberCode>HML-MIX-SE</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-MIX-SG</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Instalacao e Configuracao Tecnica</ProductDescription>
+      <ProductNumberCode>HML-MIX-SG</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-MIX-TB</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Impressora Termica POS 80mm</ProductDescription>
+      <ProductNumberCode>HML-MIX-TB</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-SRV-SE</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Formacao Profissional Certificada</ProductDescription>
+      <ProductNumberCode>HML-SRV-SE</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-SRV-SG</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Consultoria de Sistemas ERP</ProductDescription>
+      <ProductNumberCode>HML-SRV-SG</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-SRV-SS</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Assistencia Medica Empresarial</ProductDescription>
+      <ProductNumberCode>HML-SRV-SS</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-SRV-STP</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Transporte de Passageiros</ProductDescription>
+      <ProductNumberCode>HML-SRV-STP</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>HML-TB-01</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Agua de Mesa 1L (Cesta Basica)</ProductDescription>
+      <ProductNumberCode>HML-TB-01</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>PRD-001</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Agua de Mesa 1L</ProductDescription>
+      <ProductNumberCode>PRD-001</ProductNumberCode>
+    </Product>
+    <Product>
+      <ProductType>P</ProductType>
+      <ProductCode>PROD-93065</ProductCode>
+      <ProductGroup>Geral</ProductGroup>
+      <ProductDescription>Produto Físico E2E Teste 93065</ProductDescription>
+      <ProductNumberCode>PROD-93065</ProductNumberCode>
+    </Product>
+    <TaxTable>
+      <TaxTableEntry>
+        <TaxType>IVA</TaxType>
+        <TaxCountryRegion>AO</TaxCountryRegion>
+        <TaxCode>ISE</TaxCode>
+        <Description>Isento de IVA</Description>
+        <TaxPercentage>0.00</TaxPercentage>
+      </TaxTableEntry>
+      <TaxTableEntry>
+        <TaxType>IVA</TaxType>
+        <TaxCountryRegion>AO</TaxCountryRegion>
+        <TaxCode>INT</TaxCode>
+        <Description>Taxa Intermédia / Reduzida de IVA</Description>
+        <TaxPercentage>5.00</TaxPercentage>
+      </TaxTableEntry>
+      <TaxTableEntry>
+        <TaxType>IVA</TaxType>
+        <TaxCountryRegion>AO</TaxCountryRegion>
+        <TaxCode>INT</TaxCode>
+        <Description>Taxa Intermédia / Reduzida de IVA</Description>
+        <TaxPercentage>7.00</TaxPercentage>
+      </TaxTableEntry>
+      <TaxTableEntry>
+        <TaxType>IVA</TaxType>
+        <TaxCountryRegion>AO</TaxCountryRegion>
+        <TaxCode>NOR</TaxCode>
+        <Description>Taxa Normal de IVA (14%)</Description>
+        <TaxPercentage>14.00</TaxPercentage>
+      </TaxTableEntry>
+    </TaxTable>
+  </MasterFiles>
+  <SourceDocuments>
+    <SalesInvoices>
+      <NumberOfEntries>21</NumberOfEntries>
+      <TotalDebit>295750.00</TotalDebit>
+      <TotalCredit>1198225.00</TotalCredit>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000010</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T09:09:44</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>f5d0c92ae591999d609135cb7b343b24dd91b16a8ee14d3fdda2c734862981da</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T09:09:44</SystemEntryDate>
+        <CustomerID>5000537039</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-DESC-14</ProductCode>
+          <ProductDescription>Licenca Software c/ Desconto 10% (IVA 14%)</ProductDescription>
+          <Quantity>2.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>50000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Licenca Software c/ Desconto 10% (IVA 14%)</Description>
+          <CreditAmount>102600.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>NOR</TaxCode>
+            <TaxPercentage>14.00</TaxPercentage>
+          </Tax>
+          <SettlementAmount>10000.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>12600.00</TaxPayable>
+          <NetTotal>90000.00</NetTotal>
+          <GrossTotal>102600.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000009</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T09:09:44</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>413995b2ce9b1a33b8ae77982994db3765128cb538adfcdf4d1e90ffb821e6d1</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T09:09:44</SystemEntryDate>
+        <CustomerID>5000471283</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-IVA-14</ProductCode>
+          <ProductDescription>Equipamento Informatico (IVA 14% NOR)</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>100000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Equipamento Informatico (IVA 14% NOR)</Description>
+          <CreditAmount>114000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>NOR</TaxCode>
+            <TaxPercentage>14.00</TaxPercentage>
+          </Tax>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>2</LineNumber>
+          <ProductCode>HML-IVA-07</ProductCode>
+          <ProductDescription>Servico de Hotelaria (IVA 7% INT)</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>50000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Servico de Hotelaria (IVA 7% INT)</Description>
+          <CreditAmount>53500.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>INT</TaxCode>
+            <TaxPercentage>7.00</TaxPercentage>
+          </Tax>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>3</LineNumber>
+          <ProductCode>HML-IVA-05</ProductCode>
+          <ProductDescription>Genero Cesta Basica (IVA 5% RED)</ProductDescription>
+          <Quantity>2.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>10000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Genero Cesta Basica (IVA 5% RED)</Description>
+          <CreditAmount>21000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>INT</TaxCode>
+            <TaxPercentage>5.00</TaxPercentage>
+          </Tax>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>4</LineNumber>
+          <ProductCode>HML-IVA-00</ProductCode>
+          <ProductDescription>Formacao Isenta (IVA 0% ISE/M02)</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>20000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Formacao Isenta (IVA 0% ISE/M02)</Description>
+          <CreditAmount>20000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>18500.00</TaxPayable>
+          <NetTotal>190000.00</NetTotal>
+          <GrossTotal>208500.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000008</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T08:06:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>46e0344288f4839f3d519400d7d117fd1f13057a5200c2c0dcbc976028873304</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T08:06:54</SystemEntryDate>
+        <CustomerID>5000930091</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-MIX-TB</ProductCode>
+          <ProductDescription>Impressora Termica POS 80mm</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>80000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Impressora Termica POS 80mm</Description>
+          <CreditAmount>80000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>2</LineNumber>
+          <ProductCode>HML-MIX-SG</ProductCode>
+          <ProductDescription>Instalacao e Configuracao Tecnica</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>50000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Instalacao e Configuracao Tecnica</Description>
+          <CreditAmount>50000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>3</LineNumber>
+          <ProductCode>HML-MIX-SE</ProductCode>
+          <ProductDescription>Curso de Operacao Fiscal</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>30000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Curso de Operacao Fiscal</Description>
+          <CreditAmount>30000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>160000.00</NetTotal>
+          <GrossTotal>160000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000007</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T08:06:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>879946ecaba2fe792165476f365fae2df7e36db0ab292e4fa84e66a24e55f547</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T08:06:54</SystemEntryDate>
+        <CustomerID>5000471283</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-SRV-SG</ProductCode>
+          <ProductDescription>Consultoria de Sistemas ERP</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>100000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Consultoria de Sistemas ERP</Description>
+          <CreditAmount>100000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>100000.00</NetTotal>
+          <GrossTotal>100000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000006</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T08:06:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>176bf8c5d6c722985b6fb13ca399f83cd5262a43fcbacd5f66632a0a281819fe</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T08:06:54</SystemEntryDate>
+        <CustomerID>5000471283</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-SRV-SE</ProductCode>
+          <ProductDescription>Formacao Profissional Certificada</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>60000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Formacao Profissional Certificada</Description>
+          <CreditAmount>60000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>2</LineNumber>
+          <ProductCode>HML-SRV-SS</ProductCode>
+          <ProductDescription>Assistencia Medica Empresarial</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>40000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Assistencia Medica Empresarial</Description>
+          <CreditAmount>40000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>3</LineNumber>
+          <ProductCode>HML-SRV-STP</ProductCode>
+          <ProductDescription>Transporte de Passageiros</ProductDescription>
+          <Quantity>2.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>15000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Transporte de Passageiros</Description>
+          <CreditAmount>30000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>130000.00</NetTotal>
+          <GrossTotal>130000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000005</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T08:06:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>bbeba109bef4720de149667b4ee4477c90c016a395d26a684c7b2a441ce89b72</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T08:06:54</SystemEntryDate>
+        <CustomerID>5000537039</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-TB-01</ProductCode>
+          <ProductDescription>Agua de Mesa 1L (Cesta Basica)</ProductDescription>
+          <Quantity>10.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>2500.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Agua de Mesa 1L (Cesta Basica)</Description>
+          <CreditAmount>25000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>25000.00</NetTotal>
+          <GrossTotal>25000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>NC NC7826S11212N/000004</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T09:09:36</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>812dd5343a227777dd8528097aeab6a6fc3e613c0121b23d982c207aa31371ab</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>NC</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T09:09:36</SystemEntryDate>
+        <CustomerID>5000537039</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-TB-01</ProductCode>
+          <ProductDescription>Devolucao parcial: Agua de Mesa 1L (Cesta Basica)</ProductDescription>
+          <Quantity>4.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>2500.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000005</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Devolucao parcial: Agua de Mesa 1L (Cesta Basica)</Description>
+          <DebitAmount>10000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>10000.00</NetTotal>
+          <GrossTotal>10000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FR FR7826S10005N/000004</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T08:06:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>50fbd63ea6ae367e404601dfad8aa6571dc32c098c6dde87dc7b45768e517206</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FR</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T08:06:54</SystemEntryDate>
+        <CustomerID>999999999</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>PRD-001</ProductCode>
+          <ProductDescription>Agua de Mesa 1L</ProductDescription>
+          <Quantity>4.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>125.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Agua de Mesa 1L</Description>
+          <CreditAmount>500.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>500.00</NetTotal>
+          <GrossTotal>500.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>NC NC7826S11212N/000003</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T08:06:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>271bbfddf4eb4055ce7b4ff2002648ddd81f1937379239edec17dee487ae5008</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>NC</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T08:06:54</SystemEntryDate>
+        <CustomerID>5000471283</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-SRV-SE</ProductCode>
+          <ProductDescription>Anulação: Formacao Profissional Certificada</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>60000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000006</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Formacao Profissional Certificada</Description>
+          <DebitAmount>60000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>2</LineNumber>
+          <ProductCode>HML-SRV-SS</ProductCode>
+          <ProductDescription>Anulação: Assistencia Medica Empresarial</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>40000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000006</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Assistencia Medica Empresarial</Description>
+          <DebitAmount>40000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>3</LineNumber>
+          <ProductCode>HML-SRV-STP</ProductCode>
+          <ProductDescription>Anulação: Transporte de Passageiros</ProductDescription>
+          <Quantity>2.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>15000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000006</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Transporte de Passageiros</Description>
+          <DebitAmount>30000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>130000.00</NetTotal>
+          <GrossTotal>130000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FR FR7826S10005N/000003</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T08:05:11</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>baec99cf9c4a6f07aaf861d3c1388e1b13981a92e0bd966fa698decb49cc20b1</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FR</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T08:05:11</SystemEntryDate>
+        <CustomerID>999999999</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>PRD-001</ProductCode>
+          <ProductDescription>Agua de Mesa 1L</ProductDescription>
+          <Quantity>4.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>125.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Agua de Mesa 1L</Description>
+          <CreditAmount>500.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>500.00</NetTotal>
+          <GrossTotal>500.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14550C/000001</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T09:21:30</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>7831f8c81e2531c917dc845142f62b4c0347bb9f161ab3491b2383541cbd770b</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T09:21:30</SystemEntryDate>
+        <CustomerID>5000537039</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-CONT-01</ProductCode>
+          <ProductDescription>Venda emitida em serie de contingencia AGT</ProductDescription>
+          <Quantity>2.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>15000.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Venda emitida em serie de contingencia AGT</Description>
+          <CreditAmount>30000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>30000.00</NetTotal>
+          <GrossTotal>30000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT E2E93065/000001</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-25T10:04:25</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>6dffd3d8bab08c6b331028c6e0f63cfb929654a9f59bc80c3f853d3a4231793e</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-25</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-25T10:04:25</SystemEntryDate>
+        <CustomerID>5000123456</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>PROD-93065</ProductCode>
+          <ProductDescription>Produto Físico E2E Teste 93065</ProductDescription>
+          <Quantity>10.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>2500.0000</UnitPrice>
+          <TaxPointDate>2026-12-25</TaxPointDate>
+          <Description>Produto Físico E2E Teste 93065</Description>
+          <CreditAmount>25000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>25000.00</NetTotal>
+          <GrossTotal>25000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000004</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:34:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>6e41f0c065397fdb786c7fdf4bc7388e3fe16ce08f95c93e7cf857e3630b727f</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:34:54</SystemEntryDate>
+        <CustomerID>5000930091</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-MIX-TB</ProductCode>
+          <ProductDescription>Impressora Termica POS 80mm</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>80000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Impressora Termica POS 80mm</Description>
+          <CreditAmount>80000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>2</LineNumber>
+          <ProductCode>HML-MIX-SG</ProductCode>
+          <ProductDescription>Instalacao e Configuracao Tecnica</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>50000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Instalacao e Configuracao Tecnica</Description>
+          <CreditAmount>50000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>3</LineNumber>
+          <ProductCode>HML-MIX-SE</ProductCode>
+          <ProductDescription>Curso de Operacao Fiscal</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>30000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Curso de Operacao Fiscal</Description>
+          <CreditAmount>30000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>160000.00</NetTotal>
+          <GrossTotal>160000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000003</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:34:54</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>009484dee183701670f8d2801dda7bae52188d56a2626f2ed0673585b21c3daf</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:34:54</SystemEntryDate>
+        <CustomerID>5000471283</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-SRV-SG</ProductCode>
+          <ProductDescription>Consultoria de Sistemas ERP</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>100000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Consultoria de Sistemas ERP</Description>
+          <CreditAmount>100000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>100000.00</NetTotal>
+          <GrossTotal>100000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FR FR7826S10005N/000002</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:30:34</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>086de08dadecb588db59a12a0939e04b988e9caecdf2ba3edca090fb120d55b3</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>FR</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:30:34</SystemEntryDate>
+        <CustomerID>999999999</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>PRD-001</ProductCode>
+          <ProductDescription>Agua de Mesa 1L</ProductDescription>
+          <Quantity>3.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>125.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Agua de Mesa 1L</Description>
+          <CreditAmount>375.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>375.00</NetTotal>
+          <GrossTotal>375.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000002</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:34:27</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>252a3bf757c8713ad017acec617df26f5122e274a195f13171175c8670718a67</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:34:27</SystemEntryDate>
+        <CustomerID>5000471283</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-SRV-SE</ProductCode>
+          <ProductDescription>Formacao Profissional Certificada</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>60000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Formacao Profissional Certificada</Description>
+          <CreditAmount>60000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>2</LineNumber>
+          <ProductCode>HML-SRV-SS</ProductCode>
+          <ProductDescription>Assistencia Medica Empresarial</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>40000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Assistencia Medica Empresarial</Description>
+          <CreditAmount>40000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>3</LineNumber>
+          <ProductCode>HML-SRV-STP</ProductCode>
+          <ProductDescription>Transporte de Passageiros</ProductDescription>
+          <Quantity>2.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>15000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Transporte de Passageiros</Description>
+          <CreditAmount>30000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>130000.00</NetTotal>
+          <GrossTotal>130000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>NC NC7826S11212N/000002</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:42:09</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>f4bc7066e9bc75c1c042c540bdf2458c9c849b312665e63802ee651a9ee28bc7</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>NC</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:42:09</SystemEntryDate>
+        <CustomerID>5000471283</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-SRV-SE</ProductCode>
+          <ProductDescription>Anulação: Formacao Profissional Certificada</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>60000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000002</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Formacao Profissional Certificada</Description>
+          <DebitAmount>60000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>2</LineNumber>
+          <ProductCode>HML-SRV-SS</ProductCode>
+          <ProductDescription>Anulação: Assistencia Medica Empresarial</ProductDescription>
+          <Quantity>1.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>40000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000002</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Assistencia Medica Empresarial</Description>
+          <DebitAmount>40000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <Line>
+          <LineNumber>3</LineNumber>
+          <ProductCode>HML-SRV-STP</ProductCode>
+          <ProductDescription>Anulação: Transporte de Passageiros</ProductDescription>
+          <Quantity>2.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>15000.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000002</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Transporte de Passageiros</Description>
+          <DebitAmount>30000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>130000.00</NetTotal>
+          <GrossTotal>130000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>NC NC7826S11212N/000001</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:34:28</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>a581c111ab552af8a96c1daa6000f2398a8fe88438553019720e03a8c3982b29</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>NC</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:34:28</SystemEntryDate>
+        <CustomerID>5000537039</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-ISENTO-01</ProductCode>
+          <ProductDescription>Anulação: Agua de Mesa 1L (Cesta Basica)</ProductDescription>
+          <Quantity>10.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>2500.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <References>
+            <Reference>FT FT7826S14547N/000001</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Agua de Mesa 1L (Cesta Basica)</Description>
+          <DebitAmount>25000.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>25000.00</NetTotal>
+          <GrossTotal>25000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FR FR7826S10005N/000001</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:25:34</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>f18a903b124b3e5cdc20534d528ac6054323913950335df975864830470c9911</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>FR</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:25:34</SystemEntryDate>
+        <CustomerID>999999999</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>PRD-001</ProductCode>
+          <ProductDescription>Agua de Mesa 1L</ProductDescription>
+          <Quantity>6.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>125.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Agua de Mesa 1L</Description>
+          <CreditAmount>750.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>750.00</NetTotal>
+          <GrossTotal>750.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>FT FT7826S14547N/000001</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:34:27</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>43ad59c8acf769b265808c29d93442cf493e9d249493855997b155766fb44b57</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>FT</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:34:27</SystemEntryDate>
+        <CustomerID>5000537039</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>HML-ISENTO-01</ProductCode>
+          <ProductDescription>Agua de Mesa 1L (Cesta Basica)</ProductDescription>
+          <Quantity>10.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>2500.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <Description>Agua de Mesa 1L (Cesta Basica)</Description>
+          <CreditAmount>25000.00</CreditAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>25000.00</NetTotal>
+          <GrossTotal>25000.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+      <Invoice>
+        <InvoiceNo>NC FR7826S10005N/000001</InvoiceNo>
+        <DocumentStatus>
+          <InvoiceStatus>N</InvoiceStatus>
+          <InvoiceStatusDate>2026-12-24T23:30:09</InvoiceStatusDate>
+          <SourceID>kudiba_user</SourceID>
+          <SourceBilling>P</SourceBilling>
+        </DocumentStatus>
+        <Hash>3bcf7b777752f1c3054ea0043a6c8a60e9b03ed60025ddbde7e8edae32a73cef</Hash>
+        <HashControl>1</HashControl>
+        <Period>12</Period>
+        <InvoiceDate>2026-12-24</InvoiceDate>
+        <InvoiceType>NC</InvoiceType>
+        <SpecialRegimes>
+          <SelfBillingIndicator>0</SelfBillingIndicator>
+          <CashVATSchemeIndicator>0</CashVATSchemeIndicator>
+          <ThirdPartiesBillingIndicator>0</ThirdPartiesBillingIndicator>
+        </SpecialRegimes>
+        <SourceID>kudiba_user</SourceID>
+        <SystemEntryDate>2026-12-24T23:30:09</SystemEntryDate>
+        <CustomerID>999999999</CustomerID>
+        <Line>
+          <LineNumber>1</LineNumber>
+          <ProductCode>PRD-001</ProductCode>
+          <ProductDescription>Anulação: Agua de Mesa 1L</ProductDescription>
+          <Quantity>6.0000</Quantity>
+          <UnitOfMeasure>Un</UnitOfMeasure>
+          <UnitPrice>125.0000</UnitPrice>
+          <TaxPointDate>2026-12-24</TaxPointDate>
+          <References>
+            <Reference>FR FR7826S10005N/000001</Reference>
+            <Reason>Rectificação / crédito de fatura</Reason>
+          </References>
+          <Description>Anulação: Agua de Mesa 1L</Description>
+          <DebitAmount>750.00</DebitAmount>
+          <Tax>
+            <TaxType>IVA</TaxType>
+            <TaxCountryRegion>AO</TaxCountryRegion>
+            <TaxCode>ISE</TaxCode>
+            <TaxPercentage>0.00</TaxPercentage>
+          </Tax>
+          <TaxExemptionReason>Transmissão de bens e prestação de serviços isentas de IVA</TaxExemptionReason>
+          <TaxExemptionCode>M02</TaxExemptionCode>
+          <SettlementAmount>0.00</SettlementAmount>
+        </Line>
+        <DocumentTotals>
+          <TaxPayable>0.00</TaxPayable>
+          <NetTotal>750.00</NetTotal>
+          <GrossTotal>750.00</GrossTotal>
+        </DocumentTotals>
+      </Invoice>
+    </SalesInvoices>
+  </SourceDocuments>
+</AuditFile>

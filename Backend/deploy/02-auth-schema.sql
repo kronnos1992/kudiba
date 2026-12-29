@@ -119,7 +119,7 @@ VALUES (
     'Luanda',
     'AO',
     '+244 923 000 000',
-    'geral@kudiba.ao',
+    'geral@kudiba.mona-it.ao',
     'https://kudiba.ao',
     'CRC Luanda n.º 2026-00412',
     '2.000.000,00 Kz',
@@ -182,6 +182,9 @@ CREATE TABLE IF NOT EXISTS kudiba_core.roles (
     tenant_id UUID NULL REFERENCES kudiba_core.tenants(id) ON DELETE CASCADE, -- NULL = perfil de sistema (global)
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE kudiba_core.roles
+    ADD COLUMN IF NOT EXISTS tenant_id UUID NULL REFERENCES kudiba_core.tenants(id) ON DELETE CASCADE;
 
 CREATE INDEX IF NOT EXISTS idx_roles_tenant ON kudiba_core.roles(tenant_id);
 

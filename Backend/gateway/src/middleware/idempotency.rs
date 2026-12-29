@@ -55,12 +55,12 @@ pub async fn idempotency_middleware(
 
     // A chave de idempotência é rigorosamente escopada por Organização, Método HTTP, Caminho e Chave
     let method = req.method().as_str();
-    let path = req.uri().path();
+    let path = req.uri().path().to_string();
     let redis_key = format!("idempotency:{}:{}:{}:{}", tenant_id, method, path, key);
 
     let mut redis_conn = match state.get_redis_conn().await {
         Some(c) => c,
-        None => return idempotency_unavailable_response(path),
+        None => return idempotency_unavailable_response(&path),
     };
 
     // 1. Tentar adquirir lock exclusivo para esta chave (TTL de 120 segundos)
@@ -74,7 +74,7 @@ pub async fn idempotency_middleware(
         .await
     {
         Ok(val) => val,
-        Err(_) => return idempotency_unavailable_response(path),
+        Err(_) => return idempotency_unavailable_response(&path),
     };
 
     if !acquired {
@@ -122,9 +122,21 @@ pub async fn idempotency_middleware(
     // 3. APENAS respostas bem-sucedidas (2xx) são cacheadas por 24 horas (86400 segundos)
     if status.is_success() {
         let (parts, body) = response.into_parts();
-        let bytes = to_bytes(body, state.config.max_body_bytes)
-            .await
-            .unwrap_or_default();
+        let bytes = match to_bytes(body, state.config.max_body_bytes).await {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                let _: Result<(), _> = redis_conn.del(&redis_key).await;
+                return ProblemDetail::new(
+                    "https://api.kudiba.ao/errors/idempotency-body-too-large",
+                    "Resposta Excede Limite de Cache Idempotente",
+                    StatusCode::BAD_GATEWAY,
+                    "A resposta do serviço excedeu o tamanho máximo suportado pelo cache de idempotência.",
+                    path,
+                    "IDEMPOTENCY_RESPONSE_TOO_LARGE",
+                )
+                .into_response();
+            }
+        };
 
         let mut headers_map = HashMap::new();
         for (k, v) in &parts.headers {

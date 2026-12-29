@@ -19,6 +19,64 @@ impl PayableCommands {
         Self { pool }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_payable_from_event(
+        &self,
+        tenant_id: Uuid,
+        source_document_ref: &str,
+        supplier_id: Option<String>,
+        supplier_name: &str,
+        supplier_nif: Option<String>,
+        invoice_number: &str,
+        currency: &str,
+        gross_total: Decimal,
+        withholding_rate: Decimal,
+        withholding_amount: Decimal,
+        net_payable: Decimal,
+        issue_date: chrono::NaiveDate,
+        due_date: chrono::NaiveDate,
+    ) -> Result<(), DomainError> {
+        let now = Utc::now();
+        sqlx::query(
+            r#"
+            INSERT INTO kudiba_treasury.invoice_payables (
+                id, tenant_id, supplier_id, supplier_name, supplier_nif, invoice_number,
+                activity_type, category, currency, gross_total, withholding_rate, withholding_amount,
+                net_payable, amount_paid, due_date, issue_date, payment_method, status, notes,
+                source_document_ref, created_at, updated_at
+            ) VALUES (
+                gen_random_uuid(), $1, $2, $3, $4, $5,
+                'OPERATIONAL'::kudiba_treasury.activity_type, 'FORNECEDORES_MERCADORIAS',
+                $6::kudiba_treasury.currency_code, $7, $8, $9,
+                $10, 0, $11, $12, 'TRANSFERENCIA'::kudiba_treasury.payment_method, 'OUTSTANDING',
+                'Gerado automaticamente a partir do módulo de Compras', $13, $14, $14
+            )
+            ON CONFLICT (tenant_id, source_document_ref)
+            WHERE source_document_ref IS NOT NULL
+            DO NOTHING
+            "#,
+        )
+        .bind(tenant_id)
+        .bind(supplier_id)
+        .bind(supplier_name)
+        .bind(supplier_nif)
+        .bind(invoice_number)
+        .bind(currency)
+        .bind(gross_total)
+        .bind(withholding_rate)
+        .bind(withholding_amount)
+        .bind(net_payable)
+        .bind(due_date)
+        .bind(issue_date)
+        .bind(source_document_ref)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DomainError::DatabaseError(e.to_string()))?;
+
+        Ok(())
+    }
+
     pub async fn create_payable(
         &self,
         tenant_id: Uuid,

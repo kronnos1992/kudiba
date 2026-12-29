@@ -18,40 +18,8 @@ pub struct TenantBankAccount {
     pub is_primary: bool,
 }
 
-impl TenantBankAccount {
-    pub fn resolved_account_number(&self) -> Option<String> {
-        let trimmed_acc = self
-            .account_number
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        if let Some(acc) = trimmed_acc {
-            return Some(acc.to_string());
-        }
-        let clean_iban: String = self
-            .iban
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .collect();
-        if clean_iban.len() == 25 && clean_iban.starts_with("AO06") {
-            let account_part = &clean_iban[12..23];
-            if !account_part.is_empty() {
-                return Some(account_part.to_string());
-            }
-        }
-        None
-    }
-
-    pub fn has_required_payment_details(&self) -> bool {
-        !self.bank_name.trim().is_empty()
-            && !self.iban.trim().is_empty()
-            && (self
-                .account_number
-                .as_deref()
-                .is_some_and(|value| !value.trim().is_empty())
-                || self.resolved_account_number().is_some())
-    }
-}
+pub const ELECTRONIC_INVOICING_MODE_SAFT_ONLY: &str = "SAFT_ONLY";
+pub const ELECTRONIC_INVOICING_MODE_FE_ENABLED: &str = "FE_ENABLED";
 
 /// Dados cadastrais e fiscais da organização / sujeito passivo (Tenant)
 #[derive(Debug, Clone, Serialize)]
@@ -81,46 +49,14 @@ pub struct Tenant {
     pub bank_accounts: Vec<TenantBankAccount>,
     pub status: String,
     pub tax_regime_code: String,
+    pub electronic_invoicing_mode: String,
+    pub fe_adhesion_date: Option<DateTime<Utc>>,
     pub contingency_started_at: Option<DateTime<Utc>>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exige_banco_numero_de_conta_e_iban() {
-        let account = TenantBankAccount {
-            bank_name: "BAI".to_string(),
-            account_number: Some("123456789".to_string()),
-            iban: "AO06004000001234567890123".to_string(),
-            ..TenantBankAccount::default()
-        };
-        assert!(account.has_required_payment_details());
-
-        let missing_number = TenantBankAccount {
-            account_number: None,
-            iban: "NOT_AN_IBAN".to_string(),
-            ..account.clone()
-        };
-        assert!(!missing_number.has_required_payment_details());
-
-        let derived_from_iban = TenantBankAccount {
-            bank_name: "BIC".to_string(),
-            account_number: None,
-            iban: "AO06.0051.0000.1757.0554.10137".to_string(),
-            ..TenantBankAccount::default()
-        };
-        assert!(derived_from_iban.has_required_payment_details());
-        assert_eq!(
-            derived_from_iban.resolved_account_number().as_deref(),
-            Some("17570554101")
-        );
-
-        let blank_iban = TenantBankAccount {
-            iban: "  ".to_string(),
-            ..account
-        };
-        assert!(!blank_iban.has_required_payment_details());
+impl Tenant {
+    pub fn is_electronic_invoicing_enabled(&self) -> bool {
+        self.electronic_invoicing_mode
+            .eq_ignore_ascii_case(ELECTRONIC_INVOICING_MODE_FE_ENABLED)
     }
 }

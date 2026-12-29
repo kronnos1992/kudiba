@@ -44,7 +44,7 @@ const processQueue = (error: AxiosError | null, token: string | null = null) => 
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const { accessToken, activeTenant, activeBranch } = useAuthStore.getState();
-    const token = accessToken || localStorage.getItem('kudiba_access_token');
+    const token = accessToken || sessionStorage.getItem('kudiba_access_token');
     const tenantId = activeTenant?.id || getTokenTenantId(token);
 
     if (token) {
@@ -97,10 +97,10 @@ apiClient.interceptors.response.use(
     }
 
     const authStore = useAuthStore.getState();
-    const refreshToken = authStore.refreshToken;
+    const canRefreshViaCookie = authStore.isAuthenticated || Boolean(authStore.refreshToken);
 
-    if (!refreshToken || originalRequest.url?.includes('/auth/login') || originalRequest.url?.includes('/auth/refresh')) {
-      authStore.logout(refreshToken ? 'expired' : undefined);
+    if (!canRefreshViaCookie || originalRequest.url?.includes('/auth/login') || originalRequest.url?.includes('/auth/refresh')) {
+      authStore.logout(canRefreshViaCookie ? 'expired' : undefined);
       return Promise.reject(error);
     }
 
@@ -121,14 +121,12 @@ apiClient.interceptors.response.use(
     try {
       const response = await axios.post(
         `${BASE_URL}/api/v1/auth/refresh`,
-        {
-          refresh_token: refreshToken || undefined,
-        },
+        authStore.refreshToken ? { refresh_token: authStore.refreshToken } : {},
         { withCredentials: true }
       );
 
-      const { access_token, refresh_token: newRefreshToken, expires_in } = response.data;
-      authStore.updateTokens(access_token, newRefreshToken || refreshToken, expires_in);
+      const { access_token, expires_in } = response.data;
+      authStore.updateTokens(access_token, null, expires_in);
 
       processQueue(null, access_token);
       originalRequest.headers.Authorization = `Bearer ${access_token}`;

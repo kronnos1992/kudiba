@@ -45,6 +45,8 @@ class BackupStorage:
             except Exception:
                 pass
             return hashlib.sha256(raw.encode("utf-8")).digest()
+        if (self.config.environment or "").lower() in {"prod", "production"}:
+            raise ValueError("BACKUP_ENCRYPTION_KEY é obrigatória em produção.")
         seed = f"kudiba-tenant-backup:{self.config.jwt_secret}".encode("utf-8")
         return hashlib.sha256(seed).digest()
 

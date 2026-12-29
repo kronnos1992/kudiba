@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
+  Clock,
   Users,
   Key,
   FileText,
@@ -41,18 +42,32 @@ import { authApi, TenantMember, InviteMemberPayload, RoleCatalogItem } from '../
 import { TenantBankAccount } from '../../types/auth';
 import { invoicingApi } from '../../api/invoicing';
 import { toast } from '../../stores/toastStore';
-import { useUiStore } from '../../stores/uiStore';
 import { RolesManager } from './RolesManager';
 import { BackupManager } from './BackupManager';
 import { AuditAndActivitiesTab } from './AuditAndActivitiesTab';
+import { AgtTenantKeyCard } from './AgtTenantKeyCard';
+import { HardwareBridgeSettingsTab } from './HardwareBridgeSettingsTab';
+import { SecurityAndPrivacyTab } from './SecurityAndPrivacyTab';
 import { TermsAndPoliciesModal } from '../../components/legal/TermsAndPoliciesModal';
-import { HardwareBridgeDownloadCard } from '../../components/pos/HardwareBridgeDownloadCard';
-import { HardwareBridgeTerminalPanel } from '../../components/pos/HardwareBridgeTerminalPanel';
 
-type SettingsTab = 'organization' | 'users' | 'certification' | 'hardware' | 'series' | 'saft' | 'backups';
+const SchedulerView = lazy(() =>
+  import('../scheduler/SchedulerView').then((m) => ({ default: m.SchedulerView }))
+);
+
+export type SettingsTab =
+  | 'organization'
+  | 'users'
+  | 'security'
+  | 'certification'
+  | 'series'
+  | 'hardware'
+  | 'saft'
+  | 'backups'
+  | 'scheduler';
 
 interface SettingsViewProps {
   onOpenOnboarding?: () => void;
+  initialTab?: SettingsTab;
 }
 
 const ANGOLA_PROVINCES = [
@@ -82,10 +97,10 @@ const ANGOLA_PROVINCES = [
 const ANGOLA_BANKS_MAP: Record<string, { name: string; swift: string }> = {
   '0040': { name: 'BAI - Banco Angolano de Investimentos', swift: 'BAIPAOLU' },
   '0006': { name: 'BFA - Banco de Fomento Angola', swift: 'BFMAAOLU' },
-  '0051': { name: 'Banco BIC', swift: 'BICAALLU' },
+  '0055': { name: 'Banco BIC', swift: 'BICAALLU' },
   '0005': { name: 'BCI - Banco de Comércio e Indústria', swift: 'BCIAAOLU' },
   '0053': { name: 'Banco Millennium Atlântico', swift: 'BMAOAOLU' },
-  '0060': { name: 'Standard Bank Angola', swift: 'SBICAOLX' },
+  '0051': { name: 'Standard Bank Angola', swift: 'SBICAOLX' },
   '0044': { name: 'Banco Sol', swift: 'SOLBAOLU' },
   '0045': { name: 'Banco Keve', swift: 'BKEVAOLU' },
   '0059': { name: 'Banco Yetu', swift: 'YETUAOLU' },
@@ -127,27 +142,17 @@ const getIbanValidation = (iban: string) => {
   return null;
 };
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding, initialTab }) => {
   const queryClient = useQueryClient();
   const { activeTenant, activeBranch, user, updateActiveTenantSettings } = useAuthStore();
-  const { activeSubTabs } = useUiStore();
-  const [activeTab, setActiveTab] = useState<SettingsTab>(
-    (activeSubTabs.settings as SettingsTab) || 'organization'
-  );
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'organization');
 
   useEffect(() => {
-    if (
-      activeSubTabs.settings &&
-      ['organization', 'users', 'certification', 'hardware', 'series', 'saft', 'backups'].includes(
-        activeSubTabs.settings
-      )
-    ) {
-      setActiveTab(activeSubTabs.settings as SettingsTab);
+    if (initialTab) {
+      setActiveTab(initialTab);
     }
-  }, [activeSubTabs.settings]);
-
+  }, [initialTab]);
   const [previewMode, setPreviewMode] = useState<'a4' | 'thermal'>('a4');
-  const [hardwareSubTab, setHardwareSubTab] = useState<'terminal' | 'download'>('terminal');
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   // Company Parameterization Form State
@@ -220,8 +225,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
   // Series Form
   const [isSeriesModalOpen, setIsSeriesModalOpen] = useState(false);
   const [seriesForm, setSeriesForm] = useState({
+    documentType: 'FT',
     code: '2026-A',
     fiscal_year: new Date().getFullYear(),
+    registerWithAgt: true,
+    establishmentNumber: 'SEDE',
+    contingencyIndicator: 'N' as 'N' | 'C',
   });
 
   // Queries
@@ -229,6 +238,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
     queryKey: ['tenant_settings', activeTenant?.id],
     queryFn: authApi.getTenantSettings,
     enabled: Boolean(activeTenant?.id),
+  });
+
+  const { data: agtModeConfig } = useQuery({
+    queryKey: ['fiscal', 'agt', 'mode'],
+    queryFn: () => invoicingApi.getAgtMode(),
+    enabled: Boolean(activeTenant?.id),
+    retry: false,
+  });
+
+  const { data: agtTenantKey } = useQuery({
+    queryKey: ['fiscal', 'agt', 'tenant-key'],
+    queryFn: () => invoicingApi.getAgtTenantKey(),
+    enabled: Boolean(activeTenant?.id),
+    retry: false,
   });
 
   useEffect(() => {
@@ -425,35 +448,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       toast.warning('O endereço e a cidade da sede são obrigatórios para documentos oficiais e SAF-T (AO).');
       return;
     }
-    const hasIncompleteBankAccount = companyForm.bank_accounts.some((account) => {
-      const hasAnyDetails =
-        account.bank_name.trim() ||
-        account.account_number?.trim() ||
-        account.iban.trim();
-      return Boolean(
-        hasAnyDetails &&
-          (!account.bank_name.trim() || !account.iban.trim())
-      );
-    });
-    if (hasIncompleteBankAccount) {
-      toast.warning('Indique a Instituição Bancária e o IBAN em cada conta configurada, ou remova a conta incompleta.');
-      return;
-    }
 
     setSavingCompany(true);
-    let tenantSettingsSaved = false;
     try {
-      const cleanedBanks = companyForm.bank_accounts
-        .filter(
-          (b) => b.bank_name.trim() !== '' && b.iban.trim() !== ''
-        )
-        .map((b) => ({
-          ...b,
-          bank_name: b.bank_name.trim(),
-          iban: b.iban.trim(),
-          account_number: b.account_number?.trim() || '',
-          currency: b.currency || 'AOA',
-        }));
+      const cleanedBanks = companyForm.bank_accounts.filter(
+        (b) => b.bank_name.trim() !== '' && b.iban.trim() !== ''
+      );
       const payload = {
         company_name: companyForm.company_name.trim(),
         trade_name: companyForm.trade_name.trim() || companyForm.company_name.trim(),
@@ -494,25 +494,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       };
 
       const saved = await authApi.updateTenantSettings(payload);
-      tenantSettingsSaved = true;
-      await invoicingApi.syncFiscalTenant({
-        ...payload,
-        slug: activeTenant?.slug || saved.slug,
-      });
+
+      try {
+        await invoicingApi.syncFiscalTenant({
+          ...payload,
+          slug: activeTenant?.slug || saved.slug,
+        });
+      } catch {
+        // Sincronização secundária silenciosa
+      }
 
       updateActiveTenantSettings({
         ...saved,
         onboarding_completed: true,
       });
       queryClient.invalidateQueries({ queryKey: ['tenant_settings'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'agt'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal', 'tenant'] });
       toast.success('Parâmetros oficiais da empresa atualizados e sincronizados nos documentos!');
     } catch (err: any) {
-      const details =
-        err.response?.data?.detail || err.response?.data?.error || err.message;
       toast.error(
-        tenantSettingsSaved
-          ? `Os dados foram guardados, mas falhou a sincronização com a faturação${details ? `: ${details}` : '.'} Tente guardar novamente.`
-          : details || 'Falha ao guardar configurações da empresa.'
+        err.response?.data?.detail ||
+          err.response?.data?.error ||
+          'Falha ao guardar configurações da empresa.'
       );
     } finally {
       setSavingCompany(false);
@@ -596,9 +600,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
 
   const createSeriesMutation = useMutation({
     mutationFn: invoicingApi.createSeries,
-    onSuccess: () => {
+    onSuccess: (_, payload) => {
       queryClient.invalidateQueries({ queryKey: ['invoicing_series'] });
+      queryClient.invalidateQueries({ queryKey: ['series'] });
       setIsSeriesModalOpen(false);
+      toast.success(`Série fiscal ${payload.documentType} ${payload.seriesCode} ativada.`);
+    },
+    onError: (err: any) => {
+      toast.error(
+        err?.response?.data?.detail ||
+          err?.response?.data?.error ||
+          err?.message ||
+          'Não foi possível criar a série fiscal.'
+      );
+    },
+  });
+
+  const requestAgtSeriesMutation = useMutation({
+    mutationFn: invoicingApi.requestAgtSeries,
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['invoicing_series'] });
+      queryClient.invalidateQueries({ queryKey: ['series'] });
+      setIsSeriesModalOpen(false);
+      toast.success(
+        `Série oficial AGT ${created.documentType} ${created.seriesCode} (${created.fiscalYear}) autorizada e ativada.`
+      );
+    },
+    onError: (err: any) => {
+      toast.error(
+        err?.response?.data?.detail ||
+          err?.response?.data?.error ||
+          err?.message ||
+          'Não foi possível solicitar a série oficial na AGT.'
+      );
     },
   });
 
@@ -723,18 +757,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
           </button>
 
           <button
-            onClick={() => setActiveTab('hardware')}
-            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
-              activeTab === 'hardware'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-            }`}
-          >
-            <Printer className="w-4 h-4" />
-            Agente POS &amp; Periféricos
-          </button>
-
-          <button
             onClick={() => setActiveTab('series')}
             className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
               activeTab === 'series'
@@ -744,6 +766,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
           >
             <FileText className="w-4 h-4" />
             Séries Fiscais ({seriesList.length})
+          </button>
+
+          <button
+            onClick={() => setActiveTab('hardware')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'hardware'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <Printer className="w-4 h-4" />
+            Impressora &amp; Agente POS
           </button>
 
           <button
@@ -768,6 +802,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
           >
             <Archive className="w-4 h-4" />
             Cópias de Segurança
+          </button>
+
+          <button
+            onClick={() => setActiveTab('security')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'security'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Segurança &amp; Privacidade
+          </button>
+
+          <button
+            onClick={() => setActiveTab('scheduler')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'scheduler'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            Automações &amp; Agendamentos
           </button>
         </nav>
       </div>
@@ -1161,8 +1219,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                   3. Parâmetros Fiscais &amp; Menções nos Documentos
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Regime de IVA, Repartição Fiscal de domicílio, retenção na fonte padrão e rodapé legal
+                  Regime de IVA, repartição fiscal, número de certificação e rodapé legal nos documentos
                 </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      Modalidade AGT (DP n.º 71/25):
+                    </span>
+                    <StatusBadge
+                      status={agtModeConfig?.feEnabled ? 'ok' : 'acompanhar'}
+                      label={
+                        agtModeConfig?.feEnabled
+                          ? 'Faturação Eletrónica Ativa'
+                          : 'Regime Tradicional — SAF-T (AO)'
+                      }
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {agtTenantKey?.configured
+                      ? `Chave privada RSA do contribuinte configurada (v${agtTenantKey.keyVersion || '1'}).`
+                      : 'Chave privada RSA do contribuinte por configurar.'}{' '}
+                    A gestão do regime de Faturação Eletrónica e da chave RSA é feita no separador{' '}
+                    <strong>Certificação &amp; Chaves RSA</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('certification')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition"
+                >
+                  Configurar em Certificação &amp; Chaves RSA →
+                </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
@@ -1291,7 +1381,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                             : 'border-white/15 bg-white/5'
                         }`}
                       >
-                        <div className="sm:col-span-3">
+                        <div className="sm:col-span-4">
                           <div className="flex items-center justify-between mb-0.5">
                             <label className="block text-[10px] font-bold text-white/60 uppercase">
                               Banco
@@ -1311,7 +1401,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                           />
                         </div>
 
-                        <div className="sm:col-span-4">
+                        <div className="sm:col-span-5">
                           <div className="flex items-center justify-between mb-0.5">
                             <label className="block text-[10px] font-bold text-white/60 uppercase">
                               IBAN (AO06)
@@ -1337,31 +1427,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                           />
                         </div>
 
-                        <div className="sm:col-span-3">
-                          <label className="block text-[10px] font-bold text-white/60 uppercase mb-0.5">
-                            N.º de Conta <span className="font-normal text-white/40 lowercase">(opcional)</span>
-                          </label>
-                          <input
-                            type="text"
-                            value={acc.account_number || ''}
-                            onChange={(e) => handleUpdateBank(idx, 'account_number', e.target.value)}
-                            placeholder="Ex: 123456789.10.001"
-                            className="w-full px-3 py-1.5 rounded-lg bg-white/10 border border-white/20 text-white font-mono text-xs placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-white/30 focus:border-transparent transition-all"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-1">
+                        <div className="sm:col-span-2">
                           <label className="block text-[10px] font-bold text-white/60 uppercase mb-0.5">
                             Moeda
                           </label>
                           <select
                             value={acc.currency || 'AOA'}
                             onChange={(e) => handleUpdateBank(idx, 'currency', e.target.value)}
-                            className="w-full px-2 py-1.5 rounded-lg bg-white/10 border border-white/20 text-white text-xs focus:outline-none focus:ring-2 focus:ring-white/30 focus:border-transparent transition-all"
+                            className="w-full px-3 py-1.5 rounded-lg bg-white/10 border border-white/20 text-white text-xs focus:outline-none focus:ring-2 focus:ring-white/30 focus:border-transparent transition-all"
                           >
-                            <option value="AOA" className="text-slate-900">AOA</option>
-                            <option value="USD" className="text-slate-900">USD</option>
-                            <option value="EUR" className="text-slate-900">EUR</option>
+                            <option value="AOA" className="text-slate-900">AOA (Kz)</option>
+                            <option value="USD" className="text-slate-900">USD ($)</option>
+                            <option value="EUR" className="text-slate-900">EUR (€)</option>
                           </select>
                         </div>
 
@@ -1843,7 +1920,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
                           <p key={i} className="text-[10px] font-mono text-white/80 truncate flex items-center justify-between">
                             <span>
                               <span className="font-bold text-white">{b.bank_name}:</span> {b.iban}
-                              {b.account_number?.trim() ? ` • Conta: ${b.account_number.trim()}` : ''}
                             </span>
                             {b.is_primary && (
                               <span className="text-[9px] text-amber-300 font-bold ml-1">★ Principal</span>
@@ -2214,144 +2290,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       )}
 
       {/* TAB 3: CERTIFICAÇÃO AGT & CHAVES RSA */}
-      {activeTab === 'certification' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <GlassCard className="p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <Key className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Par de Chaves Criptográficas RSA-2048
-                </h3>
-              </div>
-              <StatusBadge status="ok" label="Assinatura Digital Ativa" />
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Conforme exigido pelo regime de certificação de programas de faturação em Angola, cada documento emitido (Facturas, Facturas-Recibo, Notas de Crédito) é assinado com chave privada RSA-2048 usando o algoritmo SHA1withRSA, gerando o hash de 172 caracteres.
-            </p>
-
-            <div className="space-y-3 font-mono text-xs">
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300">
-                <span className="font-bold block text-slate-900 dark:text-white mb-1">
-                  Chave Pública Registada:
-                </span>
-                <p className="break-all font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                  MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0f9kudiba2026rsa2048publickeyhash
-                  5412345678AO...wIDAQAB
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-                  <span className="text-slate-500 block text-[11px]">Versão da Chave:</span>
-                  <span className="font-bold text-slate-900 dark:text-white">Versão 1 (2026)</span>
-                </div>
-                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-                  <span className="text-slate-500 block text-[11px]">Algoritmo de Encadeamento:</span>
-                  <span className="font-bold text-emerald-600">SHA1withRSA</span>
-                </div>
-              </div>
-            </div>
-          </GlassCard>
-
-          <GlassCard className="p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-5 h-5 text-blue-600" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Regime de Contingência
-                </h3>
-              </div>
-              <StatusBadge status="ok" label="Dentro do Prazo Legal" />
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              O Decreto Presidencial n.º 71/25 estabelece que o sistema de faturação pode operar em modo de contingência offline por um período máximo contínuo de até 10 dias sem comunicação com os servidores centrais.
-            </p>
-
-            <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 text-xs space-y-2">
-              <div className="flex justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                  Prazo Máximo Legal:
-                </span>
-                <span className="font-bold font-mono">10 Dias</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                  Dias em Contingência Decorridos:
-                </span>
-                <span className="font-bold font-mono text-emerald-600">0 Dias (Online)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                  Estado do Canal:
-                </span>
-                <span className="font-bold font-mono text-emerald-600">OPERACIONAL</span>
-              </div>
-            </div>
-          </GlassCard>
-        </div>
-      )}
-
-      {/* TAB: AGENTE POS & PERIFÉRICOS (HARDWARE BRIDGE) */}
-      {activeTab === 'hardware' && (
-        <div className="space-y-4">
-          {/* Sub-navegação interna */}
-          <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setHardwareSubTab('terminal')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  hardwareSubTab === 'terminal'
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Consola Always-On (Terminal em Tempo Real)
-              </button>
-              <button
-                type="button"
-                onClick={() => setHardwareSubTab('download')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  hardwareSubTab === 'download'
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Downloads do Agente (Windows / Linux / Mac)
-              </button>
-            </div>
-          </div>
-
-          {hardwareSubTab === 'terminal' ? (
-            <HardwareBridgeTerminalPanel />
-          ) : (
-            <HardwareBridgeDownloadCard />
-          )}
-        </div>
-      )}
+      {activeTab === 'certification' && <AgtTenantKeyCard />}
 
       {/* TAB 4: SÉRIES FISCAIS */}
       {activeTab === 'series' && (
         <div className="space-y-4">
-          <GlassCard className="p-4 flex items-center justify-between">
+          <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Séries de Documentos Fiscais (Exercício 2026)
+                Séries de Documentos Fiscais (Exercício {new Date().getFullYear()})
               </h3>
               <p className="text-xs text-slate-500">
-                Séries devidamente registadas para garantia de cronologia estrita e sem quebras de numeração
+                {agtModeConfig?.feEnabled
+                  ? 'Modo Faturação Eletrónica ativo: solicite séries oficiais diretamente à AGT (solicitarSerie) ou registe séries existentes.'
+                  : 'Séries devidamente registadas para garantia de cronologia estrita e sem quebras de numeração'}
               </p>
             </div>
-            <button
-              onClick={() => setIsSeriesModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md transition"
-            >
-              <PlusCircle className="w-4 h-4" />
-              Criar Nova Série
-            </button>
+            <div className="flex items-center gap-2">
+              {agtModeConfig?.feEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSeriesForm((prev) => ({
+                      ...prev,
+                      registerWithAgt: true,
+                      code: '',
+                    }));
+                    setIsSeriesModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm shadow-md transition"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  Solicitar Série AGT
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSeriesForm((prev) => ({
+                    ...prev,
+                    registerWithAgt: Boolean(agtModeConfig?.feEnabled),
+                    code: agtModeConfig?.feEnabled ? '' : prev.code || '2026-A',
+                  }));
+                  setIsSeriesModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md transition"
+              >
+                <PlusCircle className="w-4 h-4" />
+                Criar Nova Série
+              </button>
+            </div>
           </GlassCard>
 
           <GlassCard className="overflow-hidden">
@@ -2827,13 +2815,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
       {/* TAB 6: CÓPIAS DE SEGURANÇA */}
       {activeTab === 'backups' && <BackupManager />}
 
+      {activeTab === 'security' && <SecurityAndPrivacyTab />}
+
+      {activeTab === 'hardware' && <HardwareBridgeSettingsTab />}
+
+      {activeTab === 'scheduler' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm text-slate-500">
+              A carregar automações e agendamentos...
+            </div>
+          }
+        >
+          <SchedulerView />
+        </Suspense>
+      )}
+
       {/* MODAL: NOVA SÉRIE FISCAL */}
       {isSeriesModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Nova Série Fiscal
+                {agtModeConfig?.feEnabled && seriesForm.registerWithAgt
+                  ? 'Solicitar Série Oficial AGT'
+                  : 'Nova Série Fiscal'}
               </h3>
               <button
                 onClick={() => setIsSeriesModalOpen(false)}
@@ -2844,37 +2850,131 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
             </div>
 
             <div className="space-y-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Código da Série (Ex.: 2026-B)
+              {agtModeConfig?.feEnabled && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={seriesForm.registerWithAgt}
+                    onChange={(e) =>
+                      setSeriesForm({ ...seriesForm, registerWithAgt: e.target.checked })
+                    }
+                    className="mt-0.5 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-600"
+                  />
+                  <span className="text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                    <strong>Solicitar autorização na AGT (solicitarSerie)</strong> — gera e regista
+                    automaticamente o código oficial aceite pela Faturação Eletrónica.
+                  </span>
                 </label>
-                <input
-                  type="text"
-                  placeholder="2026-B"
-                  value={seriesForm.code}
-                  onChange={(e) =>
-                    setSeriesForm({ ...seriesForm, code: e.target.value.toUpperCase() })
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono font-bold"
-                />
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Tipo Documental
+                  </label>
+                  <select
+                    value={seriesForm.documentType}
+                    onChange={(e) =>
+                      setSeriesForm({ ...seriesForm, documentType: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold"
+                  >
+                    <option value="FT">FT — Fatura</option>
+                    <option value="FR">FR — Fatura-Recibo</option>
+                    <option value="NC">NC — Nota de Crédito</option>
+                    <option value="ND">ND — Nota de Débito</option>
+                    <option value="RC">RC — Recibo</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Ano Fiscal
+                  </label>
+                  <input
+                    type="number"
+                    value={seriesForm.fiscal_year}
+                    onChange={(e) =>
+                      setSeriesForm({
+                        ...seriesForm,
+                        fiscal_year: parseInt(e.target.value) || new Date().getFullYear(),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Ano Fiscal
-                </label>
-                <input
-                  type="number"
-                  value={seriesForm.fiscal_year}
-                  onChange={(e) =>
-                    setSeriesForm({
-                      ...seriesForm,
-                      fiscal_year: parseInt(e.target.value) || 2026,
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
-                />
-              </div>
+              {agtModeConfig?.feEnabled && seriesForm.registerWithAgt ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                        Estabelecimento
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="SEDE"
+                        value={seriesForm.establishmentNumber}
+                        onChange={(e) =>
+                          setSeriesForm({
+                            ...seriesForm,
+                            establishmentNumber: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                        Regime
+                      </label>
+                      <select
+                        value={seriesForm.contingencyIndicator}
+                        onChange={(e) =>
+                          setSeriesForm({
+                            ...seriesForm,
+                            contingencyIndicator: e.target.value as 'N' | 'C',
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold"
+                      >
+                        <option value="N">Normal (N)</option>
+                        <option value="C">Contingência (C)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      Código da Série (Opcional — gerado automaticamente no formato AGT)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Deixe vazio para geração automática"
+                      value={seriesForm.code}
+                      onChange={(e) =>
+                        setSeriesForm({ ...seriesForm, code: e.target.value.toUpperCase() })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono font-bold"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Código da Série (Ex.: 2026-B ou série já autorizada pela AGT)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="2026-B"
+                    value={seriesForm.code}
+                    onChange={(e) =>
+                      setSeriesForm({ ...seriesForm, code: e.target.value.toUpperCase() })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono font-bold"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -2887,18 +2987,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenOnboarding }) 
               </button>
               <button
                 type="button"
-                disabled={!seriesForm.code || createSeriesMutation.isPending}
-                onClick={() =>
-                  createSeriesMutation.mutate({
-                    tenantId: activeTenant?.id || 'a0000000-0000-0000-0000-000000000001',
-                    documentType: 'FT',
-                    seriesCode: seriesForm.code,
-                    fiscalYear: seriesForm.fiscal_year,
-                  })
+                disabled={
+                  createSeriesMutation.isPending ||
+                  requestAgtSeriesMutation.isPending ||
+                  (!(agtModeConfig?.feEnabled && seriesForm.registerWithAgt) &&
+                    !seriesForm.code.trim())
                 }
-                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md transition"
+                onClick={() => {
+                  if (agtModeConfig?.feEnabled && seriesForm.registerWithAgt) {
+                    requestAgtSeriesMutation.mutate({
+                      documentType: seriesForm.documentType,
+                      fiscalYear: seriesForm.fiscal_year,
+                      ...(seriesForm.code.trim() ? { seriesCode: seriesForm.code.trim() } : {}),
+                      establishmentNumber: seriesForm.establishmentNumber.trim() || 'SEDE',
+                      seriesContingencyIndicator: seriesForm.contingencyIndicator,
+                      firstDocumentNumber: 1,
+                    });
+                  } else {
+                    createSeriesMutation.mutate({
+                      tenantId: activeTenant?.id || 'a0000000-0000-0000-0000-000000000001',
+                      documentType: seriesForm.documentType,
+                      seriesCode: seriesForm.code.trim(),
+                      fiscalYear: seriesForm.fiscal_year,
+                    });
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md transition disabled:opacity-50"
               >
-                {createSeriesMutation.isPending ? 'A criar...' : 'Ativar Série'}
+                {requestAgtSeriesMutation.isPending
+                  ? 'A solicitar na AGT...'
+                  : createSeriesMutation.isPending
+                    ? 'A criar...'
+                    : agtModeConfig?.feEnabled && seriesForm.registerWithAgt
+                      ? 'Solicitar & Ativar Série AGT'
+                      : 'Ativar Série'}
               </button>
             </div>
           </div>

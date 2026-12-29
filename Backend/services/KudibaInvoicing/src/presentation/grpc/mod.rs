@@ -233,6 +233,7 @@ fn status_from_domain(err: DomainError) -> Status {
     match err {
         DomainError::InvalidArgument(message) => Status::invalid_argument(message),
         DomainError::InvoiceNotFound => Status::not_found("Fatura não encontrada."),
+        DomainError::NotFound(message) => Status::not_found(message),
         DomainError::ConcurrencyConflict(message) => Status::aborted(message),
         DomainError::Crypto(message) => Status::internal(message),
         DomainError::Persistence(message) => {
@@ -363,6 +364,18 @@ mod tests {
             _session: &mut dyn DbSession,
             _slug: &str,
         ) -> Result<Option<crate::domain::entities::tenant::Tenant>, RepositoryError> {
+            Err(RepositoryError::Database(
+                "sem base de dados no teste".into(),
+            ))
+        }
+
+        async fn update_electronic_invoicing_mode(
+            &self,
+            _session: &mut dyn DbSession,
+            _id: Uuid,
+            _mode: &str,
+            _fe_adhesion_date: Option<chrono::DateTime<chrono::Utc>>,
+        ) -> Result<(), RepositoryError> {
             Err(RepositoryError::Database(
                 "sem base de dados no teste".into(),
             ))

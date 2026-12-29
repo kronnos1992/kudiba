@@ -695,6 +695,9 @@ mod tests {
             tax_rate: Decimal::from(14),
             tax_exemption_code: None,
             is_service: None,
+            service_type: None,
+            subject_to_withholding: None,
+            withholding_rate: None,
         }];
         let result = issued();
         let print = build_events("sale-1", Uuid::from_u128(2), &receipt, &result, SECRET)

@@ -11,6 +11,10 @@ export interface InvoiceLine {
   taxRate: number;
   taxExemptionCode?: string | null;
   isService?: boolean;
+  serviceType?: string | null;
+  subjectToWithholding?: boolean;
+  withholdingRate?: number;
+  withholdingAmount?: number;
   lineTotal?: number;
 }
 
@@ -86,6 +90,9 @@ export interface IssueInvoicePayload {
     taxRate: number;
     taxExemptionCode?: string;
     isService?: boolean;
+    serviceType?: string;
+    subjectToWithholding?: boolean;
+    withholdingRate?: number;
   }>;
 }
 
@@ -184,6 +191,16 @@ export interface Proforma {
   convertedInvoiceId?: string | null;
   createdBy: string;
   createdAt: string;
+}
+
+export interface FiscalCustomerSuggestion {
+  customerName: string;
+  customerNif: string;
+  customerAddress?: string | null;
+  customerCity?: string | null;
+  customerCountry?: string | null;
+  invoicesCount: number;
+  lastInvoiceAt?: string | null;
 }
 
 export interface RecordedInvoicePayment {
@@ -297,6 +314,236 @@ export interface PosZReportSummary {
   payments: PosPaymentBreakdown[];
 }
 
+export interface AgtQueueSummary {
+  pendingCount: number;
+  contingencyQueuedCount: number;
+  processingCount: number;
+  validatedCount: number;
+  rejectedCount: number;
+  lastSuccessfulSyncAt?: string | null;
+}
+
+export type ElectronicInvoicingMode = 'SAFT_ONLY' | 'FE_ENABLED';
+
+export interface TenantAgtModeConfig {
+  tenantId: string;
+  electronicInvoicingMode: ElectronicInvoicingMode;
+  feEnabled: boolean;
+  feAdhesionDate?: string | null;
+  tenantKeyConfigured: boolean;
+  agtBasicAuthConfigured?: boolean;
+}
+
+export interface AgtStatusResponse {
+  isOnline: boolean;
+  endpoint: string;
+  latencyMs: number;
+  checkedAt: string;
+  contingencyActive: boolean;
+  credentialsConfigured: boolean;
+  agtBasicAuthConfigured?: boolean;
+  tenantKeyConfigured?: boolean;
+  electronicInvoicingMode?: ElectronicInvoicingMode;
+  feEnabled?: boolean;
+  feAdhesionDate?: string | null;
+  message: string;
+  queueSummary?: AgtQueueSummary;
+}
+
+export interface AgtResponseErrorItem {
+  idError?: string | null;
+  descriptionError?: string | null;
+  documentNo?: string | null;
+}
+
+export interface AgtBatchSubmissionSummary {
+  submissionId: string;
+  submissionUuid: string;
+  requestId?: string | null;
+  status: string;
+  totalDocuments: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  errors?: AgtResponseErrorItem[];
+  details?: string | null;
+}
+
+export interface AgtSubmissionResult {
+  batchId: string;
+  protocolNumber: string;
+  status: string;
+  totalDocuments: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  processedAt: string;
+  details?: string | null;
+  batches?: AgtBatchSubmissionSummary[];
+}
+
+export interface AgtSubmissionRecord {
+  id: string;
+  tenantId: string;
+  submissionUuid: string;
+  requestId?: string | null;
+  fiscalYear: number;
+  fiscalMonth?: number | null;
+  status: string;
+  resultCode?: number | null;
+  totalDocuments: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  retryCount: number;
+  maxRetries: number;
+  nextRetryAt?: string | null;
+  lastError?: string | null;
+  errorList: AgtResponseErrorItem[];
+  submittedAt?: string | null;
+  lastPolledAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgtSubmissionItemRecord {
+  id: string;
+  submissionId: string;
+  tenantId: string;
+  invoiceId: string;
+  documentNumber: string;
+  status: string;
+  agtDocumentStatus?: string | null;
+  errorList: AgtResponseErrorItem[];
+  updatedAt: string;
+}
+
+export interface AgtSubmissionWithItems extends AgtSubmissionRecord {
+  items: AgtSubmissionItemRecord[];
+}
+
+export interface AgtSeriesRequestResult {
+  seriesId: string;
+  seriesCode: string;
+  documentType: string;
+  fiscalYear: number;
+  firstDocumentNumber: number;
+  establishmentNumber: string;
+  seriesContingencyIndicator: string;
+  authorizedQuantity?: string | null;
+  firstDocumentNo?: string | null;
+  lastDocumentNo?: string | null;
+}
+
+export interface AgtListedSeriesItem {
+  id?: string | null;
+  seriesCode: string;
+  seriesYear?: string | null;
+  seriesStatus?: string | null;
+  documentType?: string | null;
+  seriesCreationDate?: string | null;
+  firstDocumentCreated?: string | null;
+  lastDocumentCreated?: string | null;
+  firstDocumentNumber?: string | null;
+  invoicingMethod?: string | null;
+}
+
+export interface AgtListSeriesResponse {
+  totalCount: number;
+  series: AgtListedSeriesItem[];
+}
+
+export interface AgtConsultInvoiceLine {
+  lineNumber?: string | number;
+  productCode?: string;
+  productDescription?: string;
+  quantity?: string | number;
+  unitOfMeasure?: string;
+  unitPrice?: string | number;
+  unitPriceBase?: string | number;
+  creditAmount?: string | number;
+  debitAmount?: string | number;
+  settlementAmount?: string | number;
+  taxes?: Array<{
+    taxType?: string;
+    taxCode?: string;
+    taxPercentage?: string | number;
+    taxContribution?: string | number;
+    taxAmount?: string | number;
+  }>;
+}
+
+export interface AgtConsultInvoiceDocument {
+  documentNo?: string;
+  documentType?: string;
+  documentStatus?: string;
+  documentDate?: string;
+  companyName?: string;
+  customerName?: string;
+  customerTaxID?: string;
+  customerCountry?: string;
+  documentTotals?: {
+    netTotal?: string | number;
+    taxPayable?: string | number;
+    grossTotal?: string | number;
+  };
+  lines?: AgtConsultInvoiceLine[];
+  [key: string]: unknown;
+}
+
+export interface AgtConsultInvoiceResponse {
+  invoiceNo: string;
+  validationStatus?: string | null;
+  document?: AgtConsultInvoiceDocument | null;
+  errorList?: AgtResponseErrorItem[];
+  raw: Record<string, unknown>;
+}
+
+export interface AgtListedInvoiceItem {
+  id?: string;
+  documentNo?: string;
+  documentType?: string;
+  documentTypeDescription?: string;
+  documentDate?: string;
+  documentStatus?: string;
+  documentStatusDescription?: string;
+  documentConfirmStatus?: string;
+  taxRegistrationNumber?: string;
+  customerTaxId?: string;
+  emitterName?: string;
+  netTotal?: string | number;
+  taxPayable?: string | number;
+  grossTotal?: string | number;
+  softwareValidationNo?: string;
+  systemEntryDate?: string;
+  [key: string]: unknown;
+}
+
+export interface AgtListInvoicesResponse {
+  totalCount: number;
+  documents: AgtListedInvoiceItem[];
+  errorList?: AgtResponseErrorItem[];
+  raw: Record<string, unknown>;
+}
+
+export interface AgtValidateDocumentResponse {
+  documentNo: string;
+  action: 'C' | 'R' | string;
+  status: string;
+  resultCode?: number | null;
+  errorList?: AgtResponseErrorItem[];
+  raw: Record<string, unknown>;
+}
+
+export interface TenantAgtKeyMetadata {
+  tenantId: string;
+  configured: boolean;
+  publicKeyPem?: string;
+  keyFingerprintSha256?: string;
+  keyVersion?: string;
+  keySource?: string;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
 export const invoicingApi = {
   listInvoices: async (params?: {
     fiscalYear?: number;
@@ -305,6 +552,16 @@ export const invoicingApi = {
     limit?: number;
   }): Promise<Invoice[]> => {
     const response = await apiClient.get<Invoice[]>('/api/v1/fiscal/invoices', { params });
+    return response.data;
+  },
+
+  searchCustomers: async (params?: {
+    q?: string;
+    limit?: number;
+  }): Promise<FiscalCustomerSuggestion[]> => {
+    const response = await apiClient.get<FiscalCustomerSuggestion[]>('/api/v1/fiscal/customers', {
+      params,
+    });
     return response.data;
   },
 
@@ -642,6 +899,146 @@ export const invoicingApi = {
     const response = await apiClient.get<SystemAuditTrailResponse>('/api/v1/fiscal/system-audit-trail', {
       params,
     });
+    return response.data;
+  },
+
+  getAgtStatus: async (): Promise<AgtStatusResponse> => {
+    const response = await apiClient.get<AgtStatusResponse>('/api/v1/fiscal/agt/status');
+    return response.data;
+  },
+
+  getAgtMode: async (): Promise<TenantAgtModeConfig> => {
+    const response = await apiClient.get<TenantAgtModeConfig>('/api/v1/fiscal/agt/mode');
+    return response.data;
+  },
+
+  updateAgtMode: async (payload: {
+    electronicInvoicingMode: ElectronicInvoicingMode;
+    feAdhesionDate?: string | null;
+  }): Promise<TenantAgtModeConfig> => {
+    const response = await apiClient.put<TenantAgtModeConfig>('/api/v1/fiscal/agt/mode', payload);
+    return response.data;
+  },
+
+  syncAgt: async (payload: {
+    tenantId: string;
+    fiscalYear: number;
+    fiscalMonth?: number;
+    invoiceIds?: string[];
+    force?: boolean;
+    asyncDispatch?: boolean;
+  }): Promise<AgtSubmissionResult> => {
+    const response = await apiClient.post<AgtSubmissionResult>('/api/v1/fiscal/agt/sync', payload);
+    return response.data;
+  },
+
+  listAgtSubmissions: async (params?: {
+    status?: string;
+    limit?: number;
+  }): Promise<{ submissions: AgtSubmissionRecord[] }> => {
+    const response = await apiClient.get<{ submissions: AgtSubmissionRecord[] }>(
+      '/api/v1/fiscal/agt/submissions',
+      { params }
+    );
+    return response.data;
+  },
+
+  getAgtSubmission: async (id: string): Promise<AgtSubmissionWithItems> => {
+    const response = await apiClient.get<AgtSubmissionWithItems>(
+      `/api/v1/fiscal/agt/submissions/${id}`
+    );
+    return response.data;
+  },
+
+  pollAgtSubmission: async (id: string): Promise<AgtSubmissionWithItems> => {
+    const response = await apiClient.post<AgtSubmissionWithItems>(
+      `/api/v1/fiscal/agt/submissions/${id}/poll`
+    );
+    return response.data;
+  },
+
+  retryAgtSubmission: async (id: string): Promise<AgtSubmissionWithItems> => {
+    const response = await apiClient.post<AgtSubmissionWithItems>(
+      `/api/v1/fiscal/agt/submissions/${id}/retry`
+    );
+    return response.data;
+  },
+
+  getAgtTenantKey: async (): Promise<TenantAgtKeyMetadata> => {
+    const response = await apiClient.get<TenantAgtKeyMetadata>('/api/v1/fiscal/agt/key');
+    return response.data;
+  },
+
+  saveAgtTenantKey: async (payload: {
+    privateKeyPem: string;
+    keyVersion?: string;
+  }): Promise<TenantAgtKeyMetadata> => {
+    const response = await apiClient.put<TenantAgtKeyMetadata>('/api/v1/fiscal/agt/key', payload);
+    return response.data;
+  },
+
+  deleteAgtTenantKey: async (): Promise<{ tenantId: string; removed: boolean }> => {
+    const response = await apiClient.delete<{ tenantId: string; removed: boolean }>(
+      '/api/v1/fiscal/agt/key'
+    );
+    return response.data;
+  },
+
+  requestAgtSeries: async (payload: {
+    documentType: string;
+    fiscalYear?: number;
+    seriesCode?: string;
+    firstDocumentNumber?: number;
+    establishmentNumber?: string;
+    seriesContingencyIndicator?: 'N' | 'C';
+  }): Promise<AgtSeriesRequestResult> => {
+    const response = await apiClient.post<AgtSeriesRequestResult>(
+      '/api/v1/fiscal/agt/series',
+      payload
+    );
+    return response.data;
+  },
+
+  listAgtSeries: async (params?: {
+    seriesCode?: string;
+    seriesYear?: number;
+    documentType?: string;
+    seriesStatus?: string;
+  }): Promise<AgtListSeriesResponse> => {
+    const response = await apiClient.get<AgtListSeriesResponse>('/api/v1/fiscal/agt/series', {
+      params,
+    });
+    return response.data;
+  },
+
+  consultAgtInvoice: async (invoiceNo: string): Promise<AgtConsultInvoiceResponse> => {
+    const response = await apiClient.get<AgtConsultInvoiceResponse>(
+      '/api/v1/fiscal/agt/invoices/consult',
+      { params: { invoiceNo } }
+    );
+    return response.data;
+  },
+
+  listAgtInvoices: async (params: {
+    startDate: string;
+    endDate: string;
+  }): Promise<AgtListInvoicesResponse> => {
+    const response = await apiClient.get<AgtListInvoicesResponse>('/api/v1/fiscal/agt/invoices', {
+      params,
+    });
+    return response.data;
+  },
+
+  validateAgtDocument: async (payload: {
+    documentNo: string;
+    action: 'C' | 'R';
+    deductibleVATPercentage?: string;
+    nonDeductibleAmount?: string;
+  }): Promise<AgtValidateDocumentResponse> => {
+    const response = await apiClient.post<AgtValidateDocumentResponse>(
+      '/api/v1/fiscal/agt/invoices/validate',
+      payload
+    );
     return response.data;
   },
 };

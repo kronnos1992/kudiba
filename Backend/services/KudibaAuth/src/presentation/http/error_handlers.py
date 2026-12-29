@@ -8,7 +8,9 @@ from src.domain.error import (
     DomainError,
     EntityNotFoundError,
     InvalidCredentialsError,
+    InvalidMfaCodeError,
     LicenseExpiredError,
+    MfaRequiredError,
     SessionExpiredError,
     TenantAccessForbiddenError,
     TokenReusedError,
@@ -20,7 +22,10 @@ def domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
     status_code = status.HTTP_400_BAD_REQUEST
     error_code = exc.code
 
-    if isinstance(exc, (InvalidCredentialsError, SessionExpiredError, TokenReusedError)):
+    if isinstance(
+        exc,
+        (InvalidCredentialsError, InvalidMfaCodeError, MfaRequiredError, SessionExpiredError, TokenReusedError),
+    ):
         status_code = status.HTTP_401_UNAUTHORIZED
     elif isinstance(
         exc,
@@ -44,6 +49,8 @@ def domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
     }
     if isinstance(exc, AccountLockedError):
         problem["retry_after_seconds"] = exc.retry_after_seconds
+    if isinstance(exc, MfaRequiredError):
+        problem["mfa_required"] = True
 
     headers = {}
     if status_code == status.HTTP_401_UNAUTHORIZED:

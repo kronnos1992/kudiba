@@ -52,6 +52,13 @@ impl MultiChannelInventoryEventPublisher {
         })?;
 
         channel
+            .confirm_select(lapin::options::ConfirmSelectOptions::default())
+            .await
+            .map_err(|e| {
+                InventoryError::DatabaseError(format!("AMQP confirm_select error: {}", e))
+            })?;
+
+        channel
             .exchange_declare(
                 ShortString::from("fiscal.events"),
                 ExchangeKind::Topic,
@@ -80,25 +87,40 @@ impl InventoryEventPublisher for MultiChannelInventoryEventPublisher {
         movement_date: NaiveDate,
         total_cmp_cost: Decimal,
     ) -> Result<(), InventoryError> {
-        let event_id = Uuid::new_v4();
         let payload = serde_json::json!({
             "documentRef": document_number,
             "movementDate": movement_date.format("%Y-%m-%d").to_string(),
             "cmpTotalCost": total_cmp_cost,
         });
 
-        let event = StockDispatchEvent {
-            event_id,
+        self.publish_domain_event(
             tenant_id,
-            event_type: "inventory.stock_dispatch".to_string(),
+            "inventory.event.stock_dispatch",
+            "inventory.stock_dispatch",
+            payload,
+        )
+        .await
+    }
+
+    async fn publish_domain_event(
+        &self,
+        tenant_id: Uuid,
+        routing_key: &str,
+        event_type: &str,
+        payload: serde_json::Value,
+    ) -> Result<(), InventoryError> {
+        let event = StockDispatchEvent {
+            event_id: Uuid::new_v4(),
+            tenant_id,
+            event_type: event_type.to_string(),
             payload,
         };
 
         tracing::info!(
             event_id = %event.event_id,
-            document_number = %document_number,
-            total_cmp = %total_cmp_cost,
-            "Publicando evento de saída de stock ao CMP para contabilidade"
+            routing_key = %routing_key,
+            event_type = %event_type,
+            "Publicando evento de domínio do inventário"
         );
 
         if let Some(ref rmq) = self.rabbitmq_url {
@@ -111,20 +133,34 @@ impl InventoryEventPublisher for MultiChannelInventoryEventPublisher {
                 .with_content_type(ShortString::from("application/json"))
                 .with_delivery_mode(2);
 
-            let confirm = channel
+            let publish_res = channel
                 .basic_publish(
                     ShortString::from("fiscal.events"),
-                    ShortString::from("inventory.event.stock_dispatch"),
+                    ShortString::from(routing_key),
                     BasicPublishOptions::default(),
                     &payload_bytes,
                     props,
                 )
-                .await
-                .map_err(|e| {
-                    InventoryError::DatabaseError(format!("Erro ao publicar AMQP: {}", e))
-                })?;
+                .await;
 
-            let _ = confirm.await;
+            match publish_res {
+                Ok(confirm) => {
+                    if let Err(e) = confirm.await {
+                        *self.channel.lock().await = None;
+                        return Err(InventoryError::DatabaseError(format!(
+                            "Erro de confirmação AMQP: {}",
+                            e
+                        )));
+                    }
+                }
+                Err(e) => {
+                    *self.channel.lock().await = None;
+                    return Err(InventoryError::DatabaseError(format!(
+                        "Erro ao publicar AMQP: {}",
+                        e
+                    )));
+                }
+            }
         }
 
         Ok(())

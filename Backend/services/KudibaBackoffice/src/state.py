@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -15,16 +16,27 @@ from src.application.queries import (
     GetClientUseCase,
     GetPlatformCommercialSummaryUseCase,
     GetPlatformSummaryUseCase,
+    ListBridgeReleasesUseCase,
     ListClientsUseCase,
 )
 from src.config import Settings
-from src.domain.ports import IChartProvisioner
+from src.domain.ports import (
+    IBridgeReleaseRepository,
+    IChartProvisioner,
+    IWebsiteContentRepository,
+    IWebsiteLeadRepository,
+)
+from src.infrastructure.artifacts.release_repository import FilesystemBridgeReleaseRepository
 from src.infrastructure.persistence.audit_repository import SqlAlchemyAuditRepository
 from src.infrastructure.persistence.chart_provisioner import SqlAlchemyChartProvisioner
 from src.infrastructure.persistence.client_repository import SqlAlchemyClientRepository
 from src.infrastructure.persistence.license_repository import SqlAlchemyLicenseRepository
 from src.infrastructure.persistence.tenant_provisioner import SqlAlchemyTenantProvisioner
 from src.infrastructure.persistence.tenant_reader import SqlAlchemyTenantReader
+from src.infrastructure.persistence.website_repository import (
+    SqlAlchemyWebsiteContentRepository,
+    SqlAlchemyWebsiteLeadRepository,
+)
 from src.infrastructure.security.jwt_service import JwtTokenService
 
 
@@ -49,6 +61,10 @@ class AppState:
     tenant_reader: SqlAlchemyTenantReader
     audit_repo: SqlAlchemyAuditRepository
     chart_provisioner: Optional[IChartProvisioner] = None
+    bridge_release_repo: Optional[IBridgeReleaseRepository] = None
+    list_bridge_releases: Optional[ListBridgeReleasesUseCase] = None
+    website_content_repo: Optional[IWebsiteContentRepository] = None
+    website_lead_repo: Optional[IWebsiteLeadRepository] = None
 
 
 def create_app_state(
@@ -61,11 +77,19 @@ def create_app_state(
     client_repo = SqlAlchemyClientRepository(session_factory)
     license_repo = SqlAlchemyLicenseRepository(session_factory)
     audit_repo = SqlAlchemyAuditRepository(session_factory)
+    website_content_repo = SqlAlchemyWebsiteContentRepository(session_factory)
+    website_lead_repo = SqlAlchemyWebsiteLeadRepository(session_factory)
     provisioner = SqlAlchemyTenantProvisioner(auth_session_factory, invoicing_session_factory)
     tenant_reader = SqlAlchemyTenantReader(auth_session_factory)
     chart_provisioner = (
         SqlAlchemyChartProvisioner(accounting_session_factory)
         if accounting_session_factory is not None
+        else None
+    )
+    release_dir = config.resolved_bridge_release_dir
+    bridge_release_repo = (
+        FilesystemBridgeReleaseRepository(release_dir)
+        if release_dir is not None
         else None
     )
     sync_tenants = SyncTenantsUseCase(client_repo, license_repo, tenant_reader)
@@ -97,4 +121,8 @@ def create_app_state(
         tenant_reader=tenant_reader,
         audit_repo=audit_repo,
         chart_provisioner=chart_provisioner,
+        bridge_release_repo=bridge_release_repo,
+        list_bridge_releases=ListBridgeReleasesUseCase(bridge_release_repo),
+        website_content_repo=website_content_repo,
+        website_lead_repo=website_lead_repo,
     )

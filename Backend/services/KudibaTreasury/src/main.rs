@@ -417,6 +417,13 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         ALTER TABLE kudiba_treasury.cash_movements
             ADD COLUMN IF NOT EXISTS activity_type VARCHAR(30) NOT NULL DEFAULT 'OPERATIONAL',
             ADD COLUMN IF NOT EXISTS category VARCHAR(60) NOT NULL DEFAULT 'OPERACIONAL_GERAL';
+
+        ALTER TABLE kudiba_treasury.invoice_payables
+            ADD COLUMN IF NOT EXISTS source_document_ref VARCHAR(120);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_invoice_payables_tenant_source_ref
+            ON kudiba_treasury.invoice_payables(tenant_id, source_document_ref)
+            WHERE source_document_ref IS NOT NULL;
         "#
     )
     .execute(pool)

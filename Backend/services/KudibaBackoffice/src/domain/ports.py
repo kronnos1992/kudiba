@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from datetime import date, datetime
 from typing import Dict, List, Optional, Sequence
 
-from src.domain.entities import Client, License, TenantRecord
+from src.domain.entities import BridgeRelease, Client, License, TenantRecord
 
 
 class IClientRepository(ABC):
@@ -122,6 +122,20 @@ class ITenantReader(ABC):
         pass
 
 
+class IBridgeReleaseRepository(ABC):
+    @abstractmethod
+    async def list_releases(self) -> List[BridgeRelease]:
+        pass
+
+    @abstractmethod
+    async def get_release(self, platform: str) -> Optional[BridgeRelease]:
+        pass
+
+    @abstractmethod
+    async def read_release(self, platform: str) -> Optional[bytes]:
+        pass
+
+
 class IChartProvisioner(ABC):
     @abstractmethod
     async def list_templates(self) -> List[dict]:
@@ -140,5 +154,63 @@ class IChartProvisioner(ABC):
 
     @abstractmethod
     async def delete_chart(self, tenant_id: uuid.UUID) -> None:
+        pass
+
+
+class IWebsiteContentRepository(ABC):
+    @abstractmethod
+    async def get_content(self, slug: str = "default") -> Optional[dict]:
+        pass
+
+    @abstractmethod
+    async def save_content(
+        self, content: dict, updated_by: Optional[str] = None, slug: str = "default"
+    ) -> dict:
+        pass
+
+    @abstractmethod
+    async def delete_content(self, slug: str = "default") -> None:
+        pass
+
+
+class IWebsiteLeadRepository(ABC):
+    @abstractmethod
+    async def create_lead(
+        self,
+        *,
+        kind: str,
+        name: Optional[str] = None,
+        company: Optional[str] = None,
+        nif: Optional[str] = None,
+        phone: Optional[str] = None,
+        email: Optional[str] = None,
+        province: Optional[str] = None,
+        interest: Optional[str] = None,
+    ) -> dict:
+        pass
+
+    @abstractmethod
+    async def list_leads(
+        self,
+        *,
+        kind: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> List[dict]:
+        pass
+
+    @abstractmethod
+    async def update_lead(
+        self,
+        lead_id: uuid.UUID,
+        *,
+        status: Optional[str] = None,
+        notes: Optional[str] = None,
+    ) -> Optional[dict]:
+        pass
+
+    @abstractmethod
+    async def delete_lead(self, lead_id: uuid.UUID) -> bool:
         pass
 

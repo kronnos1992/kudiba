@@ -22,7 +22,6 @@ use crate::domain::entities::invoice_line::InvoiceLine;
 use crate::domain::entities::tenant::Tenant;
 use crate::domain::error::DomainError;
 use crate::domain::services::fiscal_qr::AgtQrCodeService;
-use crate::domain::value_objects::document_type::DocumentType;
 
 pub struct InvoicePdfGenerator;
 
@@ -52,20 +51,6 @@ impl InvoicePdfGenerator {
         company_name: &str,
         software_cert: &str,
     ) -> Result<Vec<u8>, DomainError> {
-        let document_type = DocumentType::parse(&invoice.document_type)?;
-        if document_type.requires_bank_coordinates_in_a4()
-            && !tenant.is_some_and(|tenant| {
-                tenant
-                    .bank_accounts
-                    .iter()
-                    .any(|account| account.has_required_payment_details())
-            })
-        {
-            return Err(DomainError::invalid(
-                "Este documento exige coordenadas bancárias completas (Banco, Número da Conta e IBAN).",
-            ));
-        }
-
         let mut doc = Document::with_version("1.5");
         let pages_id = doc.new_object_id();
 
@@ -222,11 +207,11 @@ impl InvoicePdfGenerator {
         let email = tenant
             .and_then(|t| t.email.as_deref())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("geral@kudiba.ao");
+            .unwrap_or("geral@kudiba.mona-it.ao");
         let website = tenant
             .and_then(|t| t.website.as_deref())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("https://kudiba.ao");
+            .unwrap_or("https://kudiba.mona-it.ao");
         Self::add_text(
             &mut operations,
             "F1",
@@ -235,6 +220,32 @@ impl InvoicePdfGenerator {
             header_y,
             &format!("Tel: {} | {} | {}", phone, email, website),
             (0.4, 0.4, 0.4),
+        );
+        header_y -= 9.5;
+
+        let issuer_addr = invoice
+            .issuer_address
+            .as_deref()
+            .or_else(|| tenant.and_then(|t| t.address_detail.as_deref()))
+            .unwrap_or("Sede Comercial");
+        let issuer_city = invoice
+            .issuer_city
+            .as_deref()
+            .or_else(|| tenant.and_then(|t| t.city.as_deref()))
+            .unwrap_or("Luanda");
+        let issuer_country = invoice
+            .issuer_country
+            .as_deref()
+            .or_else(|| tenant.and_then(|t| t.country.as_deref()))
+            .unwrap_or("Angola");
+        Self::add_text(
+            &mut operations,
+            "F1",
+            7.2,
+            header_left_x,
+            header_y,
+            &format!("{}, {} - {}", issuer_addr, issuer_city, issuer_country),
+            (0.35, 0.35, 0.35),
         );
 
         // Tipo e Identificação do Documento (Lado Direito - alinhado à direita para criar intervalo central)
@@ -858,6 +869,40 @@ impl InvoicePdfGenerator {
             vat_row_y -= 11.0;
         }
 
+        // 4.1b Coordenadas Bancárias (IBANs da Empresa)
+        if let Some(t) = tenant {
+            if !t.bank_accounts.is_empty() && vat_row_y > 145.0 {
+                let mut bank_y = vat_row_y - 6.0;
+                Self::add_text(
+                    &mut operations,
+                    "F2",
+                    8.0,
+                    40.0,
+                    bank_y,
+                    "COORDENADAS BANCÁRIAS PARA PAGAMENTO:",
+                    (0.12, 0.23, 0.54),
+                );
+                bank_y -= 11.0;
+                for acc in t.bank_accounts.iter().take(4) {
+                    if bank_y < 125.0 {
+                        break;
+                    }
+                    let curr = acc.currency.as_deref().unwrap_or("AOA");
+                    let bank_line = format!("• {} ({}): {}", acc.bank_name, curr, acc.iban);
+                    Self::add_text(
+                        &mut operations,
+                        "F1",
+                        7.5,
+                        42.0,
+                        bank_y,
+                        &bank_line,
+                        (0.25, 0.25, 0.25),
+                    );
+                    bank_y -= 10.0;
+                }
+            }
+        }
+
         // 4.2 Caixa de Totais Finais (Lado Direito: x=330 a x=555)
         let total_box_top = summary_y;
         let mut tot_y = total_box_top - 2.0;
@@ -1000,52 +1045,6 @@ impl InvoicePdfGenerator {
             (0.12, 0.23, 0.54),
         );
 
-        // Coordenadas Bancárias (no corpo do documento, antes da linha divisória do rodapé)
-        if document_type.requires_bank_coordinates_in_a4() {
-            if let Some(t) = tenant {
-                let bank_accounts = t
-                    .bank_accounts
-                    .iter()
-                    .filter(|account| account.has_required_payment_details())
-                    .take(2)
-                    .collect::<Vec<_>>();
-                if !bank_accounts.is_empty() {
-                    let bank_title_y = 115.0 + 8.0 + (bank_accounts.len() as f64 * 10.0);
-                    Self::add_text(
-                        &mut operations,
-                        "F2",
-                        7.5,
-                        40.0,
-                        bank_title_y,
-                        "COORDENADAS BANCÁRIAS:",
-                        (0.12, 0.23, 0.54),
-                    );
-                    let mut bank_y = bank_title_y - 9.5;
-                    for acc in bank_accounts {
-                        let account_number = acc.resolved_account_number().unwrap_or_default();
-                        let bank_line = if !account_number.is_empty() {
-                            format!(
-                                "Banco: {} | Nº Conta: {} | IBAN: {}",
-                                acc.bank_name, account_number, acc.iban
-                            )
-                        } else {
-                            format!("Banco: {} | IBAN: {}", acc.bank_name, acc.iban)
-                        };
-                        Self::add_text(
-                            &mut operations,
-                            "F1",
-                            7.0,
-                            40.0,
-                            bank_y,
-                            &bank_line,
-                            (0.25, 0.25, 0.25),
-                        );
-                        bank_y -= 9.5;
-                    }
-                }
-            }
-        }
-
         // =====================================================================
         // 5. RODAPÉ LEGAL, QR CODE DA AGT E VALIDAÇÃO FISCAL
         // =====================================================================
@@ -1098,28 +1097,53 @@ impl InvoicePdfGenerator {
             );
 
             let badge_size = 14.0;
-            Self::draw_rounded_rect(
-                &mut operations,
-                (
-                    center_x - badge_size / 2.0,
-                    center_y - badge_size / 2.0,
-                    badge_size,
-                    badge_size,
-                ),
-                2.5,
-                (0.01, 0.02, 0.09),
-                Some(((0.05, 0.65, 0.45), 0.75)),
-            );
+            if AgtQrCodeService::use_agt_badge() {
+                Self::draw_rounded_rect(
+                    &mut operations,
+                    (
+                        center_x - badge_size / 2.0,
+                        center_y - badge_size / 2.0,
+                        badge_size,
+                        badge_size,
+                    ),
+                    2.5,
+                    (1.0, 1.0, 1.0),
+                    Some(((0.0, 0.20, 0.60), 0.9)),
+                );
 
-            Self::add_text(
-                &mut operations,
-                "F2",
-                9.0,
-                center_x - 3.25,
-                center_y - 3.25,
-                "K",
-                (0.99, 0.82, 0.30),
-            );
+                Self::add_text(
+                    &mut operations,
+                    "F2",
+                    5.6,
+                    center_x - 5.6,
+                    center_y - 2.0,
+                    "AGT",
+                    (0.0, 0.20, 0.60),
+                );
+            } else {
+                Self::draw_rounded_rect(
+                    &mut operations,
+                    (
+                        center_x - badge_size / 2.0,
+                        center_y - badge_size / 2.0,
+                        badge_size,
+                        badge_size,
+                    ),
+                    2.5,
+                    (0.01, 0.02, 0.09),
+                    Some(((0.05, 0.65, 0.45), 0.75)),
+                );
+
+                Self::add_text(
+                    &mut operations,
+                    "F2",
+                    9.0,
+                    center_x - 3.25,
+                    center_y - 3.25,
+                    "K",
+                    (0.99, 0.82, 0.30),
+                );
+            }
         }
 
         // 5.2 Menção Legal Mandatória da AGT (Decreto Presidencial n.º 71/25)
@@ -1835,6 +1859,12 @@ mod tests {
             cash_session_id: None,
         };
 
+        let pdf_bytes =
+            InvoicePdfGenerator::generate_pdf(&invoice, "Kudiba Tecnologia SA", "999/AGT/2026")
+                .expect("PDF da factura deve ser gerado");
+
+        assert!(!pdf_bytes.is_empty());
+        assert!(pdf_bytes.starts_with(b"%PDF-1.5"));
         let tenant = Tenant {
             id: Uuid::new_v4(),
             slug: "kudiba".to_string(),
@@ -1860,68 +1890,13 @@ mod tests {
             tax_office_code: None,
             agt_cert_number: Some("999/AGT/2026".to_string()),
             invoice_footer_notes: None,
-            bank_accounts: vec![crate::domain::entities::tenant::TenantBankAccount {
-                bank_name: "BAI".to_string(),
-                account_number: Some("123456789".to_string()),
-                iban: "AO06004000001234567890123".to_string(),
-                ..Default::default()
-            }],
+            bank_accounts: Vec::new(),
             status: "ACTIVE".to_string(),
             tax_regime_code: "GERAL".to_string(),
+            electronic_invoicing_mode: "SAFT_ONLY".to_string(),
+            fe_adhesion_date: None,
             contingency_started_at: None,
         };
-
-        let mut tenant_without_logo = tenant.clone();
-        tenant_without_logo.logo_data_url = None;
-        let pdf_bytes = InvoicePdfGenerator::generate_pdf_with_tenant(
-            &invoice,
-            Some(&tenant_without_logo),
-            "Kudiba Tecnologia SA",
-            "999/AGT/2026",
-        )
-        .expect("PDF da factura deve ser gerado");
-        assert!(!pdf_bytes.is_empty());
-        assert!(pdf_bytes.starts_with(b"%PDF-1.5"));
-
-        let tenant_without_banking = Tenant {
-            bank_accounts: Vec::new(),
-            ..tenant.clone()
-        };
-        assert!(InvoicePdfGenerator::generate_pdf_with_tenant(
-            &invoice,
-            Some(&tenant_without_banking),
-            "Kudiba Tecnologia SA",
-            "999/AGT/2026",
-        )
-        .is_err());
-
-        let tenant_with_only_iban = Tenant {
-            bank_accounts: vec![crate::domain::entities::tenant::TenantBankAccount {
-                bank_name: "BIC - Banco BIC".to_string(),
-                account_number: None,
-                iban: "AO06.0051.0000.1757.0554.10137".to_string(),
-                ..Default::default()
-            }],
-            ..tenant.clone()
-        };
-        let pdf_custom = InvoicePdfGenerator::generate_pdf_with_tenant(
-            &invoice,
-            Some(&tenant_with_only_iban),
-            "Kudiba ERP",
-            "FE/528/AGT/2026",
-        )
-        .expect("PDF da factura com coordenadas derivadas de IBAN deve ser gerado");
-        assert!(!pdf_custom.is_empty());
-
-        let mut invoice_receipt = invoice.clone();
-        invoice_receipt.document_type = "FR".to_string();
-        assert!(InvoicePdfGenerator::generate_pdf_with_tenant(
-            &invoice_receipt,
-            Some(&tenant),
-            "Kudiba Tecnologia SA",
-            "999/AGT/2026",
-        )
-        .is_ok());
 
         let pdf_with_logo = InvoicePdfGenerator::generate_pdf_with_tenant(
             &invoice,
@@ -2141,14 +2116,11 @@ mod tests {
             tax_office_code: Some("01".to_string()),
             agt_cert_number: Some("FE/528/AGT/2026".to_string()),
             invoice_footer_notes: None,
-            bank_accounts: vec![crate::domain::entities::tenant::TenantBankAccount {
-                bank_name: "BAI".to_string(),
-                account_number: Some("123456789".to_string()),
-                iban: "AO06004000001234567890123".to_string(),
-                ..Default::default()
-            }],
+            bank_accounts: vec![],
             status: "ACTIVE".to_string(),
             tax_regime_code: "GERAL".to_string(),
+            electronic_invoicing_mode: "SAFT_ONLY".to_string(),
+            fe_adhesion_date: None,
             contingency_started_at: None,
         };
 

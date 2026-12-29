@@ -1,0 +1,44 @@
+{
+  "name": "Kudiba ERP — Gestão & Faturação AGT",
+  "short_name": "Kudiba ERP",
+  "description": "ERP empresarial de Angola: Faturação AGT, POS, Compras, Stock, Imobilizado, Contratos, CRM e Aprovações Mobile.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#059669",
+  "lang": "pt-AO",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Modo Mobile & Aprovações",
+      "short_name": "Mobile",
+      "url": "/#mobile"
+    },
+    {
+      "name": "POS / Venda Rápida",
+      "short_name": "POS",
+      "url": "/#pos"
+    }
+  ]
+}

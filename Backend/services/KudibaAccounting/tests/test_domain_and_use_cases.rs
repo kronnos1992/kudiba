@@ -1968,3 +1968,129 @@ async fn test_manual_entry_edit_use_case() {
         .unwrap_err();
     assert!(matches!(err, DomainError::ValidationError(_)));
 }
+
+#[test]
+fn test_supplier_invoice_and_internal_consumption_accounting_rules() {
+    let tenant_id = Uuid::new_v4();
+    let fy_id = Uuid::new_v4();
+    let journal_id = Uuid::new_v4();
+    let date = NaiveDate::from_ymd_opt(2026, 4, 15).unwrap();
+
+    let supplier_entry = AccountingRulesService::create_supplier_invoice_entry(
+        tenant_id,
+        fy_id,
+        journal_id,
+        1,
+        date,
+        4,
+        "VF-2026-0001",
+        "Fornecedor ABC Lda",
+        "21.1",
+        dec!(100000.00),
+        dec!(14000.00),
+        dec!(6500.00),
+        dec!(107500.00),
+    )
+    .expect("Lançamento de fatura de fornecedor deve ser equilibrado");
+
+    assert_eq!(supplier_entry.total_debit, dec!(114000.00));
+    assert_eq!(supplier_entry.total_credit, dec!(114000.00));
+    assert_eq!(supplier_entry.lines.len(), 4);
+    assert_eq!(supplier_entry.lines[0].account_code, "21.1");
+    assert_eq!(supplier_entry.lines[1].account_code, "34.5.2");
+    assert_eq!(supplier_entry.lines[2].account_code, "32.1.2.1");
+    assert_eq!(supplier_entry.lines[3].account_code, "34.2.2");
+
+    let consumption_entry = AccountingRulesService::create_internal_consumption_entry(
+        tenant_id,
+        fy_id,
+        journal_id,
+        2,
+        date,
+        4,
+        "CI-2026-0001",
+        "71.1",
+        dec!(45000.00),
+    )
+    .expect("Lançamento de consumo interno deve ser equilibrado");
+
+    assert_eq!(consumption_entry.total_debit, dec!(45000.00));
+    assert_eq!(consumption_entry.total_credit, dec!(45000.00));
+    assert_eq!(consumption_entry.lines.len(), 2);
+    assert_eq!(consumption_entry.lines[0].account_code, "71.1");
+    assert_eq!(consumption_entry.lines[1].account_code, "26.1");
+}
+
+#[test]
+fn test_amqp_parsing_purchases_and_internal_consumption() {
+    use kudiba_accounting::infrastructure::events::{AccountingEvent, AccountingEventConsumer};
+
+    let tenant_id = Uuid::new_v4();
+    let ev1 = serde_json::json!({
+        "event_id": Uuid::new_v4(),
+        "tenant_id": tenant_id,
+        "event_type": "inventory.supplier_invoice_posted",
+        "payload": {
+            "internalNumber": "VF-2026-0002",
+            "supplierName": "Tech Angola SA",
+            "issueDate": "2026-04-20",
+            "expenseAccountCode": "21.1",
+            "subtotal": "50000.00",
+            "vatDeductible": "7000.00",
+            "withholdingAmount": "3250.00",
+            "netPayable": "53750.00"
+        }
+    });
+    let parsed_sup = AccountingEventConsumer::parse_incoming_event(
+        serde_json::to_string(&ev1).unwrap().as_bytes(),
+    )
+    .expect("Evento de fatura de fornecedor deve ser interpretado");
+
+    match parsed_sup {
+        AccountingEvent::SupplierInvoicePosted {
+            doc_ref,
+            subtotal,
+            vat_deductible,
+            withholding_amount,
+            net_payable,
+            ..
+        } => {
+            assert_eq!(doc_ref, "VF-2026-0002");
+            assert_eq!(subtotal, dec!(50000.00));
+            assert_eq!(vat_deductible, dec!(7000.00));
+            assert_eq!(withholding_amount, dec!(3250.00));
+            assert_eq!(net_payable, dec!(53750.00));
+        }
+        other => panic!("Evento inesperado: {:?}", other),
+    }
+
+    let ev2 = serde_json::json!({
+        "event_id": Uuid::new_v4(),
+        "tenant_id": tenant_id,
+        "event_type": "inventory.internal_consumption_posted",
+        "payload": {
+            "documentRef": "CI-2026-0003",
+            "movementDate": "2026-04-21",
+            "expenseAccountCode": "71.1",
+            "totalCost": "18500.00"
+        }
+    });
+    let parsed_ci = AccountingEventConsumer::parse_incoming_event(
+        serde_json::to_string(&ev2).unwrap().as_bytes(),
+    )
+    .expect("Evento de consumo interno deve ser interpretado");
+
+    match parsed_ci {
+        AccountingEvent::InternalConsumptionPosted {
+            doc_ref,
+            total_cost,
+            expense_account_code,
+            ..
+        } => {
+            assert_eq!(doc_ref, "CI-2026-0003");
+            assert_eq!(total_cost, dec!(18500.00));
+            assert_eq!(expense_account_code, "71.1");
+        }
+        other => panic!("Evento inesperado: {:?}", other),
+    }
+}

@@ -6,6 +6,7 @@ pub mod contingency;
 pub mod correlation;
 pub mod idempotency;
 pub mod ratelimit;
+pub mod security_headers;
 pub mod tenant;
 
 /// Headers que só podem ser definidos pelo gateway ou pelo próprio serviço.
@@ -53,13 +54,6 @@ pub fn is_auth_service_path(path: &str) -> bool {
         || clean.starts_with("/auth/")
         || clean == "/api/v1/auth"
         || clean.starts_with("/api/v1/auth/")
-        || clean == "/authorize"
-        || clean == "/token"
-        || clean == "/userinfo"
-        || clean == "/logout"
-        || clean == "/.well-known/jwks.json"
-        || clean == "/.well-known/openid-configuration"
-        || clean.starts_with("/.well-known/")
 }
 
 /// Centraliza a definição de rotas públicas isentas de autenticação e tenant
@@ -89,23 +83,26 @@ pub fn is_public_path(path: &str) -> bool {
         return true;
     }
 
-    // Autenticação Pública, OAuth 2.0 e JWKS
+    // Emparelhamento do agente POS: protegido por token de ativação de uso único
+    // ou por identificador de terminal; não expõe dados de outras empresas.
+    if clean == "/api/v1/treasury/pos/pairing/bootstrap"
+        || clean == "/api/v1/treasury/pos/pairing/status"
+        || clean == "/api/v1/treasury/pos/seed"
+    {
+        return true;
+    }
+
+    if clean == "/api/v1/agt/callback" || clean == "/api/facturacaoelectronica/callback" {
+        return true;
+    }
+
+    // Autenticação Pública e JWKS
     if clean == "/auth/login"
         || clean == "/auth/refresh"
         || clean == "/auth/.well-known/jwks.json"
-        || clean == "/auth/.well-known/openid-configuration"
-        || clean == "/auth/authorize"
-        || clean == "/auth/token"
         || clean == "/api/v1/auth/login"
         || clean == "/api/v1/auth/refresh"
         || clean == "/api/v1/auth/.well-known/jwks.json"
-        || clean == "/api/v1/auth/.well-known/openid-configuration"
-        || clean == "/api/v1/auth/authorize"
-        || clean == "/api/v1/auth/token"
-        || clean == "/authorize"
-        || clean == "/token"
-        || clean == "/.well-known/jwks.json"
-        || clean == "/.well-known/openid-configuration"
     {
         return true;
     }
@@ -166,6 +163,18 @@ mod tests {
     }
 
     #[test]
+    fn emparelhamento_pos_fica_publico_no_gateway() {
+        for path in [
+            "/api/v1/treasury/pos/pairing/bootstrap",
+            "/api/v1/treasury/pos/pairing/status",
+            "/api/v1/treasury/pos/seed",
+        ] {
+            assert!(is_public_path(path), "{path} deve ser pública");
+        }
+        assert!(!is_public_path("/api/v1/treasury/pos/terminals"));
+    }
+
+    #[test]
     fn diagnostico_consolidado_exige_autenticacao() {
         for path in ["/health/services", "/status"] {
             assert!(
@@ -173,5 +182,16 @@ mod tests {
                 "{path} expõe topologia interna e não pode ser pública"
             );
         }
+    }
+
+    #[test]
+    fn callback_agt_fica_publico_no_gateway() {
+        for path in [
+            "/api/v1/agt/callback",
+            "/api/facturacaoelectronica/callback",
+        ] {
+            assert!(is_public_path(path), "{path} deve ser pública para a AGT");
+        }
+        assert!(!is_public_path("/api/v1/fiscal/agt/sync"));
     }
 }

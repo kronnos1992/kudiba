@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" fill="none">
+  <rect x="10" y="12" width="40" height="40" rx="12" fill="#047857"/>
+  <circle cx="30" cy="32" r="13" stroke="#D1FAE5" stroke-width="2.2"/>
+  <path d="M27.5 23h5v6.5H39v5h-6.5V41h-5v-6.5H21v-5h6.5V23z" fill="#FFFFFF"/>
+  <text x="60" y="31" font-family="system-ui,-apple-system,sans-serif" font-size="14.5" font-weight="800" fill="#0F172A">Esperança</text>
+  <text x="60" y="46" font-family="system-ui,-apple-system,sans-serif" font-size="8.6" font-weight="700" letter-spacing="1" fill="#047857">FARMÁCIA BENGUELA</text>
+</svg>

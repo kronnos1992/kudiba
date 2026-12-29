@@ -16,7 +16,7 @@ info:
     2. **TenantHeader:** `a0000000-0000-0000-0000-000000000001`\n"
   contact:
     name: Equipa de Engenharia Kudiba
-    email: engenharia@kudiba.ao
+    email: engenharia@kudiba.mona-it.ao
 servers:
 - url: http://localhost:8080
   description: API Gateway Local (Desenvolvimento / Docker)

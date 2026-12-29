@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Users,
@@ -25,6 +25,8 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import { toast } from '../../stores/toastStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { GlassCard } from '../../components/common/GlassCard';
 import { KzAmount } from '../../components/common/KzAmount';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -56,29 +58,14 @@ import {
 } from '../../api/payroll';
 import { PayrollOrganizationTab } from './PayrollOrganizationTab';
 import { ConflictManagementTab } from './ConflictManagementTab';
-import { useUiStore } from '../../stores/uiStore';
 
 type PayrollTab = 'periods' | 'employees' | 'contracts' | 'organization' | 'vacations' | 'absences' | 'conflicts';
 
 export const PayrollView: React.FC = () => {
   const { activeTenant, activeBranch } = useAuthStore();
   const queryClient = useQueryClient();
-  const { activeSubTabs } = useUiStore();
 
-  const [activeTab, setActiveTab] = useState<PayrollTab>(
-    (activeSubTabs.payroll as PayrollTab) || 'periods'
-  );
-
-  useEffect(() => {
-    if (
-      activeSubTabs.payroll &&
-      ['periods', 'employees', 'contracts', 'organization', 'vacations', 'absences', 'conflicts'].includes(
-        activeSubTabs.payroll
-      )
-    ) {
-      setActiveTab(activeSubTabs.payroll as PayrollTab);
-    }
-  }, [activeSubTabs.payroll]);
+  const [activeTab, setActiveTab] = useState<PayrollTab>('periods');
   const [searchTerm, setSearchTerm] = useState('');
 
   // Modais de Período
@@ -484,7 +471,7 @@ export const PayrollView: React.FC = () => {
       a.click();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Erro ao exportar ficheiro de remessa bancária PS2.');
+      toast.error('Erro ao exportar ficheiro de remessa bancária PS2.');
     }
   };
 
@@ -498,7 +485,7 @@ export const PayrollView: React.FC = () => {
       a.click();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Erro ao transferir PDF do recibo.');
+      toast.error('Erro ao transferir PDF do recibo.');
     }
   };
 
@@ -1500,6 +1487,7 @@ export const PayrollView: React.FC = () => {
                                   </div>
                                   {c.components && c.components.length > 0 ? (
                                     <div className="rounded border border-slate-200 dark:border-slate-800 overflow-hidden">
+                                      <div className="overflow-x-auto">
                                       <table className="w-full text-xs">
                                         <thead className="bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-semibold">
                                           <tr>
@@ -1540,6 +1528,7 @@ export const PayrollView: React.FC = () => {
                                           ))}
                                         </tbody>
                                       </table>
+                                      </div>
                                     </div>
                                   ) : (
                                     <p className="text-xs text-slate-400 italic">
@@ -1665,8 +1654,17 @@ export const PayrollView: React.FC = () => {
                                   <Check className="w-4 h-4" />
                                 </button>
                                 <button
-                                  onClick={() => {
-                                    const reason = prompt('Motivo de rejeição:');
+                                  onClick={async () => {
+                                    const reason = await confirmDialog.prompt({
+                                      title: 'Rejeitar pedido de férias',
+                                      description:
+                                        'Indique a justificação da rejeição para registo no processo do colaborador.',
+                                      inputLabel: 'Motivo de rejeição *',
+                                      inputPlaceholder: 'Ex: Sobreposição de férias na equipa operacional...',
+                                      confirmLabel: 'Rejeitar Férias',
+                                      cancelLabel: 'Cancelar',
+                                      variant: 'danger',
+                                    });
                                     if (reason) rejectVacationMutation.mutate({ id: v.id, reason });
                                   }}
                                   disabled={rejectVacationMutation.isPending}

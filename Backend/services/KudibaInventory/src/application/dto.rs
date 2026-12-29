@@ -482,20 +482,6 @@ where
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::CreateProductRequest;
-
-    #[test]
-    fn create_product_accepts_an_unset_sale_price() {
-        let request: CreateProductRequest =
-            serde_json::from_str(r#"{"name":"Produto sem preço de venda"}"#)
-                .expect("preço de venda omitido deve ser aceite");
-
-        assert_eq!(request.sale_price, None);
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceIssuedLine {
@@ -537,4 +523,18 @@ pub struct ProcessInvoiceIssuedResult {
     pub processed: bool,
     pub movements_recorded: usize,
     pub items_skipped_intangible: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CreateProductRequest;
+
+    #[test]
+    fn create_product_accepts_an_unset_sale_price() {
+        let request: CreateProductRequest =
+            serde_json::from_str(r#"{"name":"Produto sem preço de venda"}"#)
+                .expect("preço de venda omitido deve ser aceite");
+
+        assert_eq!(request.sale_price, None);
+    }
 }

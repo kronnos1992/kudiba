@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ShoppingCart,
@@ -21,15 +21,16 @@ import {
   Store,
   RefreshCw,
   Users,
+  UserPlus,
   Coins,
   Banknote,
   WifiOff,
   CloudUpload,
   Sparkles,
-  Download,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { toast } from '../../stores/toastStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { GlassCard } from '../../components/common/GlassCard';
 import {
   getLocalDateString,
@@ -42,17 +43,24 @@ import { invoicingApi, Invoice, PosDailyReportResult, PosZReportSummary } from '
 import { treasuryApi, MovementType, PosPanelResponse } from '../../api/treasury';
 import { authApi, TenantMember } from '../../api/auth';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
-import { validateInvoiceCustomerNif } from '../../utils/validators';
-import { HardwareBridgeDownloadCard } from '../../components/pos/HardwareBridgeDownloadCard';
 import {
+  CustomerLookupOption,
+  isGenericCustomerInput,
+  normalizeLookupText,
+  useCustomerLookup,
+} from '../../hooks/useCustomerLookup';
+import { validateInvoiceCustomerNif } from '../../utils/validators';
+import {
+  bridgeCatalog,
   bridgeStatus,
   openCashDrawer,
-  pairBridge,
-  requestBridgeChallenge,
-  revokeBridgeToken,
-  rotateBridgeToken,
+  printText,
+  submitBridgeBarcode,
   submitPrintJob,
+  type BridgeCatalog,
   type BridgePrintJob,
+  type BridgePrintResult,
+  type BridgeSkipped,
 } from '../../services/hardwareBridge';
 import {
   cachePosProducts,
@@ -73,7 +81,11 @@ interface CartItem {
   exemptionCode?: string | null;
 }
 
-export const PosView: React.FC = () => {
+interface PosViewProps {
+  onOpenHardwareSettings?: () => void;
+}
+
+export const PosView: React.FC<PosViewProps> = ({ onOpenHardwareSettings }) => {
   const { activeTenant, user } = useAuthStore();
   const queryClient = useQueryClient();
 
@@ -92,6 +104,8 @@ export const PosView: React.FC = () => {
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [scannerInput, setScannerInput] = useState('');
+  const scannerInputRef = React.useRef<HTMLInputElement | null>(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('NUMERARIO');
   const [amountTendered, setAmountTendered] = useState<string>('');
   const [extraPayments, setExtraPayments] = useState<
@@ -105,6 +119,10 @@ export const PosView: React.FC = () => {
   const [customerName, setCustomerName] = useState<string>('Consumidor Final');
   const [customerNif, setCustomerNif] = useState<string>('999999999');
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
+  const [highlightedCustomerIdx, setHighlightedCustomerIdx] = useState<number>(-1);
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerLookupOption | null>(null);
+  const customerDropdownRef = useRef<HTMLDivElement | null>(null);
+  const customerNifInputRef = useRef<HTMLInputElement | null>(null);
   const [seriesCode, setSeriesCode] = useState<string>('2026A');
   const [selectedRegisterId, setSelectedRegisterId] = useState<string>('');
 
@@ -140,36 +158,52 @@ export const PosView: React.FC = () => {
   const [zReportEndDate, setZReportEndDate] = useState(getLocalDateString);
   const zReportDateRange = resolveReportDateRange(zReportStartDate, zReportEndDate);
 
-  const [bridgeCode, setBridgeCode] = useState('');
   const [bridgePaired, setBridgePaired] = useState<boolean | null>(null);
   const [bridgeAwaitingCode, setBridgeAwaitingCode] = useState(false);
-  const [bridgeBusy, setBridgeBusy] = useState(false);
-  const [bridgeMessage, setBridgeMessage] = useState<string | null>(null);
-  const [downloadBridgeModalOpen, setDownloadBridgeModalOpen] = useState(false);
+  const [bridgeSeedVersion, setBridgeSeedVersion] = useState<number | null>(null);
+  const [bridgeCatalogData, setBridgeCatalogData] = useState<BridgeCatalog | null>(null);
 
   const roles = (user?.roles ?? []).map((r) => r.toUpperCase());
   const isManager = roles.some((r) => ['ADMIN', 'SYSADMIN', 'SUPER_ADMIN'].includes(r));
+
+  const focusScanner = React.useCallback(() => {
+    window.setTimeout(() => scannerInputRef.current?.focus(), 0);
+  }, []);
 
   const refreshBridgeStatus = React.useCallback(async () => {
     try {
       const status = await bridgeStatus();
       setBridgePaired(status.paired);
       setBridgeAwaitingCode(status.awaitingCode);
-      setBridgeMessage(
-        status.locked
-          ? 'Emparelhamento temporariamente bloqueado; aguarde a expiração ou peça um novo código.'
-          : null
-      );
+      setBridgeSeedVersion(status.seedVersion ?? null);
     } catch {
       setBridgePaired(null);
       setBridgeAwaitingCode(false);
-      setBridgeMessage('Agente local indisponível. Confirme que o serviço está a correr neste posto.');
+      setBridgeSeedVersion(null);
     }
   }, []);
 
   React.useEffect(() => {
     void refreshBridgeStatus();
   }, [activeTenant?.id, refreshBridgeStatus]);
+
+  React.useEffect(() => {
+    if (bridgePaired !== true) {
+      setBridgeCatalogData(null);
+      return;
+    }
+    let active = true;
+    bridgeCatalog()
+      .then((catalog) => {
+        if (active) setBridgeCatalogData(catalog);
+      })
+      .catch(() => {
+        if (active) setBridgeCatalogData(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bridgePaired, activeTenant?.id]);
 
   // Queries
   const {
@@ -248,9 +282,45 @@ export const PosView: React.FC = () => {
     previousBackendReachable.current = isBackendReachable;
   }, [activeTenant?.id, isBackendReachable, refetchProducts]);
 
-  const catalogProducts: Product[] =
-    productsQueryFailed ? (offlineCatalog as unknown as Product[]) : products;
-  const isCatalogLoading = isLoadingProducts && catalogProducts.length === 0;
+  const bridgeProducts: Product[] = React.useMemo(
+    () =>
+      (bridgeCatalogData?.products ?? []).map((product, index) => ({
+        id: `bridge:${product.code}:${index}`,
+        tenant_id: activeTenant?.id ?? '',
+        code: product.code,
+        ref_id: null,
+        barcode: product.barcode || null,
+        name: product.description,
+        description: null,
+        product_type: 'P',
+        is_stockable: true,
+        track_lots: false,
+        unit_of_measure: 'UN',
+        sale_price: product.price,
+        cost_price: 0,
+        current_cmp: 0,
+        tax_type: 'IVA',
+        tax_code: 'IVA',
+        tax_percentage: product.taxRate,
+        exemption_reason_code: null,
+        exemption_reason_text: null,
+        has_withholding_tax: false,
+        is_active: true,
+        created_at: bridgeCatalogData?.expiresAt ?? '',
+        updated_at: bridgeCatalogData?.expiresAt ?? '',
+      })),
+    [bridgeCatalogData, activeTenant?.id]
+  );
+
+  const usingBridgeCatalog = bridgeCatalogData !== null && bridgeProducts.length > 0;
+
+  const catalogProducts: Product[] = usingBridgeCatalog
+    ? bridgeProducts
+    : productsQueryFailed
+      ? (offlineCatalog as unknown as Product[])
+      : products;
+  const isCatalogLoading =
+    !usingBridgeCatalog && isLoadingProducts && catalogProducts.length === 0;
 
   const { data: stockBalances = [] } = useQuery({
     queryKey: ['pos_stock_balances', activeTenant?.id],
@@ -319,21 +389,74 @@ export const PosView: React.FC = () => {
 
   const { data: customerEntities = [] } = useQuery({
     queryKey: ['pos_customer_entities', activeTenant?.id],
-    queryFn: () => inventoryApi.listEntities({ limit: 150 }),
+    queryFn: () => inventoryApi.listEntities({ limit: 150 }).catch(() => []),
     enabled: Boolean(activeTenant?.id),
     staleTime: 60_000,
+    retry: false,
   });
 
-  const matchingCustomers = React.useMemo(() => {
-    if (!customerName || customerName.trim().length === 0 || customerName === 'Consumidor Final') {
-      return [];
+  const {
+    suggestions: matchingCustomers,
+    isSearching: isSearchingCustomers,
+    isSearchable: isCustomerSearchable,
+    hasExactNameMatch: hasExactCustomerNameMatch,
+    findByNif: findCustomerByNif,
+  } = useCustomerLookup({
+    tenantId: activeTenant?.id,
+    searchText: customerName,
+    entities: customerEntities,
+    enabled: Boolean(activeTenant?.id),
+  });
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        customerDropdownRef.current &&
+        !customerDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowCustomerSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    setHighlightedCustomerIdx(-1);
+  }, [customerName, showCustomerSuggestions]);
+
+  const handleSelectPosCustomer = (option: CustomerLookupOption) => {
+    setCustomerName(option.name);
+    setCustomerNif(option.nif);
+    setSelectedCustomer(option);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+  };
+
+  const handleStartNewPosCustomer = () => {
+    const trimmedNif = customerNif.trim().toUpperCase();
+    if (
+      trimmedNif === '999999999' ||
+      (selectedCustomer && trimmedNif === selectedCustomer.nif)
+    ) {
+      setCustomerNif('');
     }
-    const term = customerName.toLowerCase().trim();
-    return customerEntities.filter((c) => {
-      const isClient = c.entity_type === 'CUSTOMER' || c.entity_type === 'BOTH';
-      return isClient && (c.name.toLowerCase().includes(term) || c.tax_id.includes(term));
-    });
-  }, [customerEntities, customerName]);
+    setSelectedCustomer(null);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+    customerNifInputRef.current?.focus();
+  };
+
+  const matchedExistingPosCustomer = React.useMemo(() => {
+    if (isGenericCustomerInput(customerName, customerNif)) return null;
+    if (
+      selectedCustomer &&
+      normalizeLookupText(selectedCustomer.name) === normalizeLookupText(customerName)
+    ) {
+      return selectedCustomer;
+    }
+    return findCustomerByNif(customerNif) || null;
+  }, [customerName, customerNif, selectedCustomer, findCustomerByNif]);
 
   const getOperatorDisplayName = (operatorId?: string | null) => {
     if (!operatorId) return '—';
@@ -384,7 +507,7 @@ export const PosView: React.FC = () => {
     Math.abs(paymentAllocations.reduce((sum, payment) => sum + payment.amount, 0) - totalGross) < 0.01;
 
   const cartStockErrors = React.useMemo(() => {
-    if (isContingencyMode) return [];
+    if (isContingencyMode || usingBridgeCatalog) return [];
     const errors: string[] = [];
     for (const item of cart) {
       if (!item.isService) {
@@ -397,7 +520,7 @@ export const PosView: React.FC = () => {
       }
     }
     return errors;
-  }, [cart, productStockMap, isContingencyMode]);
+  }, [cart, productStockMap, isContingencyMode, usingBridgeCatalog]);
 
   // Filtragem de catálogo
   const filteredProducts = catalogProducts.filter(
@@ -408,23 +531,53 @@ export const PosView: React.FC = () => {
       (p.barcode && p.barcode.includes(productSearch))
   );
 
+  const findExactProduct = (query: string): Product | null => {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return null;
+    return (
+      catalogProducts.find(
+        (p) =>
+          (p.barcode && p.barcode.toLowerCase() === normalized) ||
+          p.code.toLowerCase() === normalized ||
+          (p.ref_id && p.ref_id.toLowerCase() === normalized)
+      ) ?? null
+    );
+  };
+
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       const query = productSearch.trim().toLowerCase();
       if (!query) return;
 
       const exactMatch =
-        catalogProducts.find(
-          (p) =>
-            (p.barcode && p.barcode.toLowerCase() === query) ||
-            p.code.toLowerCase() === query ||
-            (p.ref_id && p.ref_id.toLowerCase() === query)
-        ) || (filteredProducts.length === 1 ? filteredProducts[0] : null);
+        findExactProduct(query) || (filteredProducts.length === 1 ? filteredProducts[0] : null);
 
       if (exactMatch) {
         handleAddToCart(exactMatch);
         setProductSearch('');
       }
+    }
+  };
+
+  const addScannedProduct = (rawValue: string) => {
+    const value = rawValue.split(/[\r\n\t]/)[0].trim();
+    if (!value) return;
+    void submitBridgeBarcode(value).catch(() => undefined);
+    const exactMatch =
+      findExactProduct(value) || (filteredProducts.length === 1 ? filteredProducts[0] : null);
+    if (exactMatch) {
+      handleAddToCart(exactMatch);
+      setScannerInput('');
+    } else {
+      toast.warning(`Artigo não encontrado para o código lido: ${value}`);
+    }
+    focusScanner();
+  };
+
+  const handleScannerKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      addScannedProduct(scannerInput);
     }
   };
 
@@ -434,7 +587,7 @@ export const PosView: React.FC = () => {
     const existing = cart.find((item) => item.productId === product.id);
     const requested = (existing?.qty || 0) + 1;
 
-    if (!isService && !isContingencyMode && requested > available) {
+    if (!isService && !isContingencyMode && !usingBridgeCatalog && requested > available) {
       toast.error(
         available <= 0
           ? `Artigo "${product.name}" sem stock em armazém (0 un. disponível).`
@@ -476,7 +629,13 @@ export const PosView: React.FC = () => {
     if (!item) return;
     const isService = item.isService;
     const available = getProductStock(productId);
-    if (delta > 0 && !isService && !isContingencyMode && item.qty + delta > available) {
+    if (
+      delta > 0 &&
+      !isService &&
+      !isContingencyMode &&
+      !usingBridgeCatalog &&
+      item.qty + delta > available
+    ) {
       toast.error(`Stock máximo disponível para "${item.name}": ${available} un.`);
       return;
     }
@@ -621,6 +780,9 @@ export const PosView: React.FC = () => {
       const customerNifVal = customerNif.trim() || '999999999';
       const isGenericCustomer = customerNifVal === '999999999' || customerNameVal === 'Consumidor Final';
       const matchedEntity = !isGenericCustomer ? customerEntities.find((e) => e.tax_id === customerNifVal) : undefined;
+      const matchedLookup = !isGenericCustomer
+        ? (selectedCustomer?.nif === customerNifVal.toUpperCase() ? selectedCustomer : findCustomerByNif(customerNifVal))
+        : undefined;
 
       const payload = {
         tenantId: activeTenant!.id,
@@ -630,9 +792,9 @@ export const PosView: React.FC = () => {
         cashSessionId: currentSession?.id,
         customerName: customerNameVal,
         customerNif: customerNifVal,
-        customerAddress: isGenericCustomer ? undefined : (matchedEntity?.address_detail || undefined),
-        customerCity: isGenericCustomer ? undefined : (matchedEntity?.city || undefined),
-        customerCountry: isGenericCustomer ? 'AO' : (matchedEntity?.country_code || 'AO'),
+        customerAddress: isGenericCustomer ? undefined : (matchedEntity?.address_detail || matchedLookup?.address || undefined),
+        customerCity: isGenericCustomer ? undefined : (matchedEntity?.city || matchedLookup?.city || undefined),
+        customerCountry: isGenericCustomer ? 'AO' : (matchedEntity?.country_code || matchedLookup?.country || 'AO'),
         paymentMethods,
         paymentAmounts,
         lines: cartSnapshot.map((item) => ({
@@ -845,6 +1007,7 @@ export const PosView: React.FC = () => {
       setAmountTendered('');
       setExtraPayments([]);
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_customers'] });
       queryClient.invalidateQueries({ queryKey: ['fiscal_audit_trail'] });
       queryClient.invalidateQueries({ queryKey: ['pos_products'] });
       queryClient.invalidateQueries({ queryKey: ['pos_current_session'] });
@@ -875,9 +1038,11 @@ export const PosView: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['pos_session_current'] });
       setPosOpenModal(false);
       setPosNotesInput('');
+      focusScanner();
     },
     onError: (err: any) => {
       setPosOpenModal(false);
+      focusScanner();
       setErrorMessage(
         err?.response?.data?.error ||
           err?.response?.data?.detail ||
@@ -899,9 +1064,11 @@ export const PosView: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['pos_session_current'] });
       setPosCloseModal(false);
       setPosNotesInput('');
+      focusScanner();
     },
     onError: (err: any) => {
       setPosCloseModal(false);
+      focusScanner();
       setErrorMessage(
         err?.response?.data?.error ||
           err?.response?.data?.detail ||
@@ -967,94 +1134,34 @@ export const PosView: React.FC = () => {
     },
   });
 
-  const handlePairBridge = async () => {
-    if (!activeTenant?.id) {
-      toast.error('Selecione uma empresa antes de emparelhar o agente local.');
-      return;
-    }
-    if (!/^\d{6}$/.test(bridgeCode.trim())) {
-      toast.error('Introduza o código de 6 dígitos mostrado no arranque do agente.');
-      return;
-    }
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await pairBridge(
-        bridgeCode.trim(),
-        activeTenant.id,
-        `POS ${activeRegister?.code || '01'}`
+  const formatBridgeAmount = (value: number | string | null | undefined) =>
+    Number(value || 0).toLocaleString('pt-AO', { minimumFractionDigits: 2 });
+
+  const reportBridgePrintResult = (
+    result: BridgePrintResult | BridgeSkipped,
+    label: string
+  ) => {
+    if ('skipped' in result) {
+      toast.warning(`${label} não enviado: ${result.reason}`);
+    } else {
+      toast.success(
+        `${label} entregue ao agente local (${result.state}, tentativa ${result.attempts}${result.replay ? ', replay' : ''}).`
       );
-      setBridgePaired(true);
-      setBridgeAwaitingCode(false);
-      setBridgeCode('');
-      toast.success('Agente local emparelhado com esta empresa.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível emparelhar o agente local.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-      await refreshBridgeStatus();
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
-  const handleRequestBridgeChallenge = async () => {
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await requestBridgeChallenge();
-      await refreshBridgeStatus();
-      toast.success('Novo código emitido. Consulte o log do agente local.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível emitir novo código.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
-  const handleRotateBridgeToken = async () => {
-    if (!activeTenant?.id) return;
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await rotateBridgeToken(activeTenant.id);
-      toast.success('Token local rotacionado. A sessão continua emparelhada.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível rodar o token local.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-    } finally {
-      setBridgeBusy(false);
-    }
-  };
-
-  const handleRevokeBridgeToken = async () => {
-    if (!activeTenant?.id) return;
-    setBridgeBusy(true);
-    setBridgeMessage(null);
-    try {
-      await revokeBridgeToken(activeTenant.id);
-      setBridgePaired(false);
-      setBridgeAwaitingCode(true);
-      toast.success('Credencial revogada. Use o novo código do agente para voltar a emparelhar.');
-    } catch (error: any) {
-      const detail = error?.message || 'Não foi possível revogar o token local.';
-      setBridgeMessage(detail);
-      toast.error(detail);
-    } finally {
-      setBridgeBusy(false);
     }
   };
 
   const handleOpenDrawer = async () => {
     if (!activeTenant?.id || !issuedPrintJob) return;
-    if (
-      !window.confirm(
-        'Confirmar a abertura da gaveta? Esta ação fica registada na auditoria do agente local.'
-      )
-    ) {
+    const confirmed = await confirmDialog.confirm({
+      title: 'Confirmar abertura da gaveta',
+      description: `Pretende abrir a gaveta de dinheiro associada ao documento ${issuedInvoice?.documentNumber || issuedPrintJob.documentNumber}?`,
+      auditNote: 'Esta ação fica registada na auditoria do agente local de impressão.',
+      confirmLabel: 'Abrir Gaveta',
+      cancelLabel: 'Cancelar',
+      variant: 'audit',
+    });
+    if (!confirmed) {
+      focusScanner();
       return;
     }
     setBridgeActionBusy(true);
@@ -1069,14 +1176,12 @@ export const PosView: React.FC = () => {
       toast.warning(error?.message || 'Não foi possível abrir a gaveta.');
     } finally {
       setBridgeActionBusy(false);
+      focusScanner();
     }
   };
 
-  const handleCopyReprint = async () => {
+  const sendAuditedCopy = async () => {
     if (!activeTenant?.id || !issuedPrintJob) return;
-    if (!window.confirm('Emitir uma cópia auditada deste talão? A gaveta não será aberta.')) {
-      return;
-    }
     setBridgeActionBusy(true);
     try {
       const copyJob: BridgePrintJob = {
@@ -1085,16 +1190,143 @@ export const PosView: React.FC = () => {
         copyId: crypto.randomUUID(),
       };
       const result = await submitPrintJob(copyJob, activeTenant.id);
-      if ('skipped' in result) {
-        toast.warning(`Cópia não enviada: ${result.reason}`);
-      } else {
-        toast.success(`Cópia entregue ao agente local (${result.state}).`);
-      }
+      reportBridgePrintResult(result, 'Cópia auditada');
     } catch (error: any) {
       toast.warning(error?.message || 'Não foi possível reimprimir a cópia.');
     } finally {
       setBridgeActionBusy(false);
+      focusScanner();
     }
+  };
+
+  const handleCopyReprint = async () => {
+    const confirmed = await confirmDialog.confirm({
+      title: 'Emitir cópia auditada do talão',
+      description: 'Será impressa uma 2.ª via identificada como cópia deste documento fiscal.',
+      auditNote: 'A emissão de cópia fica registada em auditoria e a gaveta de dinheiro não será aberta.',
+      confirmLabel: 'Imprimir Cópia',
+      cancelLabel: 'Cancelar',
+      variant: 'audit',
+    });
+    if (!confirmed) {
+      focusScanner();
+      return;
+    }
+    await sendAuditedCopy();
+  };
+
+  const handleReprintFiscalReceipt = async () => {
+    await sendAuditedCopy();
+  };
+
+  const handlePrintOfflineReceipt = async () => {
+    if (!offlineReceipt) return;
+    const lines = [
+      `Comprovativo: ${offlineReceipt.offlineDocumentNumber}`,
+      `Data: ${new Date(offlineReceipt.createdAt).toLocaleString()}`,
+      `Cliente: ${offlineReceipt.customerName}`,
+      `NIF: ${offlineReceipt.customerNif || '999999999'}`,
+      `Operador: ${offlineReceipt.cashierName}`,
+      '---',
+      ...offlineReceipt.lines.map(
+        (line) =>
+          `${line.quantity}x ${line.description} — ${formatBridgeAmount(Number(line.unitPrice) * Number(line.quantity))} Kz`
+      ),
+      '---',
+      `Total Líquido: ${formatBridgeAmount(offlineReceipt.netTotal)} Kz`,
+      `IVA Total: ${formatBridgeAmount(offlineReceipt.taxTotal)} Kz`,
+      `TOTAL AOA: ${formatBridgeAmount(offlineReceipt.grossTotal)} Kz`,
+      `Meio Pagamento: ${offlineReceipt.paymentMethod}`,
+      `Valor Entregue: ${formatBridgeAmount(offlineReceipt.amountTendered)} Kz`,
+      `Troco Devolvido: ${formatBridgeAmount(offlineReceipt.changeDue)} Kz`,
+      'COMPROVATIVO PROVISÓRIO — NÃO É DOCUMENTO FISCAL',
+      `Ref. local: ${offlineReceipt.id.substring(0, 18)}...`,
+    ];
+    setBridgeActionBusy(true);
+    try {
+      const result = await printText(
+        `offline-receipt:${offlineReceipt.id}`,
+        'COMPROVATIVO PROVISÓRIO — NÃO É DOCUMENTO FISCAL',
+        lines,
+        'CONTINGENCY'
+      );
+      reportBridgePrintResult(result, 'Comprovativo');
+    } catch (error: any) {
+      toast.error(error?.message || 'Não foi possível imprimir o comprovativo provisório.');
+    } finally {
+      setBridgeActionBusy(false);
+    }
+  };
+
+  const handlePrintLeituraX = async () => {
+    if (!leituraXText) return;
+    const terminalId = activeRegister?.code || seriesCode || 'POS-01';
+    setBridgeActionBusy(true);
+    try {
+      const result = await printText(
+        `leitura-x:${terminalId}:${Date.now()}`,
+        'LEITURA X',
+        leituraXText.split('\n'),
+        'REPORT'
+      );
+      reportBridgePrintResult(result, 'Leitura X');
+    } catch (error: any) {
+      toast.error(error?.message || 'Não foi possível imprimir a Leitura X.');
+    } finally {
+      setBridgeActionBusy(false);
+    }
+  };
+
+  const handlePrintFechoZ = async () => {
+    if (!fechoZResult) return;
+    const terminalId = activeRegister?.code || seriesCode || 'POS-01';
+    const reportNumber =
+      fechoZResult.zReportNumber ||
+      `Z ${new Date().getFullYear()}/${String(fechoZResult.zReportSequence || 1).padStart(6, '0')}`;
+    const lines = [
+      `Fecho Z Nº: ${reportNumber}`,
+      `Data Fiscal: ${fechoZResult.date}`,
+      `Terminal / Série: ${fechoZResult.posTerminalId || seriesCode}`,
+      `Documentos Emitidos: ${fechoZResult.invoicesCount} Faturas | ${fechoZResult.creditNotesCount} NCs`,
+      `Vendas Brutas: ${formatBridgeAmount(fechoZResult.grossSalesTotal)} Kz`,
+      `Total IVA Liquidado: ${formatBridgeAmount(fechoZResult.vatTotal)} Kz`,
+      `Total Líquido Encerrado: ${formatBridgeAmount(fechoZResult.finalTotal)} Kz`,
+    ];
+    setBridgeActionBusy(true);
+    try {
+      const result = await printText(
+        `fecho-z:${terminalId}:${Date.now()}`,
+        'FECHO Z',
+        lines,
+        'REPORT'
+      );
+      reportBridgePrintResult(result, 'Fecho Z');
+    } catch (error: any) {
+      toast.error(error?.message || 'Não foi possível imprimir o Fecho Z.');
+    } finally {
+      setBridgeActionBusy(false);
+    }
+  };
+
+  const closeTicketModal = () => {
+    setTicketModalOpen(false);
+    setIssuedPrintJob(null);
+    focusScanner();
+  };
+
+  const closeOfflineTicketModal = () => {
+    setOfflineTicketModalOpen(false);
+    focusScanner();
+  };
+
+  const closeLeituraXModal = () => {
+    setLeituraXText(null);
+    focusScanner();
+  };
+
+  const closeFechoZModal = () => {
+    setFechoZResult(null);
+    focusScanner();
   };
 
   return (
@@ -1249,7 +1481,10 @@ export const PosView: React.FC = () => {
           return (
             <button
               key={tab.id}
-              onClick={() => setPosTab(tab.id)}
+              onClick={() => {
+                setPosTab(tab.id);
+                focusScanner();
+              }}
               className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex-1 sm:flex-none ${
                 active
                   ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
@@ -1325,6 +1560,26 @@ export const PosView: React.FC = () => {
                 [Enter] Leitor Barcode
               </span>
             </div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-[10px] font-bold uppercase text-slate-500 shrink-0">
+                Leitor
+              </span>
+              <input
+                ref={scannerInputRef}
+                type="text"
+                autoComplete="off"
+                autoFocus
+                placeholder="Bipar código (Enter ou sufixo do leitor)"
+                value={scannerInput}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (/[\r\n\t]/.test(value)) addScannedProduct(value);
+                  else setScannerInput(value);
+                }}
+                onKeyDown={handleScannerKeyDown}
+                className="min-w-0 flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
           </GlassCard>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 max-h-[380px] sm:max-h-[480px] lg:max-h-[580px] overflow-y-auto pr-1">
@@ -1341,7 +1596,7 @@ export const PosView: React.FC = () => {
               filteredProducts.map((prod) => {
                 const isSrv = prod.product_type === 'S' || !prod.is_stockable;
                 const avail = getProductStock(prod.id);
-                const isOutOfStock = !isSrv && avail <= 0;
+                const isOutOfStock = !usingBridgeCatalog && !isSrv && avail <= 0;
 
                 return (
                   <button
@@ -1364,7 +1619,11 @@ export const PosView: React.FC = () => {
                         {prod.name}
                       </h4>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        {isSrv ? (
+                        {usingBridgeCatalog ? (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-500/20">
+                            Catálogo agente
+                          </span>
+                        ) : isSrv ? (
                           <span className="text-[9px] px-1.5 py-0.5 rounded-md font-bold uppercase tracking-wider bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-500/20">
                             Serviço
                           </span>
@@ -1479,7 +1738,7 @@ export const PosView: React.FC = () => {
                       )}
                     </select>
                   </div>
-                  <div className="relative">
+                  <div className="relative" ref={customerDropdownRef}>
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-bold text-slate-500 uppercase">Cliente</label>
                       {customerNif !== '999999999' && (
@@ -1488,6 +1747,7 @@ export const PosView: React.FC = () => {
                           onClick={() => {
                             setCustomerName('Consumidor Final');
                             setCustomerNif('999999999');
+                            setSelectedCustomer(null);
                             setShowCustomerSuggestions(false);
                           }}
                           className="text-[10px] text-emerald-600 hover:underline font-semibold"
@@ -1496,41 +1756,116 @@ export const PosView: React.FC = () => {
                         </button>
                       )}
                     </div>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => {
-                        setCustomerName(e.target.value);
-                        setShowCustomerSuggestions(true);
-                      }}
-                      onFocus={() => setShowCustomerSuggestions(true)}
-                      placeholder="Pesquisar ou digitar cliente..."
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
-                    />
-                    {/* Autocomplete Dropdown para clientes pré-registados */}
-                    {showCustomerSuggestions && matchingCustomers.length > 0 && (
-                      <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                        {matchingCustomers.slice(0, 5).map((c) => (
+                    <div className="relative">
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={customerName}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setCustomerName(nextVal);
+                          setShowCustomerSuggestions(true);
+                          if (
+                            selectedCustomer &&
+                            normalizeLookupText(nextVal) !== normalizeLookupText(selectedCustomer.name)
+                          ) {
+                            setSelectedCustomer(null);
+                          }
+                        }}
+                        onFocus={() => setShowCustomerSuggestions(true)}
+                        onKeyDown={(e) => {
+                          if (!showCustomerSuggestions || !isCustomerSearchable) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              matchingCustomers.length === 0
+                                ? -1
+                                : (prev + 1) % matchingCustomers.length
+                            );
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              matchingCustomers.length === 0
+                                ? -1
+                                : prev <= 0
+                                  ? matchingCustomers.length - 1
+                                  : prev - 1
+                            );
+                          } else if (e.key === 'Enter' && highlightedCustomerIdx >= 0) {
+                            e.preventDefault();
+                            const chosen = matchingCustomers[highlightedCustomerIdx];
+                            if (chosen) {
+                              handleSelectPosCustomer(chosen);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowCustomerSuggestions(false);
+                          }
+                        }}
+                        placeholder="Pesquisar ou digitar cliente..."
+                        className="w-full px-2.5 py-1.5 pr-6 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                      />
+                      {isSearchingCustomers && (
+                        <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      )}
+                    </div>
+                    {showCustomerSuggestions && isCustomerSearchable && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                        {isSearchingCustomers && matchingCustomers.length === 0 && (
+                          <div className="px-2.5 py-2 text-[11px] text-slate-500 flex items-center gap-1.5">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            A pesquisar clientes...
+                          </div>
+                        )}
+                        {matchingCustomers.slice(0, 6).map((c, idx) => (
                           <button
-                            key={c.id}
+                            key={c.nif}
                             type="button"
-                            onClick={() => {
-                              setCustomerName(c.name);
-                              setCustomerNif(c.tax_id);
-                              setShowCustomerSuggestions(false);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs transition-colors flex items-center justify-between"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSelectPosCustomer(c)}
+                            className={`w-full text-left px-2.5 py-1.5 text-xs transition-colors flex items-center justify-between gap-2 ${
+                              idx === highlightedCustomerIdx
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
                           >
                             <span className="font-semibold text-slate-900 dark:text-white truncate">{c.name}</span>
-                            <span className="font-mono text-[10px] text-slate-500 shrink-0 ml-2">{c.tax_id}</span>
+                            <span className="font-mono text-[10px] text-slate-500 shrink-0">{c.nif}</span>
                           </button>
                         ))}
+                        {!isSearchingCustomers && matchingCustomers.length === 0 && (
+                          <div className="p-2 space-y-1.5">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Cliente não encontrado.
+                            </p>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={handleStartNewPosCustomer}
+                              className="w-full px-2 py-1.5 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1"
+                            >
+                              <UserPlus className="w-3 h-3" />
+                              Novo registo (inserir NIF)
+                            </button>
+                          </div>
+                        )}
+                        {!isSearchingCustomers && matchingCustomers.length > 0 && !hasExactCustomerNameMatch && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={handleStartNewPosCustomer}
+                            className="w-full text-left px-2.5 py-1.5 bg-slate-50/80 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold flex items-center gap-1"
+                          >
+                            <UserPlus className="w-3 h-3 shrink-0" />
+                            <span className="truncate">Novo registo: &ldquo;{customerName.trim()}&rdquo;</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
                   <div>
                     <label className="text-[11px] font-bold text-slate-500 uppercase">NIF</label>
                     <input
+                      ref={customerNifInputRef}
                       type="text"
                       value={customerNif}
                       onChange={(e) => setCustomerNif(e.target.value.trim())}
@@ -1544,12 +1879,18 @@ export const PosView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Trigger Automático: Notificação visual */}
-                {customerNif !== '999999999' && customerName !== 'Consumidor Final' && !customerEntities.some((e) => e.tax_id === customerNif) && (
-                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-0.5">
-                    <Sparkles className="w-3.5 h-3.5 flex-shrink-0" />
-                    Novo cliente: será guardado automaticamente no catálogo após a venda.
-                  </p>
+                {!isGenericCustomerInput(customerName, customerNif) && customerName.trim().length > 0 && (
+                  matchedExistingPosCustomer ? (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-0.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+                      Cliente existente ({matchedExistingPosCustomer.nif}) selecionado.
+                    </p>
+                  ) : !isSearchingCustomers ? (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5 pt-0.5">
+                      <Sparkles className="w-3.5 h-3.5 flex-shrink-0" />
+                      Novo cliente: será guardado automaticamente após a venda.
+                    </p>
+                  ) : null
                 )}
 
                 <div>
@@ -1714,100 +2055,46 @@ export const PosView: React.FC = () => {
             </div>
 
             <div className="no-print">
-              <GlassCard className="p-3">
+              <GlassCard className="px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Unlock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span className="text-[11px] font-bold uppercase text-slate-500">
-                      Agente local de impressão
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Printer className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="text-[11px] font-bold uppercase text-slate-500 truncate">
+                      Agente de impressão
                     </span>
+                    {bridgeSeedVersion !== null && (
+                      <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
+                        v{bridgeSeedVersion}
+                      </span>
+                    )}
                   </div>
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                      bridgePaired === true
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
-                        : bridgeAwaitingCode
-                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                    }`}
-                  >
-                    {bridgePaired === null
-                      ? 'A verificar'
-                      : bridgePaired
-                        ? 'Emparelhado'
-                        : bridgeAwaitingCode
-                          ? 'Código pendente'
-                          : 'Indisponível'}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Código de 6 dígitos gerado no arranque do agente, válido 5 minutos. Nunca o partilhe.
-                </p>
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  <input
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={bridgeCode}
-                    onChange={(event) => setBridgeCode(event.target.value.replace(/\D/g, ''))}
-                    placeholder="000000"
-                    className="w-24 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold tracking-widest text-center text-slate-900 dark:text-white"
-                  />
-                  <button
-                    type="button"
-                    disabled={bridgeBusy || bridgePaired === true}
-                    onClick={handlePairBridge}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
-                  >
-                    Emparelhar
-                  </button>
-                  {bridgePaired !== true && (
-                    <button
-                      type="button"
-                      disabled={bridgeBusy}
-                      onClick={handleRequestBridgeChallenge}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                        bridgePaired === true
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
+                          : bridgeAwaitingCode
+                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                      }`}
                     >
-                      Novo código
-                    </button>
-                  )}
-                  {bridgePaired === true && (
-                    <>
+                      {bridgePaired === null
+                        ? 'Indisponível'
+                        : bridgePaired
+                          ? 'Emparelhado'
+                          : 'Por configurar'}
+                    </span>
+                    {onOpenHardwareSettings && (
                       <button
                         type="button"
-                        disabled={bridgeBusy}
-                        onClick={handleRotateBridgeToken}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                        onClick={onOpenHardwareSettings}
+                        className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
                       >
-                        Rodar token
+                        Configurar
                       </button>
-                      <button
-                        type="button"
-                        disabled={bridgeBusy}
-                        onClick={handleRevokeBridgeToken}
-                        className="px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
-                      >
-                        Revogar
-                      </button>
-                    </>
-                  )}
-                </div>
-                {bridgeMessage && (
-                  <div className="mt-2 space-y-1.5">
-                    <p className="text-[10px] text-rose-600 dark:text-rose-400 flex items-start gap-1">
-                      <AlertCircle className="w-3 h-3 flex-shrink-0 mt-0.5" />
-                      <span>{bridgeMessage}</span>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setDownloadBridgeModalOpen(true)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-[11px] font-bold cursor-pointer transition-colors shadow-2xs"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Descarregar Agente (Windows / Linux / Mac)</span>
-                    </button>
+                    )}
                   </div>
-                )}
+                </div>
               </GlassCard>
             </div>
 
@@ -2421,7 +2708,10 @@ export const PosView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full p-6 text-slate-900 dark:text-white relative">
             <button
-              onClick={() => setPosOpenModal(false)}
+              onClick={() => {
+                setPosOpenModal(false);
+                focusScanner();
+              }}
               className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
             >
               <X className="w-4 h-4" />
@@ -2445,7 +2735,10 @@ export const PosView: React.FC = () => {
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
-                  onClick={() => setPosOpenModal(false)}
+                  onClick={() => {
+                    setPosOpenModal(false);
+                    focusScanner();
+                  }}
                   className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
                 >
                   Cancelar
@@ -2468,7 +2761,10 @@ export const PosView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full p-6 text-slate-900 dark:text-white relative">
             <button
-              onClick={() => setPosCloseModal(false)}
+              onClick={() => {
+                setPosCloseModal(false);
+                focusScanner();
+              }}
               className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
             >
               <X className="w-4 h-4" />
@@ -2492,7 +2788,10 @@ export const PosView: React.FC = () => {
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
-                  onClick={() => setPosCloseModal(false)}
+                  onClick={() => {
+                    setPosCloseModal(false);
+                    focusScanner();
+                  }}
                   className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
                 >
                   Cancelar
@@ -2515,11 +2814,9 @@ export const PosView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-slate-900 relative">
             <button
-              onClick={() => {
-                setTicketModalOpen(false);
-                setIssuedPrintJob(null);
-              }}
-              className="no-print absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+              onClick={closeTicketModal}
+              disabled={bridgeActionBusy}
+              className="no-print absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
             >
               <X className="w-4 h-4" />
             </button>
@@ -2629,11 +2926,9 @@ export const PosView: React.FC = () => {
 
             <div className="no-print flex flex-wrap items-center justify-end gap-2 mt-4">
               <button
-                onClick={() => {
-                  setTicketModalOpen(false);
-                  setIssuedPrintJob(null);
-                }}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                onClick={closeTicketModal}
+                disabled={bridgeActionBusy}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
               >
                 Fechar
               </button>
@@ -2656,11 +2951,12 @@ export const PosView: React.FC = () => {
                 <span>Abrir Gaveta</span>
               </button>
               <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer"
+                onClick={handleReprintFiscalReceipt}
+                disabled={!issuedPrintJob || bridgePaired !== true || bridgeActionBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Printer className="w-4 h-4" />
-                <span>Imprimir Talão Fiscal</span>
+                <span>Reimprimir Talão (Cópia Auditada)</span>
               </button>
             </div>
           </div>
@@ -2672,8 +2968,9 @@ export const PosView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-slate-900 relative">
             <button
-              onClick={() => setOfflineTicketModalOpen(false)}
-              className="no-print absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+              onClick={closeOfflineTicketModal}
+              disabled={bridgeActionBusy}
+              className="no-print absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
             >
               <X className="w-4 h-4" />
             </button>
@@ -2761,14 +3058,16 @@ export const PosView: React.FC = () => {
 
             <div className="no-print flex items-center justify-end gap-2 mt-4">
               <button
-                onClick={() => setOfflineTicketModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                onClick={closeOfflineTicketModal}
+                disabled={bridgeActionBusy}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
               >
                 Fechar
               </button>
               <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+                onClick={handlePrintOfflineReceipt}
+                disabled={bridgePaired !== true || bridgeActionBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Printer className="w-4 h-4" />
                 <span>Imprimir Comprovativo</span>
@@ -2783,8 +3082,9 @@ export const PosView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-slate-900 relative">
             <button
-              onClick={() => setLeituraXText(null)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
+              onClick={closeLeituraXModal}
+              disabled={bridgeActionBusy}
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-50"
             >
               <X className="w-4 h-4" />
             </button>
@@ -2794,14 +3094,16 @@ export const PosView: React.FC = () => {
             </pre>
             <div className="flex justify-end gap-2 mt-4">
               <button
-                onClick={() => setLeituraXText(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                onClick={closeLeituraXModal}
+                disabled={bridgeActionBusy}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
               >
                 Fechar
               </button>
               <button
-                onClick={() => window.print()}
-                className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold"
+                onClick={handlePrintLeituraX}
+                disabled={bridgePaired !== true || bridgeActionBusy}
+                className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Imprimir
               </button>
@@ -2815,8 +3117,9 @@ export const PosView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-slate-900 relative">
             <button
-              onClick={() => setFechoZResult(null)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
+              onClick={closeFechoZModal}
+              disabled={bridgeActionBusy}
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-50"
             >
               <X className="w-4 h-4" />
             </button>
@@ -2858,32 +3161,20 @@ export const PosView: React.FC = () => {
             </div>
             <div className="flex justify-end gap-2 mt-4">
               <button
-                onClick={() => window.print()}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold"
+                onClick={handlePrintFechoZ}
+                disabled={bridgePaired !== true || bridgeActionBusy}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Imprimir
               </button>
               <button
-                onClick={() => setFechoZResult(null)}
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                onClick={closeFechoZModal}
+                disabled={bridgeActionBusy}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50"
               >
                 Concluir
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {downloadBridgeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl max-w-4xl w-full p-5 sm:p-6 text-slate-900 dark:text-white relative max-h-[90vh] overflow-y-auto">
-            <button
-              onClick={() => setDownloadBridgeModalOpen(false)}
-              className="absolute top-5 right-5 p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <HardwareBridgeDownloadCard />
           </div>
         </div>
       )}

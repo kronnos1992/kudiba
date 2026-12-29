@@ -14,4 +14,12 @@ pub trait InventoryEventPublisher: Send + Sync {
         movement_date: NaiveDate,
         total_cmp_cost: Decimal,
     ) -> Result<(), InventoryError>;
+
+    async fn publish_domain_event(
+        &self,
+        tenant_id: Uuid,
+        routing_key: &str,
+        event_type: &str,
+        payload: serde_json::Value,
+    ) -> Result<(), InventoryError>;
 }

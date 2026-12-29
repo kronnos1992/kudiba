@@ -10,10 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.config import get_settings
 from src.domain.error import DomainError
+from src.infrastructure.security.pii_redaction import install_pii_log_redaction
 from src.presentation.http.error_handlers import domain_error_handler
 from src.presentation.http.routes import create_payroll_router
 from src.state import create_app_state
 
+install_pii_log_redaction()
 settings = get_settings()
 logger = logging.getLogger(__name__)
 

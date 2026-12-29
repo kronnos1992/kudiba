@@ -7,6 +7,7 @@ export interface User {
   isActive?: boolean;
   is_active?: boolean;
   is_superadmin?: boolean;
+  mfa_enabled?: boolean;
   roles?: string[];
   permissions?: string[];
 }

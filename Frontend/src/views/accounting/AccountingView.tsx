@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   Scale,
   Calendar,
   Layers,
+  HardDrive,
   PlusCircle,
   Download,
   Search,
@@ -52,7 +53,13 @@ import { VatSettlementTab } from './VatSettlementTab';
 import { TrialBalanceTab } from './TrialBalanceTab';
 import { GeneralLedgerTab } from './GeneralLedgerTab';
 import { CostCentersTab } from './CostCentersTab';
-import { useUiStore } from '../../stores/uiStore';
+
+const FixedAssetsView = lazy(() =>
+  import('../assets/FixedAssetsView').then((m) => ({ default: m.FixedAssetsView }))
+);
+const FiscalMapsView = lazy(() =>
+  import('../fiscal/FiscalMapsView').then((m) => ({ default: m.FiscalMapsView }))
+);
 import {
   exportFinancialStatementCsv,
   exportFinancialStatementExcel,
@@ -74,7 +81,9 @@ type AccountingTab =
   | 'ledger'
   | 'financial_statements'
   | 'cost_centers'
+  | 'fixed_assets'
   | 'vat_settlement'
+  | 'fiscal_maps'
   | 'chart'
   | 'journals_years'
   | 'revaluation';
@@ -95,29 +104,7 @@ const PGC_CLASSES: { id: string; name: string; prefix: string; desc: string }[] 
 export const AccountingView: React.FC = () => {
   const { activeTenant, activeBranch } = useAuthStore();
   const queryClient = useQueryClient();
-  const { activeSubTabs } = useUiStore();
-  const [activeTab, setActiveTab] = useState<AccountingTab>(
-    (activeSubTabs.accounting as AccountingTab) || 'trial_balance'
-  );
-
-  useEffect(() => {
-    if (
-      activeSubTabs.accounting &&
-      [
-        'trial_balance',
-        'entries',
-        'ledger',
-        'financial_statements',
-        'cost_centers',
-        'vat_settlement',
-        'chart',
-        'journals_years',
-        'revaluation',
-      ].includes(activeSubTabs.accounting)
-    ) {
-      setActiveTab(activeSubTabs.accounting as AccountingTab);
-    }
-  }, [activeSubTabs.accounting]);
+  const [activeTab, setActiveTab] = useState<AccountingTab>('trial_balance');
   const [reportStartDate, setReportStartDate] = useState(getLocalDateString);
   const [reportEndDate, setReportEndDate] = useState(getLocalDateString);
   const reportDateRange = resolveReportDateRange(reportStartDate, reportEndDate);
@@ -1487,6 +1474,18 @@ export const AccountingView: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setActiveTab('fixed_assets')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'fixed_assets'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <HardDrive className="w-4 h-4" />
+            Imobilizado
+          </button>
+
+          <button
             onClick={() => setActiveTab('vat_settlement')}
             className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
               activeTab === 'vat_settlement'
@@ -1496,6 +1495,18 @@ export const AccountingView: React.FC = () => {
           >
             <Receipt className="w-4 h-4" />
             Apuramento de IVA (Modelo 7)
+          </button>
+
+          <button
+            onClick={() => setActiveTab('fiscal_maps')}
+            className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition whitespace-nowrap shrink-0 ${
+              activeTab === 'fiscal_maps'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Mapas Fiscais AGT
           </button>
 
           <button
@@ -1816,6 +1827,7 @@ export const AccountingView: React.FC = () => {
                                   </div>
                                   {e.lines && e.lines.length > 0 ? (
                                     <div className="rounded border border-slate-200 dark:border-slate-800 overflow-hidden font-mono text-xs">
+                                      <div className="overflow-x-auto">
                                       <table className="w-full text-left">
                                         <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px]">
                                           <tr>
@@ -1856,6 +1868,7 @@ export const AccountingView: React.FC = () => {
                                           ))}
                                         </tbody>
                                       </table>
+                                      </div>
                                     </div>
                                   ) : (
                                     <p className="text-xs text-slate-400 italic">
@@ -2439,12 +2452,36 @@ export const AccountingView: React.FC = () => {
       {/* TAB 4.5: CENTROS DE CUSTOS, CONTABILIDADE ANALÍTICA & ORÇAMENTOS */}
       {activeTab === 'cost_centers' && <CostCentersTab />}
 
+      {activeTab === 'fixed_assets' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm text-slate-500">
+              A carregar gestão de imobilizado...
+            </div>
+          }
+        >
+          <FixedAssetsView />
+        </Suspense>
+      )}
+
       {/* TAB 5: APURAMENTO DE IVA (MODELO 7 AGT) */}
       {activeTab === 'vat_settlement' && (
         <VatSettlementTab
           vatSettlement={vatSettlement}
           onOpenVatSettlementEntry={handleOpenVatSettlementEntry}
         />
+      )}
+
+      {activeTab === 'fiscal_maps' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm text-slate-500">
+              A carregar mapas fiscais AGT...
+            </div>
+          }
+        >
+          <FiscalMapsView />
+        </Suspense>
       )}
 
       {/* TAB 6: PLANO GERAL DE CONTAS (PGC) */}
@@ -3030,6 +3067,7 @@ export const AccountingView: React.FC = () => {
               </div>
 
               <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/60 font-bold text-slate-600 dark:text-slate-300">
                     <tr>
@@ -3157,6 +3195,7 @@ export const AccountingView: React.FC = () => {
                     </tr>
                   </tfoot>
                 </table>
+                </div>
               </div>
             </div>
 
@@ -3577,6 +3616,7 @@ export const AccountingView: React.FC = () => {
 
             {/* Lines */}
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-xs font-mono">
                 <thead className="bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 font-sans">
                   <tr>
@@ -3638,6 +3678,7 @@ export const AccountingView: React.FC = () => {
                   </tr>
                 </tfoot>
               </table>
+              </div>
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -3791,6 +3832,7 @@ export const AccountingView: React.FC = () => {
               </div>
 
               <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-800/60 font-bold text-slate-600 dark:text-slate-300">
                     <tr>
@@ -3897,6 +3939,7 @@ export const AccountingView: React.FC = () => {
                     </tr>
                   </tfoot>
                 </table>
+                </div>
               </div>
             </div>
 

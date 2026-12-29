@@ -4,14 +4,15 @@ use axum::{
     http::{header::CONTENT_TYPE, StatusCode},
     middleware as axum_mw,
     response::{Html, IntoResponse, Json, Redirect, Response},
-    routing::{any, get},
+    routing::{any, get, post},
     Router,
 };
 use chrono::Utc;
 use reqwest::Client;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
@@ -23,7 +24,7 @@ use crate::middleware::{
     access_log::access_log_middleware, auth::auth_middleware,
     contingency::agt_contingency_middleware, correlation::correlation_id_middleware,
     idempotency::idempotency_middleware, ratelimit::rate_limit_middleware, sanitize_middleware,
-    tenant::tenant_resolver_middleware,
+    security_headers::security_headers_middleware, tenant::tenant_resolver_middleware,
 };
 use crate::proxy::{
     forward_to_accounting, forward_to_auth, forward_to_auth_openapi, forward_to_backoffice,
@@ -36,22 +37,29 @@ use crate::proxy::{
 pub struct AppState {
     pub config: Arc<Config>,
     pub redis_client: redis::Client,
-    pub redis_conn: Option<redis::aio::ConnectionManager>,
+    pub redis_conn: Arc<RwLock<Option<redis::aio::ConnectionManager>>>,
     pub http_client: Client,
     pub start_time: Instant,
     /// Memoização do relatório consolidado de saúde (`/health/services`)
     pub health_cache: Arc<Mutex<Option<(Instant, crate::health::SystemHealthResponse)>>>,
+    pub fe_mode_cache: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl AppState {
     pub async fn get_redis_conn(&self) -> Option<redis::aio::ConnectionManager> {
-        if let Some(conn) = &self.redis_conn {
-            Some(conn.clone())
-        } else {
-            // Tenta inicializar sob demanda caso tenha falhado no startup
-            redis::aio::ConnectionManager::new(self.redis_client.clone())
-                .await
-                .ok()
+        if let Some(conn) = self.redis_conn.read().await.as_ref() {
+            return Some(conn.clone());
+        }
+        let mut guard = self.redis_conn.write().await;
+        if let Some(conn) = guard.as_ref() {
+            return Some(conn.clone());
+        }
+        match redis::aio::ConnectionManager::new(self.redis_client.clone()).await {
+            Ok(conn) => {
+                *guard = Some(conn.clone());
+                Some(conn)
+            }
+            Err(_) => None,
         }
     }
 }
@@ -74,10 +82,11 @@ pub fn create_router(
     let state = AppState {
         config: Arc::new(config),
         redis_client,
-        redis_conn,
+        redis_conn: Arc::new(RwLock::new(redis_conn)),
         http_client,
         start_time: Instant::now(),
         health_cache: Arc::new(Mutex::new(None)),
+        fe_mode_cache: Arc::new(RwLock::new(HashMap::new())),
     };
 
     // =========================================================================
@@ -138,11 +147,6 @@ pub fn create_router(
         .route("/auth", any(forward_to_auth))
         .route("/api/v1/auth/{*path}", any(forward_to_auth))
         .route("/api/v1/auth", any(forward_to_auth))
-        .route("/authorize", any(forward_to_auth))
-        .route("/token", any(forward_to_auth))
-        .route("/userinfo", any(forward_to_auth))
-        .route("/logout", any(forward_to_auth))
-        .route("/.well-known/{*path}", any(forward_to_auth))
         .layer(axum_mw::from_fn_with_state(
             state.clone(),
             rate_limit_middleware,
@@ -170,6 +174,27 @@ pub fn create_router(
         ))
         // Webhooks são públicos, mas os headers pertencentes ao gateway também
         // não podem ser forjados por sistemas externos.
+        .layer(axum_mw::from_fn(sanitize_middleware));
+
+    let agt_callback_routes = Router::new()
+        .route("/api/v1/agt/callback", any(forward_to_fiscal))
+        .route(
+            "/api/facturacaoelectronica/callback",
+            any(forward_to_fiscal),
+        )
+        .layer(axum_mw::from_fn_with_state(
+            state.clone(),
+            rate_limit_middleware,
+        ))
+        .layer(axum_mw::from_fn(sanitize_middleware));
+
+    let public_website_routes = Router::new()
+        .route("/api/v1/public/website/content", get(forward_to_backoffice))
+        .route("/api/v1/public/website/leads", post(forward_to_backoffice))
+        .layer(axum_mw::from_fn_with_state(
+            state.clone(),
+            rate_limit_middleware,
+        ))
         .layer(axum_mw::from_fn(sanitize_middleware));
 
     // =========================================================================
@@ -268,9 +293,15 @@ pub fn create_router(
         .merge(docs_routes)
         .merge(auth_routes)
         .merge(integration_webhook_routes)
+        .merge(agt_callback_routes)
+        .merge(public_website_routes)
         .merge(api_routes)
         .with_state(state.clone())
         // Camadas globais de rede e transporte
+        .layer(axum_mw::from_fn_with_state(
+            state.clone(),
+            security_headers_middleware,
+        ))
         .layer(axum_mw::from_fn(access_log_middleware))
         .layer(axum_mw::from_fn(correlation_id_middleware))
         .layer(TimeoutLayer::new(state.config.write_timeout))

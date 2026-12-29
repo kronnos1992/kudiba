@@ -14,18 +14,6 @@ export const exportProformaPdf = (
   proforma: Proforma,
   tenant: Tenant | null | undefined
 ) => {
-  const bankAccounts = tenant?.bank_accounts?.filter(
-    (account) =>
-      account.bank_name.trim() &&
-      account.iban.trim()
-  ) || [];
-  if (bankAccounts.length === 0) {
-    window.alert(
-      'Configure Banco e IBAN nos dados da empresa antes de imprimir a proforma.'
-    );
-    return;
-  }
-
   const printWindow = window.open('', '_blank');
   if (!printWindow) {
     window.print();
@@ -62,6 +50,17 @@ export const exportProformaPdf = (
     vatGroups[line.taxRate || 0].base += net;
     vatGroups[line.taxRate || 0].tax += tax;
   }
+
+  // Bank accounts
+  const bankAccounts = tenant?.bank_accounts && tenant.bank_accounts.length > 0
+    ? tenant.bank_accounts
+    : [
+        {
+          bank_name: 'Banco BAI',
+          account_number: '123456789',
+          iban: 'AO06 0040 0000 1234 5678 9012 3',
+        },
+      ];
 
   const html = `<!DOCTYPE html>
 <html lang="pt">
@@ -396,6 +395,12 @@ export const exportProformaPdf = (
           </tbody>
         </table>
 
+        ${bankAccounts.length > 0 ? `
+          <div class="iban-box">
+            <strong>Coordenadas Bancárias para Liquidação (IBAN):</strong><br/>
+            ${bankAccounts.map((b) => `${b.bank_name}: ${b.iban} (${companyName})`).join('<br/>')}
+          </div>
+        ` : ''}
       </td>
       <td class="summary-right">
         <div class="totals-box">
@@ -419,13 +424,6 @@ export const exportProformaPdf = (
       </td>
     </tr>
   </table>
-
-  ${bankAccounts.length > 0 ? `
-    <div class="iban-box">
-      <strong>Coordenadas Bancárias para Liquidação:</strong><br/>
-      ${bankAccounts.map((b) => `Banco: ${b.bank_name}${b.account_number?.trim() ? ` | Nº Conta: ${b.account_number.trim()}` : ''} | IBAN: ${b.iban} (${b.currency || 'AOA'})`).join('<br/>')}
-    </div>
-  ` : ''}
 
   <div class="footer-legal">
     Os valores e disponibilidade de stock constantes desta Proforma estão sujeitos a confirmação no acto da emissão da respectiva Factura definitiva.<br/>

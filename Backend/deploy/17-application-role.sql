@@ -19,16 +19,19 @@ DO $$
 DECLARE
     owner_oid oid := (SELECT oid FROM pg_roles WHERE rolname = current_setting('kudiba.owner_role'));
     app_role text := current_setting('kudiba.app_role');
+    app_role_oid oid := (SELECT oid FROM pg_roles WHERE rolname = app_role);
     schema_record record;
     object_record record;
 BEGIN
     FOR schema_record IN
-        SELECT nspname
+        SELECT nspname, nspowner
         FROM pg_namespace
-        WHERE nspowner = owner_oid
+        WHERE nspowner IN (owner_oid, app_role_oid)
           AND nspname LIKE 'kudiba\_%' ESCAPE '\'
     LOOP
-        EXECUTE format('ALTER SCHEMA %I OWNER TO %I', schema_record.nspname, app_role);
+        IF schema_record.nspowner = owner_oid THEN
+            EXECUTE format('ALTER SCHEMA %I OWNER TO %I', schema_record.nspname, app_role);
+        END IF;
 
         FOR object_record IN
             SELECT c.relname, c.relkind

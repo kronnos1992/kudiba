@@ -112,6 +112,11 @@ CREATE TABLE IF NOT EXISTS kudiba_inventory.products (
     CONSTRAINT uq_inventory_product_code UNIQUE (tenant_id, code)
 );
 
+ALTER TABLE kudiba_inventory.products
+    ADD COLUMN IF NOT EXISTS ref_id VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS purchase_unit_of_measure VARCHAR(20) NOT NULL DEFAULT 'UN',
+    ADD COLUMN IF NOT EXISTS purchase_conversion_factor NUMERIC(15, 4) NOT NULL DEFAULT 1;
+
 CREATE INDEX IF NOT EXISTS idx_products_tenant ON kudiba_inventory.products(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_products_barcode ON kudiba_inventory.products(tenant_id, barcode) WHERE barcode IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_products_ref_id ON kudiba_inventory.products(tenant_id, ref_id) WHERE ref_id IS NOT NULL;

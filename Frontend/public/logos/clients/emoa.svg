@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" fill="none">
+  <defs>
+    <linearGradient id="e-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#064E3B"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="12" width="40" height="40" rx="11" fill="url(#e-grad)"/>
+  <path d="M22 24h16v4H26v3h10v4H26v3h12v4H22V24z" fill="#FFFFFF"/>
+  <circle cx="43" cy="19" r="3" fill="#FBBF24"/>
+  <text x="62" y="34" font-family="system-ui,-apple-system,sans-serif" font-size="21" font-weight="900" letter-spacing="1.2" fill="#0F172A">EMOA</text>
+  <text x="62" y="48" font-family="system-ui,-apple-system,sans-serif" font-size="8.5" font-weight="700" letter-spacing="1.1" fill="#059669">COMÉRCIO GERAL</text>
+</svg>

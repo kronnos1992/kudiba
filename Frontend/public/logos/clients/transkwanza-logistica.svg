@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" fill="none">
+  <rect x="10" y="12" width="40" height="40" rx="11" fill="#4338CA"/>
+  <path d="M18 25h14l7 7-7 7H18l7-7-7-7z" fill="#FFFFFF"/>
+  <path d="M31 25h6l7 7-7 7h-6l7-7-7-7z" fill="#38BDF8"/>
+  <text x="60" y="31" font-family="system-ui,-apple-system,sans-serif" font-size="15.2" font-weight="900" fill="#0F172A">TransKwanza</text>
+  <text x="60" y="46" font-family="system-ui,-apple-system,sans-serif" font-size="8.4" font-weight="700" letter-spacing="1.1" fill="#4338CA">LOGÍSTICA &amp; CARGA</text>
+</svg>

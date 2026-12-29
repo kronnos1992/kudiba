@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
-use chrono::{Datelike, Utc};
+use chrono::{Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -14,7 +14,22 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::application::commands::commercial_contracts::{
+    BillContractRequest, CreateCommercialContractRequest, RenewContractRequest,
+    RunDueBillingsRequest, UpdateCommercialContractRequest, UpdateContractStatusRequest,
+};
 use crate::application::commands::coordinate_checkout::PosCheckoutRequest;
+use crate::application::commands::crm::{
+    is_crm_manager_role, ConvertContactToOpportunityRequest, ConvertOpportunityToInvoiceRequest,
+    CreateCrmAccountRequest, CreateCrmActivityRequest, CreateCrmCampaignRequest,
+    CreateCrmContactRequest, CreateCrmOpportunityRequest, CreateSalespersonRequest, CrmAccessScope,
+    MergeCrmContactsRequest, SyncCrmContactsRequest, UpdateContactConsentRequest,
+    UpdateCrmAccountRequest, UpdateCrmCampaignRequest, UpdateCrmContactRequest,
+    UpdateCrmOpportunityRequest, UpdateOpportunityStageRequest, UpdateSalespersonRequest,
+};
+use crate::application::commands::scheduler::{
+    CreateScheduledJobRequest, UpdateScheduledJobRequest,
+};
 use crate::application::commands::sync_agt::SyncAgtCommand;
 use crate::application::dto::{
     CancelInvoiceCommand, ConvertProformaCommand, CreateFiscalSeriesCommand, CreateProformaCommand,
@@ -23,8 +38,8 @@ use crate::application::dto::{
     ValidateSeriesSequenceQuery, VerifySignatureQuery,
 };
 use crate::application::queries::export_saft::ExportSaftQuery;
+use crate::application::queries::fiscal_maps::FiscalMapFilter;
 use crate::application::queries::fiscal_reports::FiscalReportQuery;
-use crate::domain::entities::tenant::TenantBankAccount;
 use crate::domain::error::DomainError;
 use crate::domain::ports::crypto_signer::CryptoSigner;
 use crate::infrastructure::crypto::rsa_signer::generate_agt_keypair;
@@ -45,6 +60,16 @@ async fn tenant_scope_middleware(
 }
 
 const MAX_SIGNATURE_BODY_BYTES: usize = 10 * 1024 * 1024;
+
+const POS_CHECKOUT_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "GESTOR",
+    "OPERADOR_FACTURACAO",
+    "BILLING_OPERATOR",
+    "OPERADOR_CAIXA",
+    "CASHIER",
+];
 
 pub async fn gateway_signature_middleware(
     State(state): State<AppState>,
@@ -108,7 +133,12 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/fiscal/invoices",
             post(issue_invoice_handler).get(list_invoices_handler),
         )
+        .route("/api/v1/fiscal/customers", get(search_customers_handler))
         .route("/api/v1/fiscal/pos/checkout", post(pos_checkout_handler))
+        .route(
+            "/api/v1/fiscal/pos/print-jobs/{id}",
+            get(get_pos_print_job_handler),
+        )
         // REST: consulta de documento fiscal
         .route("/api/v1/invoices/{id}", get(get_invoice_handler))
         .route("/api/v1/fiscal/invoices/{id}", get(get_invoice_handler))
@@ -242,13 +272,251 @@ pub fn router(state: AppState) -> Router {
         )
         // REST: Conector AGT (Heartbeat/Liveness e sincronização de lotes)
         .route("/api/v1/fiscal/agt/status", get(agt_status_handler))
+        .route(
+            "/api/v1/fiscal/agt/mode",
+            get(get_agt_mode_handler).put(update_agt_mode_handler),
+        )
         .route("/api/v1/fiscal/agt/sync", post(sync_agt_handler))
+        .route(
+            "/api/v1/fiscal/agt/submissions",
+            get(list_agt_submissions_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/submissions/{id}",
+            get(get_agt_submission_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/submissions/{id}/poll",
+            post(poll_agt_submission_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/submissions/{id}/retry",
+            post(retry_agt_submission_handler),
+        )
+        .route(
+            "/api/v1/agt/callback",
+            post(agt_callback_handler).get(agt_callback_probe_handler),
+        )
+        .route(
+            "/api/facturacaoelectronica/callback",
+            post(agt_callback_handler).get(agt_callback_probe_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/key",
+            get(get_agt_tenant_key_handler)
+                .put(upsert_agt_tenant_key_handler)
+                .delete(delete_agt_tenant_key_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/series",
+            get(list_agt_series_handler).post(request_agt_series_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/invoices/consult",
+            get(consult_agt_invoice_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/invoices",
+            get(list_agt_invoices_handler),
+        )
+        .route(
+            "/api/v1/fiscal/agt/invoices/validate",
+            post(validate_agt_document_handler),
+        )
         // REST: Gestão de chaves criptográficas para certificação AGT
         .route("/api/v1/fiscal/keys/generate", post(generate_keys_handler))
         // REST: Parametrização cadastral e fiscal da empresa (Tenant)
         .route(
             "/api/v1/fiscal/tenant",
             get(get_fiscal_tenant_handler).put(upsert_fiscal_tenant_handler),
+        )
+        // REST: Gestão de Contratos Comerciais & Faturação Recorrente
+        .route(
+            "/api/v1/fiscal/contracts/dashboard",
+            get(contracts_dashboard_handler),
+        )
+        .route(
+            "/api/v1/fiscal/contracts",
+            get(list_contracts_handler).post(create_contract_handler),
+        )
+        .route(
+            "/api/v1/fiscal/contracts/{id}",
+            axum::routing::put(update_contract_handler),
+        )
+        .route(
+            "/api/v1/fiscal/contracts/{id}/status",
+            post(update_contract_status_handler),
+        )
+        .route(
+            "/api/v1/fiscal/contracts/{id}/renew",
+            post(renew_contract_handler),
+        )
+        .route(
+            "/api/v1/fiscal/contracts/{id}/bill",
+            post(bill_contract_handler),
+        )
+        .route(
+            "/api/v1/fiscal/contracts/run-due",
+            post(run_due_contracts_handler),
+        )
+        .route(
+            "/api/v1/fiscal/contracts/billings",
+            get(list_contract_billings_handler),
+        )
+        // REST: CRM — Contactos, Oportunidades, Vendedores & Follow-ups
+        .route("/api/v1/fiscal/crm/dashboard", get(crm_dashboard_handler))
+        .route(
+            "/api/v1/fiscal/crm/campaigns",
+            get(list_crm_campaigns_handler).post(create_crm_campaign_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/campaigns/{id}",
+            axum::routing::put(update_crm_campaign_handler),
+        )
+        .route("/api/v1/fiscal/crm/reports", get(crm_report_handler))
+        .route(
+            "/api/v1/fiscal/crm/commissions",
+            get(list_crm_commissions_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/commissions/{opportunity_id}/pay",
+            post(pay_crm_commission_handler),
+        )
+        .route("/api/v1/fiscal/crm/forecast", get(crm_forecast_handler))
+        .route("/api/v1/fiscal/crm/alerts", get(list_crm_alerts_handler))
+        .route(
+            "/api/v1/fiscal/crm/alerts/generate-renewals",
+            post(generate_crm_renewals_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/audit-logs",
+            get(list_crm_audit_logs_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/accounts",
+            get(list_crm_accounts_handler).post(create_crm_account_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/accounts/{id}",
+            axum::routing::put(update_crm_account_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/accounts/{id}/360",
+            get(get_crm_account_360_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/salespeople",
+            get(list_crm_salespeople_handler).post(create_crm_salesperson_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/salespeople/{id}",
+            axum::routing::put(update_crm_salesperson_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts",
+            get(list_crm_contacts_handler).post(create_crm_contact_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/duplicates",
+            get(list_crm_contact_duplicates_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/merge",
+            post(merge_crm_contacts_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/sync",
+            post(sync_crm_contacts_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/invoicing-customers",
+            get(list_crm_invoicing_customers_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}",
+            axum::routing::put(update_crm_contact_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}/profile",
+            get(get_crm_contact_profile_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}/consent",
+            axum::routing::put(update_crm_contact_consent_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}/anonymize",
+            post(anonymize_crm_contact_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/contacts/{id}/convert",
+            post(convert_crm_contact_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/opportunities",
+            get(list_crm_opportunities_handler).post(create_crm_opportunity_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/opportunities/{id}",
+            axum::routing::put(update_crm_opportunity_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/opportunities/{id}/timeline",
+            get(get_crm_opportunity_timeline_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/opportunities/{id}/stage",
+            post(update_crm_opportunity_stage_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/opportunities/{id}/to-proforma",
+            post(convert_crm_opportunity_to_proforma_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/opportunities/{id}/to-invoice",
+            post(convert_crm_opportunity_to_invoice_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/activities",
+            get(list_crm_activities_handler).post(create_crm_activity_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/activities/{id}/complete",
+            post(complete_crm_activity_handler),
+        )
+        .route(
+            "/api/v1/fiscal/crm/activities/{id}/cancel",
+            post(cancel_crm_activity_handler),
+        )
+        // REST: Motor & Painel de Tarefas Agendadas (Scheduler)
+        .route(
+            "/api/v1/fiscal/scheduler/jobs",
+            get(list_scheduler_jobs_handler).post(create_scheduler_job_handler),
+        )
+        .route(
+            "/api/v1/fiscal/scheduler/jobs/{id}",
+            axum::routing::put(update_scheduler_job_handler),
+        )
+        .route(
+            "/api/v1/fiscal/scheduler/jobs/{id}/run",
+            post(run_scheduler_job_handler),
+        )
+        .route(
+            "/api/v1/fiscal/scheduler/runs",
+            get(list_scheduler_runs_handler),
+        )
+        // REST: Mapas Fiscais Adicionais (AGT Angola)
+        .route(
+            "/api/v1/fiscal/reports/withholding",
+            get(fiscal_withholding_map_handler),
+        )
+        .route(
+            "/api/v1/fiscal/reports/stamp-duty",
+            get(fiscal_stamp_duty_map_handler),
+        )
+        .route(
+            "/api/v1/fiscal/reports/vat-customers-annex",
+            get(fiscal_vat_customers_annex_handler),
         )
         .merge(crate::presentation::http::swagger::router::<AppState>())
         .layer(axum::middleware::from_fn_with_state(
@@ -372,8 +640,32 @@ async fn issue_invoice_handler(
         return stock_err.into_response();
     }
 
+    let sync_tenant_id = command.tenant_id;
+    let sync_actor = command
+        .actor_user_id
+        .clone()
+        .unwrap_or_else(|| "invoicing".to_string());
+    let sync_doc_type = command.document_type.clone();
+    let sync_customer_name = command.customer_name.clone();
+    let sync_customer_nif = command.customer_nif.clone();
+    let sync_customer_address = command.customer_address.clone();
+    let sync_customer_city = command.customer_city.clone();
+
     match state.issue_invoice.execute(command).await {
         Ok(result) => {
+            if matches!(sync_doc_type.as_str(), "FT" | "FR") {
+                state
+                    .crm
+                    .auto_sync_invoiced_customer(
+                        sync_tenant_id,
+                        &sync_actor,
+                        &sync_customer_name,
+                        sync_customer_nif.as_deref(),
+                        sync_customer_address.as_deref(),
+                        sync_customer_city.as_deref(),
+                    )
+                    .await;
+            }
             tracing::info!(
                 document_number = %result.document_number,
                 gross_total = %result.gross_total,
@@ -415,19 +707,7 @@ async fn pos_checkout_handler(
         }
     }
 
-    let actor = match authorize_tenant(
-        &headers,
-        request.invoice.tenant_id,
-        &[
-            "ADMIN",
-            "ADMINISTRADOR",
-            "GESTOR",
-            "OPERADOR_FACTURACAO",
-            "BILLING_OPERATOR",
-            "OPERADOR_CAIXA",
-            "CASHIER",
-        ],
-    ) {
+    let actor = match authorize_tenant(&headers, request.invoice.tenant_id, POS_CHECKOUT_ROLES) {
         Ok(actor) => actor,
         Err(response) => return response.into_response(),
     };
@@ -475,6 +755,48 @@ async fn pos_checkout_handler(
             (StatusCode::CONFLICT, Json(json!({ "error": message }))).into_response()
         }
         Err(err) => domain_error(err),
+    }
+}
+
+async fn get_pos_print_job_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(print_job_id): Path<String>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, POS_CHECKOUT_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+    let actor = match authorize_tenant(&headers, tenant_id, POS_CHECKOUT_ROLES) {
+        Ok(actor) => actor,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .pos_checkout_repository
+        .find_print_job(tenant_id, print_job_id.trim())
+        .await
+    {
+        Ok(Some(payload)) => Json(payload).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Trabalho de impressão não encontrado." })),
+        )
+            .into_response(),
+        Err(err) => {
+            tracing::error!(
+                actor = %actor,
+                tenant_id = %tenant_id,
+                print_job_id = %print_job_id,
+                error = %err,
+                "Falha ao recuperar trabalho de impressão POS"
+            );
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Não foi possível consultar o trabalho de impressão." })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -619,6 +941,49 @@ async fn list_invoices_handler(
 }
 
 #[derive(Debug, Deserialize)]
+pub struct SearchCustomersParams {
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+}
+
+async fn search_customers_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<SearchCustomersParams>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(
+        &headers,
+        &[
+            "SYSADMIN",
+            "SUPER_ADMIN",
+            "ADMIN",
+            "ADMINISTRADOR",
+            "GESTOR",
+            "CONTABILISTA",
+            "ACCOUNTANT",
+            "OPERADOR_FACTURACAO",
+            "BILLING_OPERATOR",
+            "OPERADOR_CAIXA",
+            "CASHIER",
+            "VENDEDOR",
+            "SALES",
+        ],
+    ) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .search_customers
+        .search(tenant_id, params.q.as_deref(), params.limit)
+        .await
+    {
+        Ok(customers) => Json(customers).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
 pub struct GetInvoiceParams {
     #[serde(rename = "tenantId")]
     pub tenant_id: Option<Uuid>,
@@ -685,52 +1050,6 @@ async fn create_proforma_handler(
         Ok(actor) => actor,
         Err(response) => return response.into_response(),
     };
-
-    let bank_accounts_value = match sqlx::query_scalar::<_, serde_json::Value>(
-        "SELECT bank_accounts FROM kudiba_core.tenants WHERE id = $1",
-    )
-    .bind(command.tenant_id)
-    .fetch_optional(&state.pool)
-    .await
-    {
-        Ok(Some(accounts)) => accounts,
-        Ok(None) => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(json!({"error": "Empresa emitente não encontrada."})),
-            )
-                .into_response()
-        }
-        Err(err) => {
-            tracing::error!(tenant_id = %command.tenant_id, error = %err, "Falha ao validar coordenadas bancárias da proforma");
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": "Não foi possível validar as coordenadas bancárias da empresa."})),
-            )
-                .into_response();
-        }
-    };
-    let bank_accounts: Vec<TenantBankAccount> = match serde_json::from_value(bank_accounts_value) {
-        Ok(accounts) => accounts,
-        Err(err) => {
-            tracing::error!(tenant_id = %command.tenant_id, error = %err, "Coordenadas bancárias da empresa têm formato inválido");
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": "As coordenadas bancárias da empresa estão inválidas."})),
-            )
-                .into_response();
-        }
-    };
-    if !bank_accounts
-        .iter()
-        .any(TenantBankAccount::has_required_payment_details)
-    {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error": "Configure pelo menos uma conta bancária completa (Banco, Número da Conta e IBAN) antes de criar a proforma."})),
-        )
-            .into_response();
-    }
 
     if command.lines.is_empty() || command.lines.len() > 100 {
         return (
@@ -3448,9 +3767,247 @@ async fn pos_fecho_z_thermal_handler(
     }
 }
 
-async fn agt_status_handler(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let status = state.agt_client.check_heartbeat().await;
-    Json(serde_json::to_value(status).unwrap_or_else(|_| json!({ "isOnline": false })))
+const AGT_ADMIN_ROLES: &[&str] = &[
+    "ADMIN",
+    "ADMINISTRADOR",
+    "GESTOR",
+    "CONTABILISTA",
+    "ACCOUNTANT",
+];
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListAgtSubmissionsQuery {
+    status: Option<String>,
+    limit: Option<i64>,
+}
+
+fn attach_fe_mode_header(mut response: Response, mode: &str) -> Response {
+    if let Ok(value) = HeaderValue::from_str(mode) {
+        response
+            .headers_mut()
+            .insert(header::HeaderName::from_static("x-kudiba-fe-mode"), value);
+    }
+    response
+}
+
+async fn agt_status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let mut status = state.agt_client.check_heartbeat().await;
+    let (queue_summary, tenant_config) = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => {
+            let summary = state.sync_agt.queue_summary(tenant_id).await.ok();
+            let config = state
+                .sync_agt
+                .get_electronic_invoicing_config(tenant_id)
+                .await
+                .ok();
+            (summary, config)
+        }
+        Err(_) => (None, None),
+    };
+
+    let basic_auth_configured = state.agt_client.has_basic_auth();
+    let fe_mode = if basic_auth_configured {
+        tenant_config
+            .as_ref()
+            .map(|c| c.electronic_invoicing_mode.as_str())
+            .unwrap_or("SAFT_ONLY")
+    } else {
+        "SAFT_ONLY"
+    };
+    let fe_enabled = basic_auth_configured && tenant_config.as_ref().is_some_and(|c| c.fe_enabled);
+
+    if fe_enabled {
+        if let Some(ref summary) = queue_summary {
+            status.contingency_active = summary.contingency_queued_count > 0;
+        }
+    } else {
+        status.contingency_active = false;
+        status.message = if !basic_auth_configured {
+            "Credenciais de acesso (Basic Auth) da AGT ainda não configuradas. Todos os clientes permanecem no modelo SAF-T (AO)."
+                .to_string()
+        } else {
+            "Organização em regime tradicional (SAF-T AO). Faturação Eletrónica AGT não ativada."
+                .to_string()
+        };
+    }
+
+    let mut payload = serde_json::to_value(status).unwrap_or_else(|_| json!({ "isOnline": false }));
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "agtBasicAuthConfigured".to_string(),
+            json!(basic_auth_configured),
+        );
+        if let Some(summary) = queue_summary {
+            obj.insert(
+                "queueSummary".to_string(),
+                serde_json::to_value(summary).unwrap_or_else(|_| json!({})),
+            );
+        }
+        if let Some(ref config) = tenant_config {
+            obj.insert(
+                "tenantKeyConfigured".to_string(),
+                json!(config.tenant_key_configured),
+            );
+            obj.insert("electronicInvoicingMode".to_string(), json!(fe_mode));
+            obj.insert("feEnabled".to_string(), json!(fe_enabled));
+            obj.insert("feAdhesionDate".to_string(), json!(config.fe_adhesion_date));
+        }
+    }
+    let response = (StatusCode::OK, Json(payload)).into_response();
+    attach_fe_mode_header(response, fe_mode)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateAgtModePayload {
+    #[serde(alias = "electronic_invoicing_mode", alias = "mode")]
+    electronic_invoicing_mode: String,
+    #[serde(default, alias = "fe_adhesion_date")]
+    fe_adhesion_date: Option<String>,
+}
+
+async fn get_agt_mode_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .sync_agt
+        .get_electronic_invoicing_config(tenant_id)
+        .await
+    {
+        Ok(config) => {
+            let mode = config.electronic_invoicing_mode.clone();
+            attach_fe_mode_header((StatusCode::OK, Json(config)).into_response(), &mode)
+        }
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_agt_mode_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<UpdateAgtModePayload>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let parsed_date = match payload
+        .fe_adhesion_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(raw) => match chrono::DateTime::parse_from_rfc3339(raw) {
+            Ok(dt) => Some(dt.with_timezone(&Utc)),
+            Err(_) => match chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+                Ok(date) => date
+                    .and_hms_opt(0, 0, 0)
+                    .map(|ndt| chrono::DateTime::<Utc>::from_naive_utc_and_offset(ndt, Utc)),
+                Err(_) => {
+                    return domain_error(DomainError::invalid(
+                        "Data de adesão inválida. Utilize o formato YYYY-MM-DD ou ISO-8601.",
+                    ));
+                }
+            },
+        },
+    };
+
+    match state
+        .sync_agt
+        .set_electronic_invoicing_mode(tenant_id, &payload.electronic_invoicing_mode, parsed_date)
+        .await
+    {
+        Ok(config) => {
+            let mode = config.electronic_invoicing_mode.clone();
+            attach_fe_mode_header((StatusCode::OK, Json(config)).into_response(), &mode)
+        }
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpsertAgtTenantKeyPayload {
+    #[serde(alias = "private_key_pem", alias = "privateKey")]
+    private_key_pem: String,
+    #[serde(default, alias = "key_version")]
+    key_version: Option<String>,
+}
+
+async fn get_agt_tenant_key_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.get_tenant_key_metadata(tenant_id).await {
+        Ok(Some(metadata)) => (StatusCode::OK, Json(metadata)).into_response(),
+        Ok(None) => (
+            StatusCode::OK,
+            Json(json!({
+                "tenantId": tenant_id,
+                "configured": false
+            })),
+        )
+            .into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn upsert_agt_tenant_key_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<UpsertAgtTenantKeyPayload>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let actor = headers
+        .get("X-Resolved-User-ID")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    match state
+        .sync_agt
+        .import_tenant_key(
+            tenant_id,
+            &payload.private_key_pem,
+            payload.key_version.as_deref(),
+            actor,
+        )
+        .await
+    {
+        Ok(metadata) => (StatusCode::OK, Json(metadata)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn delete_agt_tenant_key_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.delete_tenant_key(tenant_id).await {
+        Ok(removed) => (
+            StatusCode::OK,
+            Json(json!({ "tenantId": tenant_id, "removed": removed })),
+        )
+            .into_response(),
+        Err(err) => domain_error(err),
+    }
 }
 
 async fn sync_agt_handler(
@@ -3458,21 +4015,313 @@ async fn sync_agt_handler(
     headers: HeaderMap,
     Json(command): Json<SyncAgtCommand>,
 ) -> Response {
-    if let Err(response) = authorize_tenant(
-        &headers,
-        command.tenant_id,
-        &[
-            "ADMIN",
-            "ADMINISTRADOR",
-            "GESTOR",
-            "CONTABILISTA",
-            "ACCOUNTANT",
-        ],
-    ) {
+    if let Err(response) = authorize_tenant(&headers, command.tenant_id, AGT_ADMIN_ROLES) {
         return response.into_response();
     }
 
     match state.sync_agt.execute(command).await {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_agt_submissions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ListAgtSubmissionsQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let limit = query.limit.unwrap_or(50);
+    let status_filter = query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    match state
+        .sync_agt
+        .list_submissions(tenant_id, status_filter, limit)
+        .await
+    {
+        Ok(submissions) => {
+            (StatusCode::OK, Json(json!({ "submissions": submissions }))).into_response()
+        }
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn get_agt_submission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.get_submission(tenant_id, id).await {
+        Ok(Some(submission)) => (StatusCode::OK, Json(submission)).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": format!("Submissão AGT '{id}' não encontrada.") })),
+        )
+            .into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn poll_agt_submission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.poll_submission(tenant_id, id).await {
+        Ok(submission) => (StatusCode::OK, Json(submission)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn retry_agt_submission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.retry_submission(tenant_id, id).await {
+        Ok(submission) => (StatusCode::OK, Json(submission)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListAgtSeriesQuery {
+    series_code: Option<String>,
+    series_year: Option<i32>,
+    document_type: Option<String>,
+    series_status: Option<String>,
+}
+
+async fn list_agt_series_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ListAgtSeriesQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let filter = crate::infrastructure::agt::AgtListarSeriesFilter {
+        series_code: query.series_code,
+        series_year: query.series_year,
+        document_type: query.document_type,
+        series_status: query.series_status,
+    };
+
+    match state.sync_agt.list_agt_series(tenant_id, filter).await {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn request_agt_series_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(command): Json<crate::application::commands::sync_agt::RequestAgtSeriesCommand>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state.sync_agt.request_agt_series(tenant_id, command).await {
+        Ok(result) => (StatusCode::CREATED, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConsultAgtInvoiceQuery {
+    #[serde(alias = "invoice_no", alias = "documentNo", alias = "document_no")]
+    invoice_no: String,
+}
+
+async fn consult_agt_invoice_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ConsultAgtInvoiceQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .sync_agt
+        .consult_agt_invoice(tenant_id, &query.invoice_no)
+        .await
+    {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListAgtInvoicesQuery {
+    #[serde(
+        alias = "queryStartDate",
+        alias = "query_start_date",
+        alias = "start_date"
+    )]
+    start_date: String,
+    #[serde(alias = "queryEndDate", alias = "query_end_date", alias = "end_date")]
+    end_date: String,
+}
+
+async fn list_agt_invoices_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ListAgtInvoicesQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    let filter = crate::infrastructure::agt::AgtListarFacturasFilter {
+        query_start_date: query.start_date,
+        query_end_date: query.end_date,
+    };
+
+    match state.sync_agt.list_agt_invoices(tenant_id, filter).await {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn validate_agt_document_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(command): Json<crate::application::commands::sync_agt::ValidateAgtDocumentCommand>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, AGT_ADMIN_ROLES) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response.into_response(),
+    };
+
+    match state
+        .sync_agt
+        .validate_agt_document(tenant_id, command)
+        .await
+    {
+        Ok(result) => (StatusCode::OK, Json(result)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AgtCallbackQuery {
+    token: Option<String>,
+}
+
+fn constant_time_str_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (lhs, rhs)| acc | (lhs ^ rhs))
+            == 0
+}
+
+async fn agt_callback_probe_handler() -> Json<serde_json::Value> {
+    Json(json!({
+        "status": "ready",
+        "service": "Kudiba ERP — Callback Facturação Electrónica AGT",
+        "endpoint": "/api/v1/agt/callback",
+        "method": "POST"
+    }))
+}
+
+fn validate_agt_callback_auth(
+    is_production: bool,
+    expected_token: Option<&str>,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Result<(), (StatusCode, &'static str)> {
+    let expected = match expected_token.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(token) => token,
+        None if is_production => {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Callback AGT desactivado em produção: AGT_CALLBACK_TOKEN não configurado.",
+            ));
+        }
+        None => return Ok(()),
+    };
+
+    let provided = headers
+        .get("X-AGT-Callback-Token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            if is_production {
+                None
+            } else {
+                query_token.map(str::trim).filter(|s| !s.is_empty())
+            }
+        });
+
+    if provided.is_some_and(|token| constant_time_str_eq(expected, token)) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::UNAUTHORIZED,
+            "Token de autenticação do callback AGT ausente ou inválido.",
+        ))
+    }
+}
+
+async fn agt_callback_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AgtCallbackQuery>,
+    body: String,
+) -> Response {
+    if let Err((status, message)) = validate_agt_callback_auth(
+        state.config.is_production(),
+        state.config.agt_callback_token.as_deref(),
+        &headers,
+        query.token.as_deref(),
+    ) {
+        return ApiError::new(status, message).into_response();
+    }
+
+    match state.sync_agt.process_agt_callback(&body).await {
         Ok(result) => (StatusCode::OK, Json(result)).into_response(),
         Err(err) => domain_error(err),
     }
@@ -3985,7 +4834,8 @@ async fn load_tenant_by_id(
 ) -> Option<crate::domain::entities::tenant::Tenant> {
     let sql = "SELECT id, slug, company_name, trade_name, nif, address_detail, city, province, postal_code, country, \
                phone, email, website, logo_data_url, alvara_number, commercial_registry, share_capital, currency, tax_office_code, \
-               agt_cert_number, invoice_footer_notes, bank_accounts::text AS bank_accounts, status, tax_regime_code, contingency_started_at \
+               agt_cert_number, invoice_footer_notes, bank_accounts::text AS bank_accounts, status, tax_regime_code, \
+               electronic_invoicing_mode, fe_adhesion_date, contingency_started_at \
                FROM kudiba_core.tenants WHERE id = $1";
     let row = sqlx::query(sql)
         .bind(tenant_id)
@@ -4014,7 +4864,13 @@ async fn get_fiscal_tenant_handler(State(state): State<AppState>, headers: Heade
     };
 
     match load_tenant_by_id(&state.pool, tenant_id).await {
-        Some(tenant) => (StatusCode::OK, Json(tenant)).into_response(),
+        Some(mut tenant) => {
+            if !state.agt_client.has_basic_auth() {
+                tenant.electronic_invoicing_mode = "SAFT_ONLY".to_string();
+            }
+            let mode = tenant.electronic_invoicing_mode.clone();
+            attach_fe_mode_header((StatusCode::OK, Json(tenant)).into_response(), &mode)
+        }
         None => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": "Tenant não encontrado na base fiscal." })),
@@ -4192,7 +5048,13 @@ async fn upsert_fiscal_tenant_handler(
 
     match res {
         Ok(_) => match load_tenant_by_id(&state.pool, tenant_id).await {
-            Some(tenant) => (StatusCode::OK, Json(tenant)).into_response(),
+            Some(mut tenant) => {
+                if !state.agt_client.has_basic_auth() {
+                    tenant.electronic_invoicing_mode = "SAFT_ONLY".to_string();
+                }
+                let mode = tenant.electronic_invoicing_mode.clone();
+                attach_fe_mode_header((StatusCode::OK, Json(tenant)).into_response(), &mode)
+            }
             None => (StatusCode::OK, Json(json!({ "status": "updated" }))).into_response(),
         },
         Err(err) => domain_error(DomainError::invalid(format!(
@@ -4213,6 +5075,9 @@ fn domain_error(err: DomainError) -> Response {
                 Json(json!({ "error": "Invoice not found." })),
             )
                 .into_response();
+        }
+        DomainError::NotFound(message) => {
+            return (StatusCode::NOT_FOUND, Json(json!({ "error": message }))).into_response();
         }
         other => {
             tracing::error!(error = %other, "Falha ao processar operação fiscal");
@@ -4244,6 +5109,1118 @@ fn problem_detail(
         "code": code,
         "timestamp": Utc::now(),
     })
+}
+
+const COMMERCIAL_ROLES: &[&str] = &[
+    "SYSADMIN",
+    "SUPER_ADMIN",
+    "ADMIN",
+    "ADMINISTRADOR",
+    "GESTOR",
+    "CONTABILISTA",
+    "ACCOUNTANT",
+    "AUDITOR",
+    "OPERADOR_FACTURACAO",
+    "BILLING_OPERATOR",
+    "VENDEDOR",
+    "SALES",
+];
+
+fn extract_actor_label(headers: &HeaderMap) -> String {
+    headers
+        .get("X-Resolved-User-ID")
+        .or_else(|| headers.get("X-User-ID"))
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("system")
+        .to_string()
+}
+
+fn extract_crm_scope(headers: &HeaderMap) -> CrmAccessScope {
+    let roles = headers
+        .get("X-Resolved-Roles")
+        .and_then(|v| v.to_str().ok());
+    CrmAccessScope {
+        actor: extract_actor_label(headers),
+        is_manager: is_crm_manager_role(roles),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CrmAccountsFilterQuery {
+    relationship_type: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CrmAuditLogsFilterQuery {
+    entity_type: Option<String>,
+    limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ContractsFilterQuery {
+    contract_type: Option<String>,
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct BillingsFilterQuery {
+    contract_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CrmContactsFilterQuery {
+    stage: Option<String>,
+    relationship_type: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CrmOpportunitiesFilterQuery {
+    stage: Option<String>,
+    salesperson_id: Option<Uuid>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CrmPeriodQuery {
+    from: NaiveDate,
+    to: NaiveDate,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct CrmActivitiesFilterQuery {
+    opportunity_id: Option<Uuid>,
+    status: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+async fn contracts_dashboard_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.commercial_contracts.get_dashboard(tenant_id).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_contracts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<ContractsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .commercial_contracts
+        .list_contracts(tenant_id, q.contract_type.as_deref(), q.status.as_deref())
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_contract_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCommercialContractRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state
+        .commercial_contracts
+        .create_contract(tenant_id, &actor, req)
+        .await
+    {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_contract_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCommercialContractRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .commercial_contracts
+        .update_contract(tenant_id, id, req)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_contract_status_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateContractStatusRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .commercial_contracts
+        .update_status(tenant_id, id, &req.status)
+        .await
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn renew_contract_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<RenewContractRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .commercial_contracts
+        .renew_contract(tenant_id, id, req)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn bill_contract_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Option<Json<BillContractRequest>>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    let req = body.map(|Json(v)| v).unwrap_or_default();
+    match state
+        .commercial_contracts
+        .bill_contract(tenant_id, id, &actor, req)
+        .await
+    {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn run_due_contracts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Option<Json<RunDueBillingsRequest>>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    let req = body.map(|Json(v)| v).unwrap_or_default();
+    match state
+        .commercial_contracts
+        .run_due_billings(tenant_id, &actor, req)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_contract_billings_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<BillingsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .commercial_contracts
+        .list_billings(tenant_id, q.contract_id)
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn crm_dashboard_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state
+        .crm
+        .get_dashboard_scoped(tenant_id, Some(&scope))
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_campaigns_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.list_campaigns(tenant_id).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_campaign_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCrmCampaignRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.create_campaign(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_campaign_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCrmCampaignRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.update_campaign(tenant_id, id, req).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn crm_report_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmPeriodQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_report(tenant_id, q.from, q.to).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_commissions_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmPeriodQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.list_commissions(tenant_id, q.from, q.to).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn pay_crm_commission_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(opportunity_id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let roles = headers
+        .get("X-Resolved-Roles")
+        .and_then(|value| value.to_str().ok());
+    if !is_crm_manager_role(roles) || roles.is_none() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "Apenas gestores podem pagar comissões." })),
+        )
+            .into_response();
+    }
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .pay_commission(tenant_id, opportunity_id, &actor)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn crm_forecast_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state.crm.get_forecast(tenant_id, Some(&scope)).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_alerts_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state.crm.list_alerts(tenant_id, Some(&scope)).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn generate_crm_renewals_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .generate_contract_renewal_opportunities(tenant_id, &actor)
+        .await
+    {
+        Ok(res) => Json(res).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_contact_consent_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateContactConsentRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .update_contact_consent(tenant_id, id, &actor, req)
+        .await
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn anonymize_crm_contact_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.anonymize_contact(tenant_id, id, &actor).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_audit_logs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmAuditLogsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .crm
+        .list_audit_logs(tenant_id, q.entity_type.as_deref(), q.limit)
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_accounts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmAccountsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state
+        .crm
+        .list_accounts_page(
+            tenant_id,
+            q.relationship_type.as_deref(),
+            Some(&scope),
+            q.limit,
+            q.offset,
+        )
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_account_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCrmAccountRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.create_account(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_account_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCrmAccountRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.update_account(tenant_id, id, &actor, req).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn get_crm_account_360_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_account_360(tenant_id, id).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_contact_duplicates_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.find_duplicate_contacts(tenant_id).await {
+        Ok(groups) => Json(groups).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn merge_crm_contacts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<MergeCrmContactsRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.merge_contacts(tenant_id, &actor, req).await {
+        Ok(res) => Json(res).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_salespeople_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.list_salespeople(tenant_id).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_salesperson_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateSalespersonRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.create_salesperson(tenant_id, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_salesperson_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateSalespersonRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.update_salesperson(tenant_id, id, req).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_contacts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmContactsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state
+        .crm
+        .list_contacts_scoped_page(
+            tenant_id,
+            q.stage.as_deref(),
+            q.relationship_type.as_deref(),
+            Some(&scope),
+            q.limit,
+            q.offset,
+        )
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_invoicing_customers_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.list_invoicing_customers(tenant_id).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn sync_crm_contacts_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<SyncCrmContactsRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.sync_contacts(tenant_id, &actor, req).await {
+        Ok(result) => Json(result).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_contact_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCrmContactRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.create_contact(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn get_crm_contact_profile_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_contact_profile(tenant_id, id).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_contact_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCrmContactRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.update_contact(tenant_id, id, req).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn convert_crm_contact_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ConvertContactToOpportunityRequest>>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    let req = body
+        .map(|Json(v)| v)
+        .unwrap_or(ConvertContactToOpportunityRequest {
+            title: None,
+            expected_value: None,
+            expected_close_date: None,
+            salesperson_id: None,
+            notes: None,
+        });
+    match state
+        .crm
+        .convert_contact_to_opportunity(tenant_id, id, &actor, req)
+        .await
+    {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_opportunities_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmOpportunitiesFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let scope = extract_crm_scope(&headers);
+    match state
+        .crm
+        .list_opportunities_scoped_page(
+            tenant_id,
+            q.stage.as_deref(),
+            q.salesperson_id,
+            Some(&scope),
+            q.limit,
+            q.offset,
+        )
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_opportunity_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCrmOpportunityRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.create_opportunity(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_opportunity_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateCrmOpportunityRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.update_opportunity(tenant_id, id, req).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn get_crm_opportunity_timeline_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.get_opportunity_timeline(tenant_id, id).await {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_crm_opportunity_stage_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateOpportunityStageRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state
+        .crm
+        .update_opportunity_stage(tenant_id, id, &actor, req)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn convert_crm_opportunity_to_proforma_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.convert_to_proforma(tenant_id, id, &actor).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn convert_crm_opportunity_to_invoice_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ConvertOpportunityToInvoiceRequest>>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    let req = body.map(|Json(v)| v).unwrap_or_default();
+    match state
+        .crm
+        .convert_to_invoice(tenant_id, id, &actor, req)
+        .await
+    {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_crm_activities_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CrmActivitiesFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .crm
+        .list_activities_page(
+            tenant_id,
+            q.opportunity_id,
+            q.status.as_deref(),
+            q.limit,
+            q.offset,
+        )
+        .await
+    {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_crm_activity_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCrmActivityRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.crm.create_activity(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn complete_crm_activity_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.complete_activity(tenant_id, id).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn cancel_crm_activity_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.crm.cancel_activity(tenant_id, id).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct SchedulerRunsFilterQuery {
+    job_id: Option<Uuid>,
+}
+
+async fn list_scheduler_jobs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.scheduler.list_jobs(tenant_id).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn create_scheduler_job_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateScheduledJobRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state.scheduler.create_job(tenant_id, &actor, req).await {
+        Ok(dto) => (StatusCode::CREATED, Json(dto)).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn update_scheduler_job_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateScheduledJobRequest>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.scheduler.update_job(tenant_id, id, req).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn run_scheduler_job_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    let actor = extract_actor_label(&headers);
+    match state
+        .scheduler
+        .run_job(tenant_id, id, "MANUAL", &actor)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn list_scheduler_runs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<SchedulerRunsFilterQuery>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state.scheduler.list_runs(tenant_id, q.job_id).await {
+        Ok(items) => Json(items).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn fiscal_withholding_map_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(filter): Query<FiscalMapFilter>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .fiscal_maps
+        .get_withholding_map(tenant_id, filter)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn fiscal_stamp_duty_map_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(filter): Query<FiscalMapFilter>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .fiscal_maps
+        .get_stamp_duty_map(tenant_id, filter)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
+}
+
+async fn fiscal_vat_customers_annex_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(filter): Query<FiscalMapFilter>,
+) -> Response {
+    let tenant_id = match authorized_tenant_id(&headers, COMMERCIAL_ROLES) {
+        Ok(id) => id,
+        Err(err) => return err.into_response(),
+    };
+    match state
+        .fiscal_maps
+        .get_vat_customers_annex(tenant_id, filter)
+        .await
+    {
+        Ok(dto) => Json(dto).into_response(),
+        Err(err) => domain_error(err),
+    }
 }
 
 #[cfg(test)]
@@ -4322,6 +6299,57 @@ mod authorization_tests {
         )
         .unwrap_err();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn nega_recuperacao_de_print_job_de_outra_empresa() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "X-Resolved-Tenant-ID",
+            "a0000000-0000-0000-0000-000000000001".parse().unwrap(),
+        );
+        headers.insert("X-Resolved-User-ID", "cashier-1".parse().unwrap());
+        headers.insert("X-Resolved-Roles", "OPERADOR_CAIXA".parse().unwrap());
+
+        let header_tenant = authorized_tenant_id(&headers, POS_CHECKOUT_ROLES).unwrap();
+        let stored_tenant = Uuid::parse_str("a0000000-0000-0000-0000-000000000002").unwrap();
+
+        assert_eq!(
+            header_tenant,
+            Uuid::parse_str("a0000000-0000-0000-0000-000000000001").unwrap()
+        );
+        assert_eq!(
+            authorize_tenant(&headers, stored_tenant, POS_CHECKOUT_ROLES)
+                .unwrap_err()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert!(authorize_tenant(&headers, header_tenant, POS_CHECKOUT_ROLES).is_ok());
+    }
+
+    #[test]
+    fn exige_contexto_autenticado_para_recuperar_print_job() {
+        let headers = HeaderMap::new();
+        assert_eq!(
+            authorized_tenant_id(&headers, POS_CHECKOUT_ROLES)
+                .unwrap_err()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "X-Resolved-Tenant-ID",
+            "a0000000-0000-0000-0000-000000000001".parse().unwrap(),
+        );
+        headers.insert("X-Resolved-User-ID", "user-1".parse().unwrap());
+        headers.insert("X-Resolved-Roles", "CONTABILISTA".parse().unwrap());
+        assert_eq!(
+            authorized_tenant_id(&headers, POS_CHECKOUT_ROLES)
+                .unwrap_err()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
     }
 
     #[test]
@@ -4566,5 +6594,37 @@ mod authorization_tests {
 
         let res = check_cashier_and_session_security(&headers, &mut cmd);
         assert!(res.is_ok());
+    }
+
+    #[test]
+    fn agt_callback_fails_closed_in_production_without_token() {
+        let headers = HeaderMap::new();
+        let res = validate_agt_callback_auth(true, None, &headers, None);
+        assert_eq!(res.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[test]
+    fn agt_callback_rejects_query_token_in_production_and_accepts_header() {
+        let headers = HeaderMap::new();
+        let res_query = validate_agt_callback_auth(
+            true,
+            Some("super-secret-callback-token"),
+            &headers,
+            Some("super-secret-callback-token"),
+        );
+        assert_eq!(res_query.unwrap_err().0, StatusCode::UNAUTHORIZED);
+
+        let mut header_ok = HeaderMap::new();
+        header_ok.insert(
+            "X-AGT-Callback-Token",
+            "super-secret-callback-token".parse().unwrap(),
+        );
+        assert!(validate_agt_callback_auth(
+            true,
+            Some("super-secret-callback-token"),
+            &header_ok,
+            None,
+        )
+        .is_ok());
     }
 }

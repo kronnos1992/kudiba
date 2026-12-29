@@ -261,6 +261,30 @@ export interface PosPanelResponse {
   operators: PosOperatorPanel[];
 }
 
+export interface PosHardwareTerminal {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  credentialEpoch: number;
+}
+
+export interface CreatePosHardwareTerminalPayload {
+  code: string;
+  name?: string;
+  warehouseId?: string;
+}
+
+export interface PosHardwarePairingTokenResponse {
+  token: string;
+  expiresAt: string;
+}
+
+export interface RevokePosHardwareTerminalResponse {
+  status: string;
+  credentialEpoch: number;
+}
+
 export interface ForeignCurrencyAccount {
   bank_name: string;
   currency: string;
@@ -617,6 +641,34 @@ export const treasuryApi = {
   // Painel dos POS (KPIs do dia, por caixa e por usuário)
   getPosPanel: async (params?: { register_id?: string; date?: string }): Promise<PosPanelResponse> => {
     const res = await apiClient.get<PosPanelResponse>('/api/v1/treasury/pos/panel', { params });
+    return res.data;
+  },
+
+  listPosTerminals: async (): Promise<PosHardwareTerminal[]> => {
+    const res = await apiClient.get<{ terminals: PosHardwareTerminal[] }>('/api/v1/treasury/pos/terminals');
+    return res.data.terminals ?? [];
+  },
+
+  createPosTerminal: async (
+    payload: CreatePosHardwareTerminalPayload
+  ): Promise<PosHardwareTerminal> => {
+    const res = await apiClient.post<PosHardwareTerminal>('/api/v1/treasury/pos/terminals', payload);
+    return res.data;
+  },
+
+  createPosPairingToken: async (terminalId: string): Promise<PosHardwarePairingTokenResponse> => {
+    const res = await apiClient.post<PosHardwarePairingTokenResponse>(
+      `/api/v1/treasury/pos/terminals/${terminalId}/pairing-token`,
+      {}
+    );
+    return res.data;
+  },
+
+  revokePosTerminal: async (terminalId: string): Promise<RevokePosHardwareTerminalResponse> => {
+    const res = await apiClient.post<RevokePosHardwareTerminalResponse>(
+      `/api/v1/treasury/pos/terminals/${terminalId}/revoke`,
+      {}
+    );
     return res.data;
   },
 

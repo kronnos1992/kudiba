@@ -11,6 +11,9 @@ pub enum DomainError {
     #[error("Fatura não encontrada.")]
     InvoiceNotFound,
 
+    #[error("{0}")]
+    NotFound(String),
+
     /// Falha criptográfica na assinatura ou verificação RSA
     #[error("Falha criptográfica: {0}")]
     Crypto(String),

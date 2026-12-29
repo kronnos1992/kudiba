@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FileText,
+  FileSignature,
   PlusCircle,
   Eye,
   Printer,
@@ -20,8 +21,12 @@ import {
   RotateCcw,
   PackageMinus,
   Percent,
+  UserPlus,
+  Loader2,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
+import { toast } from '../../stores/toastStore';
+import { confirmDialog } from '../../stores/confirmDialogStore';
 import { GlassCard } from '../../components/common/GlassCard';
 import {
   getLocalDateString,
@@ -32,6 +37,12 @@ import { KzAmount } from '../../components/common/KzAmount';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { SortableHeader } from '../../components/common/SortableHeader';
 import { useTableSort } from '../../hooks/useTableSort';
+import {
+  CustomerLookupOption,
+  isGenericCustomerInput,
+  normalizeLookupText,
+  useCustomerLookup,
+} from '../../hooks/useCustomerLookup';
 import { validateInvoiceCustomerNif } from '../../utils/validators';
 import {
   invoicingApi,
@@ -40,38 +51,54 @@ import {
   Proforma,
   RecordedInvoicePayment,
 } from '../../api/invoicing';
-import { inventoryApi, StockBalance } from '../../api/inventory';
+import { CommercialEntity, inventoryApi, StockBalance } from '../../api/inventory';
 import { exportProformaPdf } from './proformaPdfExporter';
-import { useUiStore } from '../../stores/uiStore';
+import { AgtElectronicInvoicingTab } from './AgtElectronicInvoicingTab';
 
-type ActiveTab = 'invoices' | 'proformas' | 'new_invoice' | 'series' | 'saft';
+const SERVICE_TYPE_OPTIONS: Array<{
+  code: string;
+  label: string;
+  exemptByLaw: boolean;
+}> = [
+  { code: 'SG', label: 'SG — Prestação de serviço (geral - outros)', exemptByLaw: false },
+  { code: 'SE', label: 'SE — Prestação de serviços de educação (Art. 67.º n.º 13 a)', exemptByLaw: true },
+  { code: 'SS', label: 'SS — Prestação de serviços de saúde (Art. 67.º n.º 13 b)', exemptByLaw: true },
+  { code: 'STP', label: 'STP — Transporte de passageiros (Art. 67.º n.º 13 d)', exemptByLaw: true },
+  { code: 'SR', label: 'SR — Serviços sujeitos a royalties (Art. 67.º n.º 13 e)', exemptByLaw: true },
+  { code: 'SIF', label: 'SIF — Intermediação financeira ou seguradora (Art. 67.º n.º 13 f)', exemptByLaw: true },
+  { code: 'SHS', label: 'SHS — Hotelaria e similares (Art. 67.º n.º 13 g)', exemptByLaw: true },
+  { code: 'ST', label: 'ST — Telecomunicações (Art. 67.º n.º 13 h)', exemptByLaw: true },
+  { code: 'AS', label: 'AS — Arrendamento e subarrendamento', exemptByLaw: true },
+  { code: 'QT', label: 'QT — Quotas', exemptByLaw: true },
+  { code: 'RD', label: 'RD — Repasse de despesas', exemptByLaw: true },
+];
+
+const EXEMPT_SERVICE_TYPES = new Set(
+  SERVICE_TYPE_OPTIONS.filter((opt) => opt.exemptByLaw).map((opt) => opt.code)
+);
+
+const roundCurrency = (value: number): number =>
+  Math.round((value + Number.EPSILON) * 100) / 100;
+
+const ContractsView = lazy(() =>
+  import('../contracts/ContractsView').then((m) => ({ default: m.ContractsView }))
+);
+
+type ActiveTab = 'invoices' | 'proformas' | 'contracts' | 'new_invoice' | 'series' | 'saft' | 'agt';
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
-export const InvoicingView: React.FC = () => {
+interface InvoicingViewProps {
+  onNavigate?: (module: string) => void;
+}
+
+export const InvoicingView: React.FC<InvoicingViewProps> = ({ onNavigate }) => {
   const { activeTenant } = useAuthStore();
   const queryClient = useQueryClient();
-  const { activeSubTabs } = useUiStore();
-  const bankAccounts = activeTenant?.bank_accounts?.filter(
-    (account) =>
-      account.bank_name.trim() &&
-      account.iban.trim()
-  ) || [];
 
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
-  const [activeTab, setActiveTab] = useState<ActiveTab>(
-    (activeSubTabs.invoicing as ActiveTab) || 'invoices'
-  );
-
-  useEffect(() => {
-    if (
-      activeSubTabs.invoicing &&
-      ['invoices', 'proformas', 'new_invoice', 'series', 'saft'].includes(activeSubTabs.invoicing)
-    ) {
-      setActiveTab(activeSubTabs.invoicing as ActiveTab);
-    }
-  }, [activeSubTabs.invoicing]);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('invoices');
   const [filterType, setFilterType] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
 
@@ -186,10 +213,91 @@ export const InvoicingView: React.FC = () => {
   const [customerName, setCustomerName] = useState<string>('');
   const [customerNif, setCustomerNif] = useState<string>('');
   const [customerAddress, setCustomerAddress] = useState<string>('');
+  const [customerCity, setCustomerCity] = useState<string>('');
+  const [customerCountry, setCustomerCountry] = useState<string>('AO');
+  const [showCustomerSuggestions, setShowCustomerSuggestions] = useState<boolean>(false);
+  const [highlightedCustomerIdx, setHighlightedCustomerIdx] = useState<number>(-1);
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerLookupOption | null>(null);
+  const customerDropdownRef = useRef<HTMLDivElement | null>(null);
+  const customerNifInputRef = useRef<HTMLInputElement | null>(null);
+
+  const { data: catalogEntities = [] } = useQuery<CommercialEntity[]>({
+    queryKey: ['invoicing_customer_entities', activeTenant?.id],
+    queryFn: () => inventoryApi.listEntities({ limit: 150 }).catch(() => []),
+    enabled: Boolean(activeTenant?.id) && activeTab === 'new_invoice',
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const {
+    suggestions: customerSuggestions,
+    isSearching: isSearchingCustomers,
+    isSearchable: isCustomerSearchable,
+    hasExactNameMatch: hasExactCustomerNameMatch,
+    findByNif: findCustomerByNif,
+  } = useCustomerLookup({
+    tenantId: activeTenant?.id,
+    searchText: customerName,
+    entities: catalogEntities,
+    invoices,
+    proformas,
+    enabled: activeTab === 'new_invoice',
+  });
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        customerDropdownRef.current &&
+        !customerDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowCustomerSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    setHighlightedCustomerIdx(-1);
+  }, [customerName, showCustomerSuggestions]);
+
+  const handleSelectCustomerSuggestion = (option: CustomerLookupOption) => {
+    setCustomerName(option.name);
+    setCustomerNif(option.nif);
+    setCustomerAddress(option.address || '');
+    setCustomerCity(option.city || '');
+    setCustomerCountry(option.country || 'AO');
+    setSelectedCustomer(option);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+  };
+
+  const handleStartNewCustomerRegistration = () => {
+    if (selectedCustomer && customerNif.trim().toUpperCase() === selectedCustomer.nif) {
+      setCustomerNif('');
+      setCustomerAddress('');
+      setCustomerCity('');
+      setCustomerCountry('AO');
+    }
+    setSelectedCustomer(null);
+    setShowCustomerSuggestions(false);
+    setHighlightedCustomerIdx(-1);
+    customerNifInputRef.current?.focus();
+  };
+
+  const matchedExistingCustomer = React.useMemo(() => {
+    if (isGenericCustomerInput(customerName, customerNif)) return null;
+    if (
+      selectedCustomer &&
+      normalizeLookupText(selectedCustomer.name) === normalizeLookupText(customerName)
+    ) {
+      return selectedCustomer;
+    }
+    return findCustomerByNif(customerNif) || null;
+  }, [customerName, customerNif, selectedCustomer, findCustomerByNif]);
   const [paymentMethod, setPaymentMethod] = useState<string>('NUMERARIO');
   const [paymentAmount, setPaymentAmount] = useState<string>('');
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
-  const [applyWithholding, setApplyWithholding] = useState<boolean>(false);
   const [applyStampDuty, setApplyStampDuty] = useState<boolean>(false);
   const [stampDutyRate, setStampDutyRate] = useState<string>('');
   const [receiptAmount, setReceiptAmount] = useState<string>('');
@@ -207,6 +315,8 @@ export const InvoicingView: React.FC = () => {
   const [saftValidationResult, setSaftValidationResult] = useState<{ isValid: boolean; errors?: string[] } | null>(null);
   const [isValidatingSaft, setIsValidatingSaft] = useState<boolean>(false);
 
+  const defaultWithholdingRate = activeTenant?.default_withholding_rate ?? 6.5;
+
   const [lines, setLines] = useState<
     Array<{
       productCode: string;
@@ -215,6 +325,9 @@ export const InvoicingView: React.FC = () => {
       unitPrice: number;
       taxRate: number;
       isService: boolean;
+      serviceType: string;
+      subjectToWithholding: boolean;
+      withholdingRate: number;
     }>
   >([
     {
@@ -224,10 +337,28 @@ export const InvoicingView: React.FC = () => {
       unitPrice: 150000,
       taxRate: 14,
       isService: true,
+      serviceType: 'SG',
+      subjectToWithholding: true,
+      withholdingRate: 6.5,
     },
   ]);
 
-  // Cálculos do formulário
+  const calcLineBase = (l: { quantity: number; unitPrice: number }) =>
+    roundCurrency((Number(l.quantity) || 0) * (Number(l.unitPrice) || 0));
+  const calcLineTax = (l: { quantity: number; unitPrice: number; taxRate: number }) =>
+    roundCurrency(calcLineBase(l) * ((Number(l.taxRate) || 0) / 100));
+  const calcLineWithholding = (l: {
+    quantity: number;
+    unitPrice: number;
+    isService: boolean;
+    subjectToWithholding: boolean;
+    withholdingRate: number;
+  }) =>
+    docType !== 'RC' && l.isService && l.subjectToWithholding
+      ? roundCurrency(calcLineBase(l) * ((Number(l.withholdingRate) || 0) / 100))
+      : 0;
+
+  // Cálculos do formulário (IVA e Retenção linha a linha)
   const enteredStampDutyRate = Number(stampDutyRate) || 0;
   const enteredReceiptAmount = Number(receiptAmount) || 0;
   let receiptNetAmount = enteredReceiptAmount;
@@ -240,22 +371,25 @@ export const InvoicingView: React.FC = () => {
   const netSubtotal =
     docType === 'RC'
       ? receiptNetAmount
-      : lines.reduce((acc, l) => acc + l.quantity * l.unitPrice, 0);
-  const taxSubtotal = docType === 'RC' ? 0 : lines.reduce(
-    (acc, l) => acc + l.quantity * l.unitPrice * (l.taxRate / 100),
-    0
-  );
-  const servicesSubtotal = lines
-    .filter((l) => l.isService)
-    .reduce((acc, l) => acc + l.quantity * l.unitPrice, 0);
-  const defaultWithholdingRate = activeTenant?.default_withholding_rate ?? 6.5;
-  const withholdingSubtotal = applyWithholding && docType !== 'RC'
-    ? servicesSubtotal * (defaultWithholdingRate / 100)
-    : 0;
+      : roundCurrency(lines.reduce((acc, l) => acc + calcLineBase(l), 0));
+  const taxSubtotal =
+    docType === 'RC'
+      ? 0
+      : roundCurrency(lines.reduce((acc, l) => acc + calcLineTax(l), 0));
+  const withheldLinesCount =
+    docType === 'RC'
+      ? 0
+      : lines.filter((l) => l.isService && l.subjectToWithholding).length;
+  const withholdingSubtotal =
+    docType === 'RC'
+      ? 0
+      : roundCurrency(lines.reduce((acc, l) => acc + calcLineWithholding(l), 0));
   const stampDutySubtotal = applyStampDuty
-    ? Math.round(netSubtotal * (enteredStampDutyRate / 100) * 100) / 100
+    ? roundCurrency(netSubtotal * (enteredStampDutyRate / 100))
     : 0;
-  const totalAmount = netSubtotal + taxSubtotal + stampDutySubtotal - withholdingSubtotal;
+  const totalAmount = roundCurrency(
+    netSubtotal + taxSubtotal + stampDutySubtotal - withholdingSubtotal
+  );
 
   const stockErrors = React.useMemo(() => {
     if (['NC', 'ND', 'FP', 'RC'].includes(docType)) return [];
@@ -391,10 +525,48 @@ export const InvoicingView: React.FC = () => {
       };
     },
     onSuccess: (data) => {
+      const registerNewCustomerIfMissing = () => {
+        const trimmedNif = customerNif.trim();
+        const trimmedName = customerName.trim();
+        if (!trimmedNif || trimmedNif === '999999999' || !trimmedName || trimmedName === 'Consumidor Final') {
+          return;
+        }
+        inventoryApi
+          .getEntityByTaxId(trimmedNif)
+          .catch((err: any) => {
+            if (err?.response?.status !== 404) return;
+            return inventoryApi
+              .registerEntity({
+                entity_type: 'CUSTOMER',
+                tax_id_kind:
+                  trimmedNif.length === 10
+                    ? 'LEGAL_ENTITY'
+                    : /^\d{9}[A-Z]{2}\d{3}$/i.test(trimmedNif)
+                    ? 'NATURAL_PERSON_BI'
+                    : 'FOREIGN',
+                tax_id: trimmedNif,
+                name: trimmedName,
+                address_detail: customerAddress.trim() || undefined,
+                city: customerCity.trim() || 'Luanda',
+                province: customerCity.trim() || 'Luanda',
+                country_code: customerCountry || 'AO',
+              })
+              .then(() => {
+                queryClient.invalidateQueries({ queryKey: ['inventory_entities'] });
+                queryClient.invalidateQueries({ queryKey: ['invoicing_customer_entities'] });
+                queryClient.invalidateQueries({ queryKey: ['pos_customer_entities'] });
+              })
+              .catch(() => {});
+          });
+      };
+
+      queryClient.invalidateQueries({ queryKey: ['fiscal_customers'] });
+
       if (data.kind === 'proforma') {
         queryClient.invalidateQueries({ queryKey: ['proformas'] });
         setSelectedProforma(data.proforma);
         setActiveTab('proformas');
+        registerNewCustomerIfMissing();
         return;
       }
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
@@ -402,6 +574,10 @@ export const InvoicingView: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['fiscal_audit_trail'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_products'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
       setSelectedInvoice(data.invoice);
       setActiveTab('invoices');
       setPaymentAmount('');
@@ -410,43 +586,14 @@ export const InvoicingView: React.FC = () => {
         setCashReceiptPayment(data.payment);
       }
       if (data.paymentError) {
-        alert(data.paymentError);
+        void confirmDialog.alert({
+          title: 'Pagamento não registado',
+          description: data.paymentError,
+          variant: 'warning',
+        });
       }
 
-      // Trigger Automático: Regista novo cliente no catálogo se não for Consumidor Final
-      const trimmedNif = customerNif.trim();
-      const trimmedName = customerName.trim();
-      if (trimmedNif && trimmedNif !== '999999999' && trimmedName) {
-        inventoryApi
-          .listEntities({ limit: 100 })
-          .then((entities) => {
-            const exists = entities.some((e) => e.tax_id === trimmedNif);
-            if (!exists) {
-              inventoryApi
-                .registerEntity({
-                  entity_type: 'CUSTOMER',
-                  tax_id_kind:
-                    trimmedNif.length === 10
-                      ? 'LEGAL_ENTITY'
-                      : /^\d{9}[A-Z]{2}\d{3}$/i.test(trimmedNif)
-                      ? 'NATURAL_PERSON_BI'
-                      : 'FOREIGN',
-                  tax_id: trimmedNif,
-                  name: trimmedName,
-                  address_detail: customerAddress || undefined,
-                  city: 'Luanda',
-                  province: 'Luanda',
-                  country_code: 'AO',
-                })
-                .then(() => {
-                  queryClient.invalidateQueries({ queryKey: ['inventory_entities'] });
-                  queryClient.invalidateQueries({ queryKey: ['pos_customer_entities'] });
-                })
-                .catch(() => {});
-            }
-          })
-          .catch(() => {});
-      }
+      registerNewCustomerIfMissing();
     },
   });
 
@@ -505,6 +652,10 @@ export const InvoicingView: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['proformas'] });
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['series'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
       setProformaToConvert(null);
       setSelectedProforma(null);
       setActiveTab('invoices');
@@ -541,6 +692,10 @@ export const InvoicingView: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['fiscal_audit_trail'] });
       queryClient.invalidateQueries({ queryKey: ['inventory_all_stock_balances'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_invoicing_summary'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_withholding'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_stamp_duty'] });
+      queryClient.invalidateQueries({ queryKey: ['fiscal_map_vat_customers'] });
       setCancelModalInvoice(null);
       setCancelReason('');
     },
@@ -550,7 +705,7 @@ export const InvoicingView: React.FC = () => {
         err?.response?.data?.error ||
         err?.message ||
         'Erro ao emitir Nota de Crédito para retificar o documento.';
-      alert(msg);
+      toast.error(msg);
     },
   });
 
@@ -679,21 +834,6 @@ export const InvoicingView: React.FC = () => {
     });
   };
 
-  const [newSeriesType, setNewSeriesType] = useState('FT');
-  const [newSeriesCode, setNewSeriesCode] = useState('2026B');
-  const createSeriesMutation = useMutation({
-    mutationFn: (payload: {
-      tenantId: string;
-      documentType: string;
-      seriesCode: string;
-      fiscalYear: number;
-    }) => invoicingApi.createSeries(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['series'] });
-      setNewSeriesCode('');
-    },
-  });
-
   // Ações de SAF-T
   const [saftYear, setSaftYear] = useState(currentYear);
   const [saftMonth, setSaftMonth] = useState<number | ''>('');
@@ -726,7 +866,7 @@ export const InvoicingView: React.FC = () => {
       a.remove();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Erro ao exportar SAF-T XML. Verifique os dados fiscais.');
+      toast.error('Erro ao exportar SAF-T XML. Verifique os dados fiscais.');
     } finally {
       setSaftLoading(false);
     }
@@ -738,7 +878,7 @@ export const InvoicingView: React.FC = () => {
       setThermalTicketText(text);
       setSelectedInvoice(inv);
     } catch {
-      alert('Erro ao carregar layout térmico.');
+      toast.error('Erro ao carregar layout térmico.');
     }
   };
 
@@ -753,12 +893,8 @@ export const InvoicingView: React.FC = () => {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-    } catch (error: any) {
-      alert(
-        error?.response?.data?.error ||
-          error?.response?.data?.detail ||
-          'Erro ao transferir PDF.'
-      );
+    } catch {
+      toast.error('Erro ao transferir PDF.');
     }
   };
 
@@ -777,6 +913,9 @@ export const InvoicingView: React.FC = () => {
         unitPrice: 5000,
         taxRate: 14,
         isService: false,
+        serviceType: 'SG',
+        subjectToWithholding: false,
+        withholdingRate: defaultWithholdingRate,
       },
     ]);
   };
@@ -789,6 +928,7 @@ export const InvoicingView: React.FC = () => {
     const prod = products.find((p) => p.code === prodCode);
     if (!prod) return;
     const isService = prod.product_type === 'S' || !prod.is_stockable;
+    const unitPrice = parseFloat(String(prod.sale_price)) || 0;
     setLines((prev) =>
       prev.map((l, i) =>
         i === idx
@@ -796,9 +936,13 @@ export const InvoicingView: React.FC = () => {
               ...l,
               productCode: prod.code,
               description: prod.name,
-              unitPrice: parseFloat(String(prod.sale_price)) || 0,
+              unitPrice,
               taxRate: parseFloat(String(prod.tax_percentage)) || 14,
               isService,
+              serviceType: isService ? l.serviceType || 'SG' : 'TB',
+              subjectToWithholding:
+                isService && !EXEMPT_SERVICE_TYPES.has(l.serviceType || 'SG') && unitPrice > 20000,
+              withholdingRate: l.withholdingRate || defaultWithholdingRate,
             }
           : l
       )
@@ -843,7 +987,7 @@ export const InvoicingView: React.FC = () => {
       a.remove();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Erro ao transferir Mapa de Impostos em PDF.');
+      toast.error('Erro ao transferir Mapa de Impostos em PDF.');
     }
   };
 
@@ -867,7 +1011,7 @@ export const InvoicingView: React.FC = () => {
       a.remove();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Erro ao transferir Mapa de Impostos em Excel.');
+      toast.error('Erro ao transferir Mapa de Impostos em Excel.');
     }
   };
 
@@ -876,22 +1020,40 @@ export const InvoicingView: React.FC = () => {
     if (!activeTenant?.id) return;
 
     if (stockErrors.length > 0) {
-      alert(`Emissão bloqueada: Existem artigos com stock insuficiente em armazém.\n\n${stockErrors.join('\n')}`);
+      void confirmDialog.alert({
+        title: 'Emissão bloqueada — Stock insuficiente',
+        description: 'Existem artigos com stock insuficiente em armazém para concluir esta emissão:',
+        details: stockErrors,
+        variant: 'warning',
+      });
       return;
     }
 
     if (serviceTransportErrors.length > 0) {
-      alert(`Emissão bloqueada: Regras fiscais para documentos de transporte.\n\n${serviceTransportErrors.join('\n')}`);
+      void confirmDialog.alert({
+        title: 'Emissão bloqueada — Regras de transporte',
+        description: 'Os documentos de transporte devem cumprir as seguintes validações fiscais:',
+        details: serviceTransportErrors,
+        variant: 'warning',
+      });
       return;
     }
 
     if ((docType === 'NC' || docType === 'ND') && !sourceDocNumber.trim()) {
-      alert('Notas de Crédito e Débito exigem referência ao documento retificado.');
+      void confirmDialog.alert({
+        title: 'Referência obrigatória em falta',
+        description: 'Notas de Crédito e Notas de Débito exigem referência ao documento fiscal retificado.',
+        variant: 'warning',
+      });
       return;
     }
 
     if ((docType === 'GT' || docType === 'GR') && !vehiclePlateNumber.trim()) {
-      alert('Guias de Transporte e Remessa exigem a matrícula da viatura conforme regras fiscais.');
+      void confirmDialog.alert({
+        title: 'Matrícula da viatura obrigatória',
+        description: 'Guias de Transporte e Remessa exigem a matrícula da viatura conforme as regras fiscais.',
+        variant: 'warning',
+      });
       return;
     }
 
@@ -907,12 +1069,11 @@ export const InvoicingView: React.FC = () => {
       customerName: trimmedName || 'Consumidor Final',
       customerNif: trimmedNif || undefined,
       customerAddress: isGenericCustomer ? undefined : (customerAddress.trim() || undefined),
-      customerCity: isGenericCustomer ? undefined : 'Luanda',
-      customerCountry: 'AO',
+      customerCity: isGenericCustomer ? undefined : (customerCity.trim() || 'Luanda'),
+      customerCountry: customerCountry || 'AO',
       sourceDocumentNumber: sourceDocNumber || undefined,
       paymentMethods: [paymentMethod],
-      applyWithholding: docType !== 'RC' && applyWithholding,
-      withholdingRate: docType !== 'RC' && applyWithholding ? 6.5 : undefined,
+      applyWithholding: docType !== 'RC' && withheldLinesCount > 0,
       applyStampDuty,
       stampDutyRate: applyStampDuty ? enteredStampDutyRate : undefined,
       vehiclePlateNumber: (docType === 'GT' || docType === 'GR') ? vehiclePlateNumber : undefined,
@@ -932,14 +1093,18 @@ export const InvoicingView: React.FC = () => {
             taxExemptionCode: 'M02',
           }]
         : lines.map((l) => ({
-        productCode: l.productCode,
-        description: l.description,
-        quantity: l.quantity,
-        unitPrice: l.unitPrice,
-        taxRate: l.taxRate,
-        isService: l.isService,
-        taxExemptionCode: l.taxRate === 0 ? 'M02' : undefined,
-      })),
+            productCode: l.productCode,
+            description: l.description,
+            quantity: l.quantity,
+            unitPrice: l.unitPrice,
+            taxRate: l.taxRate,
+            isService: l.isService,
+            serviceType: l.isService ? l.serviceType || 'SG' : 'TB',
+            subjectToWithholding: l.isService ? l.subjectToWithholding : false,
+            withholdingRate:
+              l.isService && l.subjectToWithholding ? Number(l.withholdingRate) || defaultWithholdingRate : undefined,
+            taxExemptionCode: l.taxRate === 0 ? 'M02' : undefined,
+          })),
     };
 
     issueMutation.mutate(payload);
@@ -1045,6 +1210,18 @@ export const InvoicingView: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setActiveTab('contracts')}
+            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === 'contracts'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <FileSignature className="w-4 h-4" />
+            <span>Contratos &amp; Recorrência</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('series')}
             className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
               activeTab === 'series'
@@ -1066,6 +1243,18 @@ export const InvoicingView: React.FC = () => {
           >
             <FileCheck2 className="w-4 h-4" />
             <span>SAF-T (AO)</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('agt')}
+            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === 'agt'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Facturação Electrónica AGT</span>
           </button>
         </div>
       </div>
@@ -1492,6 +1681,18 @@ export const InvoicingView: React.FC = () => {
         </GlassCard>
       )}
 
+      {activeTab === 'contracts' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm text-slate-500">
+              A carregar contratos comerciais...
+            </div>
+          }
+        >
+          <ContractsView />
+        </Suspense>
+      )}
+
       {/* ABA 2: EMISSÃO DE NOVO DOCUMENTO FISCAL */}
       {activeTab === 'new_invoice' && (
         <form onSubmit={handleIssueSubmit} className="space-y-6 no-print">
@@ -1516,7 +1717,6 @@ export const InvoicingView: React.FC = () => {
                       setDocType(e.target.value as typeof docType);
                       setApplyStampDuty(false);
                       setStampDutyRate('');
-                      setApplyWithholding(false);
                       setReceiptAmount('');
                     }}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -1730,6 +1930,10 @@ export const InvoicingView: React.FC = () => {
                       setCustomerName('Consumidor Final');
                       setCustomerNif('999999999');
                       setCustomerAddress('Luanda');
+                      setCustomerCity('Luanda');
+                      setCustomerCountry('AO');
+                      setSelectedCustomer(null);
+                      setShowCustomerSuggestions(false);
                     }}
                     className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
                   >
@@ -1738,18 +1942,144 @@ export const InvoicingView: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 relative" ref={customerDropdownRef}>
                     <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
                       Nome / Razão Social
                     </label>
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Ex: Sonangol Distribuidora, S.A."
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type="text"
+                        required
+                        autoComplete="off"
+                        value={customerName}
+                        onChange={(e) => {
+                          const nextValue = e.target.value;
+                          setCustomerName(nextValue);
+                          setShowCustomerSuggestions(true);
+                          if (
+                            selectedCustomer &&
+                            normalizeLookupText(nextValue) !== normalizeLookupText(selectedCustomer.name)
+                          ) {
+                            setSelectedCustomer(null);
+                          }
+                        }}
+                        onFocus={() => {
+                          if (customerName.trim().length > 0) {
+                            setShowCustomerSuggestions(true);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (!showCustomerSuggestions || !isCustomerSearchable) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              customerSuggestions.length === 0
+                                ? -1
+                                : (prev + 1) % customerSuggestions.length
+                            );
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setHighlightedCustomerIdx((prev) =>
+                              customerSuggestions.length === 0
+                                ? -1
+                                : prev <= 0
+                                  ? customerSuggestions.length - 1
+                                  : prev - 1
+                            );
+                          } else if (e.key === 'Enter' && highlightedCustomerIdx >= 0) {
+                            e.preventDefault();
+                            const chosen = customerSuggestions[highlightedCustomerIdx];
+                            if (chosen) {
+                              handleSelectCustomerSuggestion(chosen);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowCustomerSuggestions(false);
+                          }
+                        }}
+                        placeholder="Escreva o nome ou NIF para pesquisar ou registar novo..."
+                        className="w-full px-3 py-2 pr-8 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      {isSearchingCustomers && (
+                        <Loader2 className="w-4 h-4 text-slate-400 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      )}
+                    </div>
+
+                    {showCustomerSuggestions && isCustomerSearchable && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                        {isSearchingCustomers && customerSuggestions.length === 0 && (
+                          <div className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            A pesquisar clientes em facturas anteriores...
+                          </div>
+                        )}
+
+                        {customerSuggestions.map((option, idx) => (
+                          <button
+                            key={option.nif}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSelectCustomerSuggestion(option)}
+                            className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-start justify-between gap-3 ${
+                              idx === highlightedCustomerIdx
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 dark:text-white truncate">
+                                {option.name}
+                              </p>
+                              {(option.address || option.city) && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {[option.address, option.city].filter(Boolean).join(' · ')}
+                                </p>
+                              )}
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200 block">
+                                {option.nif}
+                              </span>
+                              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
+                                {option.invoicesCount > 0
+                                  ? `${option.invoicesCount} doc${option.invoicesCount === 1 ? '' : 's'}`
+                                  : 'Catálogo'}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+
+                        {!isSearchingCustomers && customerSuggestions.length === 0 && (
+                          <div className="p-3 space-y-2">
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Nenhum cliente encontrado com &ldquo;{customerName.trim()}&rdquo;.
+                            </p>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={handleStartNewCustomerRegistration}
+                              className="w-full px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              Fazer novo registo (preencher NIF e morada)
+                            </button>
+                          </div>
+                        )}
+
+                        {!isSearchingCustomers && customerSuggestions.length > 0 && !hasExactCustomerNameMatch && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={handleStartNewCustomerRegistration}
+                            className="w-full text-left px-3 py-2 bg-slate-50/80 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                          >
+                            <UserPlus className="w-3.5 h-3.5 flex-shrink-0" />
+                            <span className="truncate">
+                              Novo registo: &ldquo;{customerName.trim()}&rdquo;
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1757,6 +2087,7 @@ export const InvoicingView: React.FC = () => {
                       NIF / BI (Angola) *
                     </label>
                     <input
+                      ref={customerNifInputRef}
                       type="text"
                       required
                       value={customerNif}
@@ -1784,6 +2115,20 @@ export const InvoicingView: React.FC = () => {
                     )}
                   </div>
                 </div>
+
+                {!isGenericCustomerInput(customerName, customerNif) && customerName.trim().length > 0 && (
+                  matchedExistingCustomer ? (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+                      Cliente existente ({matchedExistingCustomer.nif}) — dados preenchidos automaticamente.
+                    </p>
+                  ) : !isSearchingCustomers ? (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
+                      <UserPlus className="w-3.5 h-3.5 flex-shrink-0" />
+                      Novo registo de cliente: preencha o NIF e a morada — será guardado automaticamente ao emitir o documento.
+                    </p>
+                  ) : null
+                )}
 
                 <div>
                   <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
@@ -1969,54 +2314,168 @@ export const InvoicingView: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/50 dark:border-slate-700/50 text-xs">
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-600 dark:text-slate-400">
-                          <input
-                            type="checkbox"
-                            checked={line.isService}
-                            onChange={(e) =>
-                              setLines((prev) =>
-                                prev.map((l, i) =>
-                                  i === idx ? { ...l, isService: e.target.checked } : l
-                                )
-                              )
-                            }
-                            className="rounded text-emerald-600"
-                          />
-                          <span>
-                            {line.isService
-                              ? `Prestação de Serviços (sujeito a Retenção de ${defaultWithholdingRate.toString().replace('.', ',')}%)`
-                              : 'Marcar como Serviço (Sem dedução de stock)'}
-                          </span>
-                        </label>
+                      <div className="space-y-2 pt-1.5 border-t border-slate-200/50 dark:border-slate-700/50 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-600 dark:text-slate-400">
+                            <input
+                              type="checkbox"
+                              checked={line.isService}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setLines((prev) =>
+                                  prev.map((l, i) => {
+                                    if (i !== idx) return l;
+                                    const base = calcLineBase(l);
+                                    const nextServiceType =
+                                      l.serviceType && l.serviceType !== 'TB' ? l.serviceType : 'SG';
+                                    return {
+                                      ...l,
+                                      isService: checked,
+                                      serviceType: checked ? nextServiceType : 'TB',
+                                      subjectToWithholding:
+                                        checked && !EXEMPT_SERVICE_TYPES.has(nextServiceType) && base > 20000,
+                                      withholdingRate: l.withholdingRate || defaultWithholdingRate,
+                                    };
+                                  })
+                                );
+                              }}
+                              className="rounded text-emerald-600"
+                            />
+                            <span className="font-semibold">
+                              {line.isService
+                                ? 'Prestação de Serviços (Sem dedução de stock)'
+                                : 'Marcar como Serviço (Sem dedução de stock)'}
+                            </span>
+                          </label>
 
-                        {line.isService ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                            Serviço (Isento de Stock)
-                          </span>
-                        ) : (
-                          (() => {
-                            const avail = getStockByCode(line.productCode);
-                            if (avail <= 0) {
+                          {line.isService ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                              Serviço (Isento de Stock)
+                            </span>
+                          ) : (
+                            (() => {
+                              const avail = getStockByCode(line.productCode);
+                              if (avail <= 0) {
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
+                                    <AlertCircle className="w-3 h-3" /> Esgotado em armazém (0 un.)
+                                  </span>
+                                );
+                              }
+                              if (line.quantity > avail) {
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                    <AlertCircle className="w-3 h-3" /> Stock insuficiente (Disp: {avail} un.)
+                                  </span>
+                                );
+                              }
                               return (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
-                                  <AlertCircle className="w-3 h-3" /> Esgotado em armazém (0 un.)
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                                  <CheckCircle2 className="w-3 h-3" /> Em Stock ({avail} un.)
                                 </span>
                               );
-                            }
-                            if (line.quantity > avail) {
-                              return (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                                  <AlertCircle className="w-3 h-3" /> Stock insuficiente (Disp: {avail} un.)
+                            })()
+                          )}
+                        </div>
+
+                        {line.isService && (
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 rounded-lg bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/60">
+                            <div className="sm:col-span-5">
+                              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                                Tipo de Operação AGT (operationType)
+                              </label>
+                              <select
+                                value={line.serviceType}
+                                onChange={(e) => {
+                                  const nextType = e.target.value;
+                                  const isExempt = EXEMPT_SERVICE_TYPES.has(nextType);
+                                  setLines((prev) =>
+                                    prev.map((l, i) =>
+                                      i === idx
+                                        ? {
+                                            ...l,
+                                            serviceType: nextType,
+                                            subjectToWithholding: !isExempt && calcLineBase(l) > 20000,
+                                          }
+                                        : l
+                                    )
+                                  );
+                                }}
+                                className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold"
+                              >
+                                {SERVICE_TYPE_OPTIONS.map((opt) => (
+                                  <option key={opt.code} value={opt.code}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="sm:col-span-3 flex items-center pt-3 sm:pt-4">
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                <input
+                                  type="checkbox"
+                                  checked={line.subjectToWithholding}
+                                  onChange={(e) =>
+                                    setLines((prev) =>
+                                      prev.map((l, i) =>
+                                        i === idx
+                                          ? { ...l, subjectToWithholding: e.target.checked }
+                                          : l
+                                      )
+                                    )
+                                  }
+                                  className="rounded text-rose-600"
+                                />
+                                <span>Sujeito a Retenção</span>
+                              </label>
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                                Taxa (%)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                max="100"
+                                disabled={!line.subjectToWithholding}
+                                value={line.subjectToWithholding ? line.withholdingRate : 0}
+                                onChange={(e) =>
+                                  setLines((prev) =>
+                                    prev.map((l, i) =>
+                                      i === idx
+                                        ? { ...l, withholdingRate: parseFloat(e.target.value) || 0 }
+                                        : l
+                                    )
+                                  )
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono font-bold disabled:opacity-50"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2 text-right pt-2 sm:pt-4">
+                              {line.subjectToWithholding ? (
+                                <span className="font-mono font-bold text-[11px] text-rose-600 dark:text-rose-400">
+                                  - <KzAmount value={calcLineWithholding(line)} />
                                 </span>
-                              );
-                            }
-                            return (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                                <CheckCircle2 className="w-3 h-3" /> Em Stock ({avail} un.)
-                              </span>
-                            );
-                          })()
+                              ) : (
+                                <span className="text-[10px] font-semibold text-slate-400">
+                                  Isento (0 Kz)
+                                </span>
+                              )}
+                            </div>
+
+                            {line.subjectToWithholding && calcLineBase(line) <= 20000 && (
+                              <div className="sm:col-span-12 text-[10px] text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                                <AlertCircle className="w-3 h-3 shrink-0" />
+                                <span>
+                                  Nota CII (Art. 67.º n.º 13 c): serviços até Kz 20.000,00 estão excluídos de retenção na fonte.
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -2083,29 +2542,25 @@ export const InvoicingView: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                    {docType !== 'RC' && (
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={applyWithholding}
-                          onChange={(e) => setApplyWithholding(e.target.checked)}
-                          className="rounded text-emerald-600"
-                        />
-                        <span className="font-semibold text-slate-700 dark:text-slate-300">
-                          Aplicar Retenção na Fonte ({defaultWithholdingRate.toString().replace('.', ',')}%)
-                        </span>
-                      </label>
-                    )}
-                    {applyWithholding && docType !== 'RC' && (
-                      <div className="flex justify-between text-rose-600 font-semibold mt-1.5">
+                  {docType !== 'RC' && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                      <div className="flex justify-between font-semibold text-rose-600">
                         <span>
-                          Retenção ({defaultWithholdingRate.toString().replace('.', ',')}% s/ Serviços):
+                          Retenção na Fonte ({withheldLinesCount} linha{withheldLinesCount === 1 ? '' : 's'} de serviço):
                         </span>
-                        <span>- <KzAmount value={withholdingSubtotal} /></span>
+                        <span>
+                          {withholdingSubtotal > 0 ? (
+                            <>- <KzAmount value={withholdingSubtotal} /></>
+                          ) : (
+                            <KzAmount value={0} />
+                          )}
+                        </span>
                       </div>
-                    )}
-                  </div>
+                      <p className="text-[10px] text-slate-500">
+                        Calculada linha a linha nos serviços sujeitos (Art. 67.º CII).
+                      </p>
+                    </div>
+                  )}
 
                   <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center text-sm font-extrabold text-slate-900 dark:text-white">
                     <span>TOTAL A PAGAR:</span>
@@ -2194,30 +2649,53 @@ export const InvoicingView: React.FC = () => {
         </form>
       )}
 
-      {/* ABA 3: GESTÃO DE SÉRIES FISCAIS */}
+      {/* ABA 3: CONSULTA DE SÉRIES FISCAIS */}
       {activeTab === 'series' && (
         <div className="space-y-6 no-print">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <GlassCard className="lg:col-span-2 p-6">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                <Layers className="w-4 h-4 text-emerald-600" />
-                Séries Fiscais Ativas (Exercício 2026)
-              </h3>
+          <GlassCard className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-emerald-600" />
+                  Séries Fiscais Ativas
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  A criação e solicitação de novas séries fiscais (incluindo séries oficiais AGT) é gerida exclusivamente em{' '}
+                  <strong>Configurações → Séries Fiscais</strong>.
+                </p>
+              </div>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                >
+                  Gerir Séries em Configurações →
+                </button>
+              )}
+            </div>
 
-              <div className="overflow-x-auto max-h-[350px] overflow-y-auto rounded-xl border border-slate-200/80 dark:border-slate-800/80">
-                <table className="w-full text-left text-sm border-separate border-spacing-0">
-                  <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md">
-                    <tr className="text-xs font-bold uppercase text-slate-500">
-                      <th className="sticky top-0 py-2.5 px-3 bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Tipo Doc</th>
-                      <th className="sticky top-0 py-2.5 px-3 bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Código Série</th>
-                      <th className="sticky top-0 py-2.5 px-3 bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Ano Fiscal</th>
-                      <th className="sticky top-0 py-2.5 px-3 text-right bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Última Sequência</th>
-                      <th className="sticky top-0 py-2.5 px-3 text-center bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Estado</th>
+            <div className="overflow-x-auto max-h-[420px] overflow-y-auto rounded-xl border border-slate-200/80 dark:border-slate-800/80">
+              <table className="w-full text-left text-sm border-separate border-spacing-0">
+                <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md">
+                  <tr className="text-xs font-bold uppercase text-slate-500">
+                    <th className="sticky top-0 py-2.5 px-3 bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Tipo Doc</th>
+                    <th className="sticky top-0 py-2.5 px-3 bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Código Série</th>
+                    <th className="sticky top-0 py-2.5 px-3 bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Ano Fiscal</th>
+                    <th className="sticky top-0 py-2.5 px-3 text-right bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Última Sequência</th>
+                    <th className="sticky top-0 py-2.5 px-3 text-center bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {seriesList.filter((s) => s.documentType !== 'FP').length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 px-3 text-center text-xs text-slate-400">
+                        Nenhuma série fiscal ativa. Configure em Configurações → Séries Fiscais.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {seriesList.filter((s) => s.documentType !== 'FP').map((s) => (
-                      <tr key={s.id} className="hover:bg-slate-50/60">
+                  ) : (
+                    seriesList.filter((s) => s.documentType !== 'FP').map((s) => (
+                      <tr key={s.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                         <td className="py-3 px-3 font-bold text-emerald-700">{s.documentType}</td>
                         <td className="py-3 px-3 font-mono font-bold text-slate-900 dark:text-white">
                           {s.seriesCode}
@@ -2230,74 +2708,12 @@ export const InvoicingView: React.FC = () => {
                           <StatusBadge status="ok" label="Ativa / Emissão Aberta" />
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </GlassCard>
-
-            <GlassCard className="p-6 space-y-4">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Abrir Nova Série Fiscal
-              </h3>
-              <p className="text-xs text-slate-500">
-                Criação de série contínua com registo do primeiro hash e inicializador de sequência.
-              </p>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!activeTenant?.id) return;
-                  createSeriesMutation.mutate({
-                    tenantId: activeTenant.id,
-                    documentType: newSeriesType,
-                    seriesCode: newSeriesCode,
-                    fiscalYear: 2026,
-                  });
-                }}
-                className="space-y-3"
-              >
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Tipo de Documento
-                  </label>
-                  <select
-                    value={newSeriesType}
-                    onChange={(e) => setNewSeriesType(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 text-xs font-bold"
-                  >
-                    <option value="FT">FT — Fatura</option>
-                    <option value="FR">FR — Fatura-Recibo</option>
-                    <option value="RC">RC — Recibo</option>
-                    <option value="NC">NC — Nota de Crédito</option>
-                    <option value="ND">ND — Nota de Débito</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Código da Série
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newSeriesCode}
-                    onChange={(e) => setNewSeriesCode(e.target.value.toUpperCase())}
-                    placeholder="Ex: 2026B ou LOJA2"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 text-xs font-mono font-bold"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={createSeriesMutation.isPending}
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-xs"
-                >
-                  {createSeriesMutation.isPending ? 'A registar...' : 'Criar Série'}
-                </button>
-              </form>
-            </GlassCard>
-          </div>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </GlassCard>
         </div>
       )}
 
@@ -2469,6 +2885,14 @@ export const InvoicingView: React.FC = () => {
             </GlassCard>
           </div>
         </div>
+      )}
+
+      {activeTab === 'agt' && activeTenant?.id && (
+        <AgtElectronicInvoicingTab
+          tenantId={activeTenant.id}
+          onOpenSaft={() => setActiveTab('saft')}
+          onOpenSettings={onNavigate ? () => onNavigate('settings') : undefined}
+        />
       )}
 
       {/* MODAL OFICIAL A4 AGT */}
@@ -2731,22 +3155,16 @@ export const InvoicingView: React.FC = () => {
                 </form>
               )}
 
-              {['FT', 'FR', 'ND'].includes(selectedInvoice.documentType.toUpperCase()) &&
-                bankAccounts.length > 0 && (
+              {activeTenant?.bank_accounts && activeTenant.bank_accounts.length > 0 && (
                 <div className="border-t border-slate-200 pt-3 mb-3 text-[11px] text-slate-600">
                   <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400 mb-1">
                     Coordenadas Bancárias para Pagamento
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {bankAccounts.map((acc, idx) => (
+                    {activeTenant.bank_accounts.map((acc, idx) => (
                       <div key={idx} className="font-mono text-[11px] break-all">
-                        <span className="font-bold text-slate-700">Banco:</span> {acc.bank_name}<br />
-                        {acc.account_number?.trim() && (
-                          <>
-                            <span className="font-bold text-slate-700">N.º Conta:</span> {acc.account_number}<br />
-                          </>
-                        )}
-                        <span className="font-bold text-slate-700">IBAN:</span> {acc.iban} ({acc.currency || 'AOA'})
+                        <span className="font-bold text-slate-700">{acc.bank_name}:</span>{' '}
+                        {acc.iban} ({acc.currency || 'AOA'})
                       </div>
                     ))}
                   </div>
@@ -3426,6 +3844,7 @@ export const InvoicingView: React.FC = () => {
                     Resumo de Incidência de IVA
                   </span>
                   <div className="rounded-lg border border-slate-200 overflow-hidden">
+                    <div className="overflow-x-auto">
                     <table className="w-full text-[11px] text-left">
                       <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                         <tr>
@@ -3466,6 +3885,7 @@ export const InvoicingView: React.FC = () => {
                         })()}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 </div>
 
@@ -3494,21 +3914,16 @@ export const InvoicingView: React.FC = () => {
               </div>
 
               {/* Coordenadas Bancárias */}
-              {bankAccounts.length > 0 && (
+              {activeTenant?.bank_accounts && activeTenant.bank_accounts.length > 0 && (
                 <div className="border-t border-slate-200 pt-3 mb-4 text-[11px] text-slate-600">
                   <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400 mb-1">
                     Coordenadas Bancárias para Pagamento / Adjudicação
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {bankAccounts.map((acc, idx) => (
+                    {activeTenant.bank_accounts.map((acc, idx) => (
                       <div key={idx} className="font-mono text-[11px] break-all bg-slate-50 p-1.5 rounded border border-slate-100">
-                        <span className="font-bold text-slate-700">Banco:</span> {acc.bank_name}<br />
-                        {acc.account_number?.trim() && (
-                          <>
-                            <span className="font-bold text-slate-700">N.º Conta:</span> {acc.account_number}<br />
-                          </>
-                        )}
-                        <span className="font-bold text-slate-700">IBAN:</span> {acc.iban} ({acc.currency || 'AOA'})
+                        <span className="font-bold text-slate-700">{acc.bank_name}:</span>{' '}
+                        {acc.iban} ({acc.currency || 'AOA'})
                       </div>
                     ))}
                   </div>

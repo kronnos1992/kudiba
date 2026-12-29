@@ -4,7 +4,7 @@ import { toast } from './toastStore';
 
 interface AuthActions {
   setSession: (response: LoginResponse) => void;
-  updateTokens: (accessToken: string, refreshToken: string, expiresIn?: number) => void;
+  updateTokens: (accessToken: string, refreshToken?: string | null, expiresIn?: number) => void;
   updateActiveTenantSettings: (updates: Partial<Tenant>) => void;
   setUser: (user: User) => void;
   logout: (reason?: LogoutReason) => void;
@@ -13,7 +13,7 @@ interface AuthActions {
 
 const STORAGE_KEYS = {
   ACCESS_TOKEN: 'kudiba_access_token',
-  REFRESH_TOKEN: 'kudiba_refresh_token',
+  LEGACY_REFRESH_TOKEN: 'kudiba_refresh_token',
   USER: 'kudiba_user',
   ACTIVE_TENANT: 'kudiba_active_tenant',
   ACTIVE_BRANCH: 'kudiba_active_branch',
@@ -53,8 +53,12 @@ const resolveSessionExpiresAt = (accessToken: string | null, expiresIn?: number)
 };
 
 const getInitialState = (): AuthState => {
-  const accessToken = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
-  const refreshToken = localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN);
+  localStorage.removeItem(STORAGE_KEYS.LEGACY_REFRESH_TOKEN);
+  const accessToken = sessionStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) || localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+  if (localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN)) {
+    sessionStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN)!);
+    localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+  }
   const userJson = localStorage.getItem(STORAGE_KEYS.USER);
   const tenantJson = localStorage.getItem(STORAGE_KEYS.ACTIVE_TENANT);
   const branchJson = localStorage.getItem(STORAGE_KEYS.ACTIVE_BRANCH);
@@ -84,7 +88,7 @@ const getInitialState = (): AuthState => {
 
   return {
     accessToken,
-    refreshToken,
+    refreshToken: null,
     user,
     activeTenant,
     activeBranch: branchJson ? JSON.parse(branchJson) : null,
@@ -146,8 +150,9 @@ export const useAuthStore = create<AuthState & AuthActions>((set) => ({
 
     const sessionExpiresAt = resolveSessionExpiresAt(res.access_token, res.expires_in);
 
-    localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, res.access_token);
-    localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, res.refresh_token);
+    sessionStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, res.access_token);
+    localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+    localStorage.removeItem(STORAGE_KEYS.LEGACY_REFRESH_TOKEN);
     localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(normalizedUser));
     localStorage.setItem(STORAGE_KEYS.TENANTS, JSON.stringify(tenants));
     if (sessionExpiresAt) {
@@ -165,7 +170,7 @@ export const useAuthStore = create<AuthState & AuthActions>((set) => ({
 
     set({
       accessToken: res.access_token,
-      refreshToken: res.refresh_token,
+      refreshToken: null,
       user: normalizedUser,
       tenants,
       activeTenant,
@@ -176,16 +181,17 @@ export const useAuthStore = create<AuthState & AuthActions>((set) => ({
     });
   },
 
-  updateTokens: (accessToken, refreshToken, expiresIn) => {
+  updateTokens: (accessToken, _refreshToken, expiresIn) => {
     const sessionExpiresAt = resolveSessionExpiresAt(accessToken, expiresIn);
-    localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
-    localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
+    sessionStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
+    localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+    localStorage.removeItem(STORAGE_KEYS.LEGACY_REFRESH_TOKEN);
     if (sessionExpiresAt) {
       localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES_AT, String(sessionExpiresAt));
     } else {
       localStorage.removeItem(STORAGE_KEYS.SESSION_EXPIRES_AT);
     }
-    set({ accessToken, refreshToken, sessionExpiresAt });
+    set({ accessToken, refreshToken: null, sessionExpiresAt });
   },
 
   updateActiveTenantSettings: (updates) => {
@@ -223,8 +229,9 @@ export const useAuthStore = create<AuthState & AuthActions>((set) => ({
   },
 
   logout: (reason) => {
+    sessionStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
-    localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
+    localStorage.removeItem(STORAGE_KEYS.LEGACY_REFRESH_TOKEN);
     localStorage.removeItem(STORAGE_KEYS.USER);
     localStorage.removeItem(STORAGE_KEYS.ACTIVE_TENANT);
     localStorage.removeItem(STORAGE_KEYS.ACTIVE_BRANCH);

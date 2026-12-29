@@ -136,6 +136,7 @@ class UserSummaryDto:
     email: str
     full_name: str
     is_superadmin: bool
+    mfa_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,6 +156,8 @@ class AuthenticateUserCommand:
     ip_address: Optional[str] = None
     user_agent: Optional[str] = None
     target_tenant_id: Optional[uuid.UUID] = None
+    totp_code: Optional[str] = None
+    recovery_code: Optional[str] = None
 
 
 @dataclass(frozen=True)

@@ -125,7 +125,14 @@ impl CancelInvoiceWithCreditNoteUseCase {
                     },
                     tax_rate: l.tax_rate,
                     tax_exemption_code: l.tax_exemption_code.clone(),
-                    is_service: None,
+                    is_service: Some(l.is_service),
+                    service_type: l.service_type.clone(),
+                    subject_to_withholding: Some(l.subject_to_withholding),
+                    withholding_rate: if l.subject_to_withholding {
+                        Some(l.withholding_rate)
+                    } else {
+                        None
+                    },
                 })
                 .collect(),
         };
@@ -291,6 +298,9 @@ mod tests {
                 tax_rate: Decimal::from(14),
                 tax_exemption_code: None,
                 is_service: None,
+                service_type: None,
+                subject_to_withholding: None,
+                withholding_rate: None,
             }],
             is_contingency: true,
             key_version: "1".into(),

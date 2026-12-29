@@ -12,7 +12,8 @@ pub async fn access_log_middleware(req: Request, next: Next) -> Response {
     crate::metrics::request_started();
     let method = req.method().clone();
     let uri = req.uri().clone();
-    let path = uri.path().to_string();
+    let raw_path = uri.path().to_string();
+    let path = redact_sensitive_path(&raw_path);
 
     let client_ip = req
         .extensions()
@@ -47,7 +48,7 @@ pub async fn access_log_middleware(req: Request, next: Next) -> Response {
         .unwrap_or("anonymous")
         .to_string();
 
-    let use_case = classify_use_case(method.as_str(), &path);
+    let use_case = classify_use_case(method.as_str(), &raw_path);
 
     let response = next.run(req).await;
     let elapsed_duration = start.elapsed();
@@ -196,5 +197,63 @@ fn classify_use_case(method: &str, path: &str) -> &'static str {
         "PUT" | "PATCH" => "SISTEMA_ATUALIZACAO_REGISTO",
         "DELETE" => "SISTEMA_REMOCAO_REGISTO",
         _ => "SISTEMA_CONSULTA",
+    }
+}
+
+pub fn redact_sensitive_path(path: &str) -> String {
+    let segments: Vec<String> = path
+        .split('/')
+        .map(|segment| {
+            if segment.contains('@')
+                || (segment.len() >= 24 && segment.starts_with("eyJ"))
+                || is_angolan_iban(segment)
+                || is_angolan_bi(segment)
+            {
+                "[REDACTED]".to_string()
+            } else {
+                segment.to_string()
+            }
+        })
+        .collect();
+    segments.join("/")
+}
+
+fn is_angolan_iban(segment: &str) -> bool {
+    let cleaned = segment.trim();
+    cleaned.len() == 25
+        && cleaned.starts_with("AO06")
+        && cleaned[4..].bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_angolan_bi(segment: &str) -> bool {
+    let bytes = segment.as_bytes();
+    bytes.len() == 14
+        && bytes[..9].iter().all(|b| b.is_ascii_digit())
+        && bytes[9..11].iter().all(|b| b.is_ascii_alphabetic())
+        && bytes[11..14].iter().all(|b| b.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact_sensitive_path;
+
+    #[test]
+    fn redacts_email_bi_iban_and_jwt_segments_from_audit_paths() {
+        assert_eq!(
+            redact_sensitive_path("/api/v1/users/joao@empresa.ao/profile"),
+            "/api/v1/users/[REDACTED]/profile"
+        );
+        assert_eq!(
+            redact_sensitive_path("/api/v1/payroll/005412345LA042/payslip"),
+            "/api/v1/payroll/[REDACTED]/payslip"
+        );
+        assert_eq!(
+            redact_sensitive_path("/api/v1/treasury/AO06000600000123456789012/balance"),
+            "/api/v1/treasury/[REDACTED]/balance"
+        );
+        assert_eq!(
+            redact_sensitive_path("/api/v1/invoices/550e8400-e29b-41d4-a716-446655440000"),
+            "/api/v1/invoices/550e8400-e29b-41d4-a716-446655440000"
+        );
     }
 }

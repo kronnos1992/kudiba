@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::application::commands::{
     CloseFiscalYearHandler, CostCenterService, CreateAccountHandler, CreateJournalHandler,
-    OpenFiscalYearHandler, PostManualEntryHandler, ProcessInvoiceIssuedCommand,
+    FixedAssetService, OpenFiscalYearHandler, PostManualEntryHandler, ProcessInvoiceIssuedCommand,
     ProcessPayrollPeriodClosedCommand, ProcessStockDispatchCommand, ProcessTreasuryReceiptCommand,
     RevalueCurrencyBalancesHandler, ReverseEntryHandler, SeedStandardPgcHandler,
     UpdateEntryHandler,
@@ -30,6 +30,7 @@ pub struct AppState {
     pub update_entry: Arc<UpdateEntryHandler>,
     pub revalue_currency: Arc<RevalueCurrencyBalancesHandler>,
     pub cost_centers: Arc<CostCenterService>,
+    pub fixed_assets: Arc<FixedAssetService>,
     pub queries: Arc<AccountingQueries>,
     pub event_consumer: Arc<AccountingEventConsumer>,
 }
@@ -41,6 +42,12 @@ impl AppState {
         let journal_repo = Arc::new(PostgresJournalRepository::new(pool.clone()));
         let entry_repo = Arc::new(PostgresJournalEntryRepository::new(pool.clone()));
         let cost_centers = Arc::new(CostCenterService::new(pool.clone()));
+        let fixed_assets = Arc::new(FixedAssetService::new(
+            pool.clone(),
+            year_repo.clone(),
+            journal_repo.clone(),
+            entry_repo.clone(),
+        ));
 
         let create_account = Arc::new(CreateAccountHandler::new(account_repo.clone()));
         let seed_standard_pgc = Arc::new(SeedStandardPgcHandler::with_journals(
@@ -134,6 +141,7 @@ impl AppState {
             update_entry,
             revalue_currency,
             cost_centers,
+            fixed_assets,
             queries,
             event_consumer,
         }

@@ -40,6 +40,7 @@ async-trait = "0.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 dotenvy = "0.15"
+kudiba-gateway-signature = { path = "../../gateway_signature" }
 lapin = { version = "4.12", default-features = false, features = ["tokio"] }
 futures-util = "0.3"
 
