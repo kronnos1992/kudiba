@@ -8,9 +8,10 @@ use reqwest::Client;
 use std::net::SocketAddr;
 use uuid::Uuid;
 
+use crate::config::{resolve_client_ip, TrustedProxyCidr};
 use crate::errors::ProblemDetail;
 use crate::server::AppState;
-use kudiba_gateway_signature::compute_signature;
+use kudiba_gateway_signature::compute_signature_with_headers;
 
 /// Handler de Reverse Proxy para o Core API Server
 ///
@@ -41,6 +42,7 @@ pub async fn forward_to_core(State(state): State<AppState>, req: Request) -> Res
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -54,6 +56,7 @@ pub async fn forward_to_auth(State(state): State<AppState>, req: Request) -> Res
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -68,6 +71,7 @@ pub async fn forward_to_auth_openapi(State(state): State<AppState>, req: Request
         state.config.max_body_bytes,
         Some("/api-docs/openapi.json"),
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -81,6 +85,7 @@ pub async fn forward_to_fiscal(State(state): State<AppState>, req: Request) -> R
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -93,6 +98,7 @@ pub async fn forward_to_inventory(State(state): State<AppState>, req: Request) -
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -105,6 +111,7 @@ pub async fn forward_to_treasury(State(state): State<AppState>, req: Request) ->
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -117,6 +124,7 @@ pub async fn forward_to_accounting(State(state): State<AppState>, req: Request) 
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -129,6 +137,7 @@ pub async fn forward_to_payroll(State(state): State<AppState>, req: Request) -> 
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -141,6 +150,7 @@ pub async fn forward_to_integrations(State(state): State<AppState>, req: Request
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -154,6 +164,7 @@ pub async fn forward_to_backoffice(State(state): State<AppState>, req: Request) 
         state.config.max_body_bytes,
         None,
         &state.config.internal_gateway_secret,
+        &state.config.trusted_proxies,
     )
     .await
 }
@@ -205,11 +216,13 @@ async fn forward_request(
     max_body_bytes: usize,
     path_override: Option<&str>,
     internal_secret: &str,
+    trusted_proxies: &[TrustedProxyCidr],
 ) -> Response {
-    let client_ip = req
+    let peer_ip = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(address)| address.ip().to_string());
+        .map(|ConnectInfo(address)| address.ip());
+    let client_ip = resolve_client_ip(req.headers(), peer_ip, trusted_proxies);
     let (parts, body) = req.into_parts();
     let instance_path = parts
         .uri
@@ -248,9 +261,11 @@ async fn forward_request(
     for (k, v) in &parts.headers {
         if k != "x-gateway-signature"
             && k != "x-gateway-timestamp"
+            && k != "x-gateway-origin"
             && k != "host"
             && k != "content-length"
             && k != "x-forwarded-for"
+            && k != "x-real-ip"
             && k != "traceparent"
             && k != "x-correlation-id"
         {
@@ -260,6 +275,7 @@ async fn forward_request(
     if let Some(client_ip) = client_ip {
         builder = builder.header("X-Forwarded-For", client_ip);
     }
+    builder = builder.header("X-Gateway-Origin", "perimeter");
 
     let correlation_id = ensure_correlation_id(&parts.headers);
     builder = builder.header("X-Correlation-ID", correlation_id.clone());
@@ -281,13 +297,14 @@ async fn forward_request(
         Some(override_path) => override_path.split_once('?').unwrap_or((override_path, "")),
         None => (parts.uri.path(), parts.uri.query().unwrap_or("")),
     };
-    let signature = compute_signature(
+    let signature = compute_signature_with_headers(
         internal_secret,
         &timestamp,
         method.as_str(),
         upstream_path,
         upstream_query,
         &body_bytes,
+        &parts.headers,
     );
 
     builder = builder
@@ -358,7 +375,7 @@ mod tests {
     use crate::middleware::{is_gateway_owned_header, sanitize_gateway_headers};
     use axum::{body::Body, extract::Request, routing::post, Json, Router};
     use hyper::{HeaderMap, StatusCode};
-    use kudiba_gateway_signature::{compute_signature, verify_signature};
+    use kudiba_gateway_signature::verify_signature;
     use reqwest::Client;
     use serde_json::{json, Value};
     use tokio::net::TcpListener;
@@ -438,6 +455,7 @@ mod tests {
             1024,
             None,
             secret,
+            &[],
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -451,6 +469,7 @@ mod tests {
         assert_ne!(echoed["signature"], "forged-signature");
 
         let mut upstream_headers = HeaderMap::new();
+        upstream_headers.insert("x-resolved-tenant-id", "generated-tenant".parse().unwrap());
         upstream_headers.insert(
             "x-gateway-timestamp",
             echoed["timestamp"].as_str().unwrap().parse().unwrap(),
@@ -460,6 +479,9 @@ mod tests {
             echoed["signature"].as_str().unwrap().parse().unwrap(),
         );
         assert!(verify_signature(&upstream_headers, secret, "POST", "/forward", "", body).is_ok());
+
+        upstream_headers.insert("x-resolved-tenant-id", "other-tenant".parse().unwrap());
+        assert!(verify_signature(&upstream_headers, secret, "POST", "/forward", "", body).is_err());
     }
 
     #[tokio::test]
@@ -497,6 +519,7 @@ mod tests {
             1024,
             Some("/rewritten"),
             secret,
+            &[],
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -523,7 +546,9 @@ mod tests {
         let secret = "test-gateway-secret";
         let timestamp = chrono::Utc::now().timestamp().to_string();
         let body = br#"{"amount":"1"}"#;
-        let signature = compute_signature(secret, &timestamp, "POST", "/forward", "limit=1", body);
+        let signature = kudiba_gateway_signature::compute_signature(
+            secret, &timestamp, "POST", "/forward", "limit=1", body,
+        );
         let mut headers = HeaderMap::new();
         headers.insert("x-gateway-timestamp", timestamp.parse().unwrap());
         headers.insert("x-gateway-signature", signature.parse().unwrap());

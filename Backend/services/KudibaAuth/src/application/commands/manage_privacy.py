@@ -98,12 +98,19 @@ class ManagePrivacyUseCase:
             belongs_to_tenant = any(m.tenant_id == tenant_id for m in memberships)
             if not belongs_to_tenant:
                 raise AuthorizationError("O utilizador alvo não pertence à organização activa.")
+            other_active_tenants = [
+                m for m in memberships if m.tenant_id != tenant_id and m.is_active
+            ]
+            if other_active_tenants:
+                raise ConflictError(
+                    "O utilizador pertence a outras organizações activas e não pode ser anonimizado globalmente por este tenant; remova apenas a associação local."
+                )
 
             short_id = str(target_user_id).split("-")[0]
             anonymized_email = f"anon-{short_id}@anonymized.kudiba.local"
             anonymized_name = f"Titular Anonimizado ({short_id})"
 
-            await self.refresh_token_repo.revoke_all_for_user(target_user_id)
+            await self.refresh_token_repo.revoke_user_tokens(target_user_id)
             await self.user_repo.anonymize_user(
                 user_id=target_user_id,
                 anonymized_email=anonymized_email,

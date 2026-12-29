@@ -279,6 +279,7 @@ impl AppState {
                     config.treasury_service_url.clone(),
                     config.inventory_service_url.clone(),
                     config.internal_gateway_secret.clone(),
+                    config.internal_s2s_secret.clone(),
                     std::time::Duration::from_millis(config.outbox_poll_interval_ms),
                     config.outbox_batch_size,
                 ),

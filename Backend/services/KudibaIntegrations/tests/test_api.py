@@ -59,8 +59,8 @@ def client():
     return httpx.AsyncClient(transport=transport, base_url="http://test")
 
 
-def headers():
-    return {"X-Resolved-Tenant-ID": TENANT}
+def headers(roles: str = "ADMIN"):
+    return {"X-Resolved-Tenant-ID": TENANT, "X-Resolved-Roles": roles}
 
 
 @pytest.mark.asyncio
@@ -265,3 +265,65 @@ async def test_validation_error_shape(client):
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"
     assert "validation_errors" in response.json()
+
+
+@pytest.mark.asyncio
+async def test_rbac_blocks_low_privilege_role_on_integrations(client):
+    async with client as http:
+        resp_get = await http.get(
+            "/api/v1/integrations/endpoints", headers=headers("OPERADOR_CAIXA")
+        )
+        assert resp_get.status_code == 403
+
+        resp_auditor_write = await http.post(
+            "/api/v1/integrations/endpoints",
+            json={"name": "Teste", "system_type": "ATTENDANCE", "connector_type": "WEBHOOK"},
+            headers=headers("AUDITOR"),
+        )
+        assert resp_auditor_write.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_ssrf_private_and_metadata_urls_are_rejected(client):
+    async with client as http:
+        for bad_url in (
+            "http://169.254.169.254/latest/meta-data/",
+            "https://127.0.0.1:8082/health",
+            "https://10.0.0.5/internal",
+            "https://localhost/admin",
+            "http://example.com/api",
+        ):
+            resp = await http.post(
+                "/api/v1/integrations/endpoints",
+                json={
+                    "name": "SSRF Test",
+                    "system_type": "GENERIC",
+                    "connector_type": "REST_PULL",
+                    "source_url": bad_url,
+                },
+                headers=headers(),
+            )
+            assert resp.status_code == 422, f"Esperado 422 para {bad_url}, obtido {resp.status_code}"
+
+
+@pytest.mark.asyncio
+async def test_disallowed_routing_key_is_rejected(client):
+    async with client as http:
+        created = await http.post(
+            "/api/v1/integrations/endpoints",
+            json={"name": "Webhook", "system_type": "ATTENDANCE", "connector_type": "WEBHOOK"},
+            headers=headers(),
+        )
+        ep_id = created.json()["id"]
+        resp = await http.post(
+            f"/api/v1/integrations/endpoints/{ep_id}/mappings",
+            json={
+                "name": "Forjado",
+                "entity_type": "INVOICE",
+                "target_event_type": "invoice.issued",
+                "target_routing_key": "fiscal.invoice.issued",
+                "field_mappings": [{"target": "id", "source": "id"}],
+            },
+            headers=headers(),
+        )
+        assert resp.status_code == 422

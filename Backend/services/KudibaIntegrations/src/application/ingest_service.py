@@ -71,7 +71,10 @@ class IngestService:
                     continue
 
                 envelope = self._build_envelope(endpoint, mapping, body)
-                await self.publisher.publish(mapping.target_routing_key, envelope)
+                from src.infrastructure.security.url_validator import validate_routing_key
+
+                safe_key = validate_routing_key(mapping.target_routing_key)
+                await self.publisher.publish(safe_key, envelope)
 
                 if dedup:
                     await self.repository.mark_ingested(

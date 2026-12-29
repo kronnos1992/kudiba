@@ -87,8 +87,9 @@ class UpdateUserRolesUseCase:
             )
 
     async def _assignable_roles(self, tenant_id) -> set:
+        restricted = {"SUPER_ADMIN", "SYSADMIN"}
         if self.role_repo is not None:
-            return {r.upper() for r in await self.role_repo.list_role_ids(tenant_id)} - {"SUPER_ADMIN"}
+            return {r.upper() for r in await self.role_repo.list_role_ids(tenant_id)} - restricted
         from src.domain.value_objects.role_type import RoleType
 
-        return {role.value for role in RoleType if role is not RoleType.SUPER_ADMIN}
+        return {role.value for role in RoleType if role.value not in restricted}

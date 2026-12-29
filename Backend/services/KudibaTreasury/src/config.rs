@@ -52,6 +52,7 @@ pub struct Config {
     pub rabbitmq_url: String,
     pub environment: String,
     pub internal_gateway_secret: String,
+    pub internal_s2s_secret: String,
     pub enforce_gateway_signature: bool,
 }
 
@@ -84,15 +85,23 @@ impl Config {
             "kudiba_internal_gateway_secret_development_key_change_in_production_2026";
         let internal_gateway_secret = env::var("INTERNAL_GATEWAY_SECRET")
             .unwrap_or_else(|_| DEVELOPMENT_INTERNAL_GATEWAY_SECRET.to_string());
+        let internal_s2s_secret = env::var("INTERNAL_S2S_SECRET")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| internal_gateway_secret.clone());
 
         let enforce_gateway_signature = env::var("ENFORCE_GATEWAY_SIGNATURE")
             .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
+            .unwrap_or(is_production);
+        if is_production && !enforce_gateway_signature {
+            panic!("ENFORCE_GATEWAY_SIGNATURE cannot be disabled in production.");
+        }
         if (enforce_gateway_signature || is_production)
             && (internal_gateway_secret == DEVELOPMENT_INTERNAL_GATEWAY_SECRET
-                || internal_gateway_secret.len() < 32)
+                || internal_gateway_secret.len() < 32
+                || internal_s2s_secret.len() < 32)
         {
-            panic!("INTERNAL_GATEWAY_SECRET must be an explicit, non-default secret when signature enforcement is on or in production.");
+            panic!("INTERNAL_GATEWAY_SECRET and INTERNAL_S2S_SECRET must be explicit, non-default secrets of at least 32 bytes when signature enforcement is on or in production.");
         }
 
         Self {
@@ -102,6 +111,7 @@ impl Config {
             rabbitmq_url,
             environment,
             internal_gateway_secret,
+            internal_s2s_secret,
             enforce_gateway_signature,
         }
     }

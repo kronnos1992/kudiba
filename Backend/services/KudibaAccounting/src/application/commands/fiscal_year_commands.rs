@@ -74,6 +74,13 @@ impl CloseFiscalYearHandler {
                 DomainError::NotFound(format!("Exercício fiscal '{}' não encontrado", year_code))
             })?;
 
+        if year.status != crate::domain::value_objects::FiscalYearStatus::Open {
+            return Err(DomainError::InvalidFiscalYear(format!(
+                "O exercício fiscal '{}' já se encontra fechado",
+                year_code
+            )));
+        }
+
         let closing_journal = match self.journal_repo.find_by_code(tenant_id, "FECHO").await? {
             Some(j) => j,
             None => {

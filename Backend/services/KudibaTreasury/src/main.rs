@@ -424,6 +424,28 @@ async fn ensure_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         CREATE UNIQUE INDEX IF NOT EXISTS uq_invoice_payables_tenant_source_ref
             ON kudiba_treasury.invoice_payables(tenant_id, source_document_ref)
             WHERE source_document_ref IS NOT NULL;
+
+        DO $$
+        DECLARE
+            rec record;
+        BEGIN
+            FOR rec IN
+                SELECT c.table_schema, c.table_name
+                FROM information_schema.columns c
+                JOIN pg_tables t
+                  ON t.schemaname = c.table_schema AND t.tablename = c.table_name
+                WHERE c.table_schema IN ('kudiba_treasury', 'kudiba_audit')
+                  AND c.column_name = 'tenant_id'
+            LOOP
+                EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', rec.table_schema, rec.table_name);
+                EXECUTE format('ALTER TABLE %I.%I FORCE ROW LEVEL SECURITY', rec.table_schema, rec.table_name);
+                EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON %I.%I', rec.table_schema, rec.table_name);
+                EXECUTE format(
+                    'CREATE POLICY tenant_isolation_policy ON %I.%I FOR ALL USING (tenant_id = get_current_tenant_id()) WITH CHECK (tenant_id = get_current_tenant_id())',
+                    rec.table_schema, rec.table_name
+                );
+            END LOOP;
+        END $$;
         "#
     )
     .execute(pool)

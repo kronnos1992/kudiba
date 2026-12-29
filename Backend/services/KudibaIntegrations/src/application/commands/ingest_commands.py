@@ -1,3 +1,4 @@
+import hmac
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 from uuid import UUID
@@ -35,7 +36,9 @@ class IngestWebhookUseCase:
         if endpoint.webhook_secret:
             header_name = (endpoint.webhook_header_name or "X-Webhook-Secret").lower()
             provided_secret = (headers or {}).get(header_name)
-            if not provided_secret or provided_secret != endpoint.webhook_secret:
+            if not provided_secret or not hmac.compare_digest(
+                str(provided_secret), str(endpoint.webhook_secret)
+            ):
                 raise ValidationError(
                     f"Segredo do webhook inválido ou ausente (cabeçalho '{header_name}')."
                 )

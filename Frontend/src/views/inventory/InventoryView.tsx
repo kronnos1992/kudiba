@@ -33,6 +33,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { SortableHeader } from '../../components/common/SortableHeader';
 import { useTableSort } from '../../hooks/useTableSort';
 import { toast } from '../../stores/toastStore';
+import { escapeHtml, sanitizeImageDataUrl } from '../../utils/corporateReportExporter';
 import { validateTaxId, validateAngolanIBAN } from '../../utils/validators';
 import {
   inventoryApi,
@@ -779,12 +780,14 @@ export const InventoryView: React.FC = () => {
 
   const printQrLabel = () => {
     if (!qrDataUrl || !qrModalProduct) return;
+    const safeQrUrl = sanitizeImageDataUrl(qrDataUrl);
+    if (!safeQrUrl) return;
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     printWindow.document.write(`
       <html>
         <head>
-          <title>Etiqueta - ${qrModalProduct.name}</title>
+          <title>Etiqueta - ${escapeHtml(qrModalProduct.name)}</title>
           <style>
             body { font-family: monospace, sans-serif; text-align: center; padding: 20px; }
             .label { border: 1px dashed #000; padding: 16px; width: 260px; margin: 0 auto; }
@@ -796,20 +799,22 @@ export const InventoryView: React.FC = () => {
         </head>
         <body>
           <div class="label">
-            <h2>${qrModalProduct.name}</h2>
-            <p>SKU: <strong>${qrModalProduct.code}</strong></p>
-            <p>Ref: <strong>${qrModalProduct.ref_id || `REF-${qrModalProduct.code}`}</strong></p>
-            ${qrModalProduct.barcode ? `<p>EAN: ${qrModalProduct.barcode}</p>` : ''}
-            <img src="${qrDataUrl}" />
-            <div class="price">${Number(qrModalProduct.sale_price).toLocaleString('pt-AO', { style: 'currency', currency: 'AOA' })}</div>
+            <h2>${escapeHtml(qrModalProduct.name)}</h2>
+            <p>SKU: <strong>${escapeHtml(qrModalProduct.code)}</strong></p>
+            <p>Ref: <strong>${escapeHtml(qrModalProduct.ref_id || `REF-${qrModalProduct.code}`)}</strong></p>
+            ${qrModalProduct.barcode ? `<p>EAN: ${escapeHtml(qrModalProduct.barcode)}</p>` : ''}
+            <img src="${safeQrUrl}" />
+            <div class="price">${escapeHtml(Number(qrModalProduct.sale_price).toLocaleString('pt-AO', { style: 'currency', currency: 'AOA' }))}</div>
           </div>
-          <script>
-            window.onload = function() { window.print(); window.close(); }
-          </script>
         </body>
       </html>
     `);
     printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 300);
   };
 
   // Filtragem de artigos

@@ -1,5 +1,5 @@
 import { useAuthStore } from '../../stores/authStore';
-import { escapeHtml } from '../../utils/corporateReportExporter';
+import { escapeHtml, sanitizeImageDataUrl } from '../../utils/corporateReportExporter';
 import { CashFlowData } from './CashFlowStatement';
 import { FinancialNotesData } from './FinancialNotesStatement';
 
@@ -1058,9 +1058,10 @@ export const exportFinancialStatementPdf = (
     .map((w) => w[0]?.toUpperCase() || '')
     .join('');
 
-  const logoHtml = meta.logoDataUrl
-    ? `<img src="${meta.logoDataUrl}" alt="Logotipo ${meta.companyName}" style="max-height:28px; max-width:85px; object-fit:contain; margin-bottom:2px;" />`
-    : `<div style="width:24px; height:24px; border-radius:4px; background:linear-gradient(135deg,#0f172a 0%,#047857 100%); color:#ffffff; display:flex; align-items:center; justify-content:center; font-size:8.5pt; font-weight:900; margin-bottom:2px;">${initials || 'KD'}</div>`;
+  const safeLogoUrl = sanitizeImageDataUrl(meta.logoDataUrl);
+  const logoHtml = safeLogoUrl
+    ? `<img src="${safeLogoUrl}" alt="Logotipo ${escapeHtml(meta.companyName)}" style="max-height:28px; max-width:85px; object-fit:contain; margin-bottom:2px;" />`
+    : `<div style="width:24px; height:24px; border-radius:4px; background:linear-gradient(135deg,#0f172a 0%,#047857 100%); color:#ffffff; display:flex; align-items:center; justify-content:center; font-size:8.5pt; font-weight:900; margin-bottom:2px;">${escapeHtml(initials || 'KD')}</div>`;
 
   const renderTableRows = (rows: StatementRow[]) =>
     rows
@@ -1068,36 +1069,36 @@ export const exportFinancialStatementPdf = (
         if (r.isSection) {
           return `
             <tr class="section-row">
-              <td colspan="5">${r.code ? `<span class="code-badge">${r.code}</span> ` : ''}${r.label}</td>
+              <td colspan="5">${r.code ? `<span class="code-badge">${escapeHtml(r.code)}</span> ` : ''}${escapeHtml(r.label)}</td>
             </tr>`;
         }
         if (r.isTotal) {
           return `
             <tr class="total-row">
-              <td class="font-mono text-center">${r.code}</td>
-              <td>${r.label}</td>
-              <td class="text-center">${r.note}</td>
+              <td class="font-mono text-center">${escapeHtml(r.code)}</td>
+              <td>${escapeHtml(r.label)}</td>
+              <td class="text-center">${escapeHtml(r.note)}</td>
               <td class="text-right font-mono">${fmtKz(r.amount)}</td>
-              <td class="text-right font-mono">${r.pct}</td>
+              <td class="text-right font-mono">${escapeHtml(r.pct)}</td>
             </tr>`;
         }
         if (r.isSubtotal) {
           return `
             <tr class="subtotal-row">
-              <td class="font-mono text-center">${r.code}</td>
-              <td>${r.label}</td>
-              <td class="text-center text-muted">${r.note}</td>
+              <td class="font-mono text-center">${escapeHtml(r.code)}</td>
+              <td>${escapeHtml(r.label)}</td>
+              <td class="text-center text-muted">${escapeHtml(r.note)}</td>
               <td class="text-right font-mono ${r.amount < 0 ? 'text-danger' : ''}">${fmtKz(r.amount)}</td>
-              <td class="text-right font-mono">${r.pct}</td>
+              <td class="text-right font-mono">${escapeHtml(r.pct)}</td>
             </tr>`;
         }
         return `
           <tr class="item-row">
-            <td class="font-mono text-center text-muted">${r.code}</td>
-            <td>${r.label}</td>
-            <td class="text-center text-muted">${r.note}</td>
+            <td class="font-mono text-center text-muted">${escapeHtml(r.code)}</td>
+            <td>${escapeHtml(r.label)}</td>
+            <td class="text-center text-muted">${escapeHtml(r.note)}</td>
             <td class="text-right font-mono ${r.isNegative ? 'text-danger' : ''}">${fmtKz(r.amount)}</td>
-            <td class="text-right font-mono text-muted">${r.pct}</td>
+            <td class="text-right font-mono text-muted">${escapeHtml(r.pct)}</td>
           </tr>`;
       })
       .join('');
@@ -1120,7 +1121,7 @@ export const exportFinancialStatementPdf = (
     <html lang="pt">
     <head>
       <meta charset="utf-8">
-      <title>${docTitle} - ${meta.companyName}</title>
+      <title>${escapeHtml(docTitle)} - ${escapeHtml(meta.companyName)}</title>
       <style>
         @page {
           size: A4 portrait;
@@ -1520,7 +1521,7 @@ export const exportFinancialStatementPdf = (
       <div class="signatures-grid">
         <div class="sig-line">
           A Administração / Gerência Executiva<br/>
-          ${meta.companyName}
+          ${escapeHtml(meta.companyName)}
         </div>
         <div class="sig-line">
           O Contabilista Certificado<br/>

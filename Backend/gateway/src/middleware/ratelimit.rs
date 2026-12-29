@@ -8,6 +8,7 @@ use chrono::Utc;
 use std::net::SocketAddr;
 use uuid::Uuid;
 
+use crate::config::resolve_client_ip;
 use crate::errors::ProblemDetail;
 use crate::server::AppState;
 
@@ -54,23 +55,32 @@ pub async fn rate_limit_middleware(
         return next.run(req).await;
     }
 
-    let tenant_id = req
+    let is_authenticated = req
         .headers()
-        .get("X-Resolved-Tenant-ID")
+        .get("X-Resolved-User-ID")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("anonymous");
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+    let tenant_scope = if is_authenticated {
+        req.headers()
+            .get("X-Resolved-Tenant-ID")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("anonymous")
+    } else {
+        "unauthenticated"
+    };
 
-    // Use the TCP peer address; caller-controlled forwarding headers are not trusted.
-    let client_ip = req
+    let peer_ip = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(address)| address.ip().to_string())
+        .map(|ConnectInfo(address)| address.ip());
+    let client_ip = resolve_client_ip(req.headers(), peer_ip, &state.config.trusted_proxies)
         .unwrap_or_else(|| "unknown".to_string());
 
     let (limit, window_sec) = get_rate_limit_policy(&path);
     let key = format!(
         "ratelimit:{}:{}:{}",
-        tenant_id,
+        tenant_scope,
         client_ip,
         sanitize_path(&path)
     );

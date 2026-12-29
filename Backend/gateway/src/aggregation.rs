@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use crate::errors::ProblemDetail;
 use crate::server::AppState;
-use kudiba_gateway_signature::compute_signature;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,7 +83,7 @@ pub async fn aggregate_system_audit_trail(
 
     let limit = params.limit.unwrap_or(150).clamp(1, 500);
     let offset = params.offset.unwrap_or(0).max(0);
-    let upstream_limit = (limit + offset).min(500);
+    let upstream_limit = limit.saturating_add(offset).min(500);
 
     let mut query: Vec<(&str, String)> = vec![
         ("limit", upstream_limit.to_string()),
@@ -283,17 +282,28 @@ async fn fetch_page(
 
     let built = request.try_clone()?.build().ok()?;
     let upstream_url = built.url();
-    let signature = compute_signature(
+    let find_header = |target: &str| {
+        forwarded_headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(target))
+            .map(|(_, value)| value.as_str())
+    };
+    let signature = kudiba_gateway_signature::compute_signature_with_identity(
         &state.config.internal_gateway_secret,
         &timestamp,
         "GET",
         upstream_url.path(),
         upstream_url.query().unwrap_or(""),
         b"",
+        find_header("X-Resolved-Tenant-ID"),
+        find_header("X-Resolved-User-ID"),
+        find_header("X-Resolved-Roles"),
+        find_header("X-Resolved-Branch-ID"),
     );
     request = request
         .header("X-Gateway-Timestamp", timestamp)
-        .header("X-Gateway-Signature", signature);
+        .header("X-Gateway-Signature", signature)
+        .header("X-Gateway-Origin", "perimeter");
 
     for (name, value) in forwarded_headers {
         request = request.header(name.as_str(), value.as_str());

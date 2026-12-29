@@ -145,15 +145,22 @@ class AuthenticateUserUseCase:
                             mfa_verified_at=user.mfa_verified_at,
                         )
                 if not mfa_verified:
+                    locked = self.security_policy.check_and_apply_failure(user, now)
+                    await self.user_repo.update_login_state(user)
                     await self.audit_repo.record_event(
-                        action="MFA_FAILED",
+                        action="ACCOUNT_LOCKED" if locked else "MFA_FAILED",
                         user_id=user.id,
                         email_attempted=email_vo.value,
                         ip_address=cmd.ip_address,
                         user_agent=cmd.user_agent,
-                        details={"method": "totp" if cmd.totp_code else "recovery_code"},
+                        details={
+                            "method": "totp" if cmd.totp_code else "recovery_code",
+                            "failed_attempts": user.failed_login_attempts,
+                        },
                     )
                     await uow.commit()
+                    if locked:
+                        raise AccountLockedError(minutes_remaining=self.security_policy.lockout_minutes)
                     raise InvalidMfaCodeError()
 
             # 4b. Sucesso: Reseta tentativas

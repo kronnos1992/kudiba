@@ -249,11 +249,19 @@ class RestoreBackupFileHttpRequest(BaseModel):
     dry_run: bool = Field(default=False, description="Validação sem escrita (Dry-Run)")
 
 
-def _ensure_platform_admin(ctx: SecurityContext) -> None:
+async def _ensure_platform_admin(request: Request, ctx: SecurityContext) -> None:
     if not (ctx.has_role("SYSADMIN") or ctx.has_role("SUPER_ADMIN")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Apenas administradores da plataforma (SYSADMIN) podem gerir backups multi-empresa.",
+            detail="Apenas administradores da plataforma (SYSADMIN) podem executar esta operação.",
+        )
+    app_state = get_app_state(request)
+    async with app_state.uow_factory.begin():
+        user = await app_state.user_repo.find_by_id(ctx.user_id)
+    if not user or not user.is_active or not user.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apenas superadministradores ativos da plataforma podem executar esta operação.",
         )
 
 
@@ -675,6 +683,7 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(get_security_context),
     ):
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         tenant = await app_state.tenant_repo.find_by_id(ctx.tenant_id)
         if not tenant:
@@ -709,7 +718,7 @@ def create_auth_router() -> APIRouter:
                     "active_connections": conn_count or 1,
                     "error": None,
                 }
-            except Exception as e:
+            except Exception:
                 return {
                     **node_info,
                     "host": def_host,
@@ -718,7 +727,7 @@ def create_auth_router() -> APIRouter:
                     "latency_ms": None,
                     "version": None,
                     "active_connections": 0,
-                    "error": str(e),
+                    "error": "Falha ao contactar a base de dados.",
                 }
 
         nodes = await asyncio.gather(*[ping_db(svc) for svc in CLUSTER_DATABASES])
@@ -759,16 +768,14 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(require_permission("tenant:settings:manage")),
     ):
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         tenant = await app_state.tenant_repo.find_by_id(ctx.tenant_id)
-        def_host, def_port, def_user, def_pass = _get_default_db_creds(app_state)
 
         target_pass = req.password
         if not target_pass or target_pass == "••••••••":
             if tenant and tenant.database_connections and tenant.database_connections.get("password"):
                 target_pass = tenant.database_connections["password"]
-            elif req.host in {"localhost", "127.0.0.1"} and req.username == def_user:
-                target_pass = def_pass
             else:
                 target_pass = ""
 
@@ -911,11 +918,7 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        if not (ctx.has_role("SYSADMIN") or ctx.has_role("SUPER_ADMIN")):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Apenas SYSADMIN pode redefinir a palavra-passe de outro utilizador.",
-            )
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         await app_state.manage_password.reset_user_password(
             target_user_id=target_user_id,
@@ -1209,6 +1212,12 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(require_permission("users:manage_roles")),
     ):
+        if not (ctx.has_role("ADMIN") or ctx.has_role("SYSADMIN") or ctx.has_role("SUPER_ADMIN")):
+            unauthorized = set(req.permissions) - set(ctx.permissions)
+            if unauthorized:
+                raise AuthorizationError(
+                    "Não pode atribuir permissões que não possui ao criar um perfil."
+                )
         app_state = get_app_state(request)
         cmd = CreateRoleCommand(
             tenant_id=ctx.tenant_id,
@@ -1269,6 +1278,12 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(require_permission("users:manage_roles")),
     ):
+        if not (ctx.has_role("ADMIN") or ctx.has_role("SYSADMIN") or ctx.has_role("SUPER_ADMIN")):
+            unauthorized = set(req.permissions) - set(ctx.permissions)
+            if unauthorized:
+                raise AuthorizationError(
+                    "Não pode atribuir permissões que não possui a um perfil."
+                )
         app_state = get_app_state(request)
         cmd = UpdateRolePermissionsCommand(
             tenant_id=ctx.tenant_id,
@@ -1484,10 +1499,10 @@ def create_auth_router() -> APIRouter:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
         except BackupRestoreValidationError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-        except Exception as exc:
+        except Exception:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Falha ao restaurar cópia de segurança: {exc}",
+                detail="Falha ao restaurar cópia de segurança.",
             )
 
     @router.post(
@@ -1523,10 +1538,10 @@ def create_auth_router() -> APIRouter:
             )
         except BackupRestoreValidationError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-        except Exception as exc:
+        except Exception:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Falha ao restaurar ficheiro de cópia de segurança: {exc}",
+                detail="Falha ao restaurar ficheiro de cópia de segurança.",
             )
 
     @router.delete(
@@ -1562,7 +1577,7 @@ def create_auth_router() -> APIRouter:
         offset: int = 0,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         return await app_state.backup_service.list_all_backups(tenant_id, limit, offset)
 
@@ -1575,7 +1590,7 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         await app_state.backup_service.run_scheduled_backups()
         return {"success": True, "message": "Ciclo de backups agendados concluído com sucesso."}
@@ -1591,7 +1606,7 @@ def create_auth_router() -> APIRouter:
         offset: int = 0,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         return await app_state.backup_service.list_backups(target_tenant_id, limit, offset)
 
@@ -1605,7 +1620,7 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         try:
             return await app_state.backup_service.create_backup(
@@ -1635,7 +1650,7 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         try:
             return await app_state.backup_service.get_backup_manifest(
@@ -1660,7 +1675,7 @@ def create_auth_router() -> APIRouter:
         decrypted: bool = False,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         try:
             if decrypted:
@@ -1699,7 +1714,7 @@ def create_auth_router() -> APIRouter:
         req: Optional[RestoreBackupHttpRequest] = None,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         dry_run = bool(req.dry_run) if req else False
         try:
@@ -1716,10 +1731,10 @@ def create_auth_router() -> APIRouter:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
         except BackupRestoreValidationError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-        except Exception as exc:
+        except Exception:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Falha ao restaurar cópia de segurança: {exc}",
+                detail="Falha ao restaurar cópia de segurança.",
             )
 
     @router.delete(
@@ -1733,7 +1748,7 @@ def create_auth_router() -> APIRouter:
         request: Request,
         ctx: SecurityContext = Depends(get_security_context),
     ):
-        _ensure_platform_admin(ctx)
+        await _ensure_platform_admin(request, ctx)
         app_state = get_app_state(request)
         try:
             await app_state.backup_service.delete_backup(target_tenant_id, backup_id)

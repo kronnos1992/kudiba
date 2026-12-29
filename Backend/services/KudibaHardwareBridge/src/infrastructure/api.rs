@@ -1654,8 +1654,8 @@ mod tests {
 
     #[tokio::test]
     async fn cloud_pairing_returns_the_local_token_and_applies_the_seed() {
-        let (state, _, _) = state(TransportOutcome::TransportAccepted);
-        let app = router(state);
+        let credentials = Arc::new(CredentialStore::new(None, None).unwrap());
+        let app = router(state_with_credentials(credentials));
         let response = app
             .clone()
             .oneshot(post_json(
@@ -1673,6 +1673,17 @@ mod tests {
         assert_eq!(body["seedVersion"], 1);
         let token = body["token"].as_str().unwrap();
         assert_eq!(token.len(), 64);
+
+        let re_pair = app
+            .clone()
+            .oneshot(post_json(
+                "/pair/cloud",
+                json!({ "activationToken": "ABCD-1234", "label": "Hijack" }),
+                None,
+            ))
+            .await
+            .unwrap();
+        assert!(!re_pair.status().is_success());
 
         let catalog = app
             .oneshot(
