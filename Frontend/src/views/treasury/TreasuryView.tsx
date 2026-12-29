@@ -105,6 +105,8 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
   // Modais de Banco e Recibo
   const [showBankModal, setShowBankModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [syncingTenantBanks, setSyncingTenantBanks] = useState(false);
 
   // Queries
   const { data: registers = [], isLoading: registersLoading } = useQuery({
@@ -136,6 +138,14 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
     queryFn: () => treasuryApi.listBankAccounts(),
     enabled: Boolean(activeTenant?.id),
   });
+
+  const openSessions = React.useMemo(
+    () =>
+      Object.values(registerSessionsMap).filter(
+        (s): s is CashSession => Boolean(s && s.status === 'OPEN')
+      ),
+    [registerSessionsMap]
+  );
 
   const { data: receipts = [], isLoading: receiptsLoading } = useQuery({
     queryKey: ['treasury_receipts', activeTenant?.id],
@@ -359,7 +369,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
 
   const createBankMutation = useMutation({
     mutationFn: (payload: CreateBankAccountPayload) => treasuryApi.createBankAccount(payload),
-    onSuccess: () => {
+    onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['treasury_bank_accounts'] });
       setShowBankModal(false);
       setBankForm({
@@ -369,12 +379,54 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
         currency: 'AOA',
         initial_balance: '0.00',
       });
+      if (showReceiptModal && created?.id) {
+        setReceiptForm((prev) => ({ ...prev, bank_account_id: created.id }));
+        setReceiptError(null);
+      }
+      toast.success('Conta bancária registada com sucesso.');
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.detail || err?.response?.data?.error || 'Erro ao criar conta bancária.');
     },
   });
 
+  const handleImportTenantBanks = async () => {
+    const configured = (activeTenant?.bank_accounts || []).filter(
+      (b) => b.bank_name?.trim() && b.iban?.trim()
+    );
+    if (configured.length === 0) return;
+
+    setSyncingTenantBanks(true);
+    try {
+      const { createdCount, primaryOrFirstId } = await treasuryApi.syncBankAccountsFromTenant(configured);
+      await queryClient.invalidateQueries({ queryKey: ['treasury_bank_accounts'] });
+      if (primaryOrFirstId) {
+        setReceiptForm((prev) => ({ ...prev, bank_account_id: primaryOrFirstId || prev.bank_account_id }));
+        setReceiptError(null);
+      }
+      if (createdCount > 0) {
+        toast.success(`${createdCount} conta(s) bancária(s) importada(s) para a Tesouraria.`);
+      } else {
+        toast.info('As contas bancárias da empresa já se encontram sincronizadas.');
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.detail ||
+          err?.response?.data?.error ||
+          'Erro ao importar contas bancárias da empresa.'
+      );
+    } finally {
+      setSyncingTenantBanks(false);
+    }
+  };
+
   const issueReceiptMutation = useMutation({
     mutationFn: (payload: IssueReceiptPayload) => treasuryApi.issueReceipt(payload),
+    onMutate: () => {
+      setReceiptError(null);
+    },
     onSuccess: () => {
+      setReceiptError(null);
       queryClient.invalidateQueries({ queryKey: ['treasury_receipts'] });
       queryClient.invalidateQueries({ queryKey: ['treasury_bank_accounts'] });
       queryClient.invalidateQueries({ queryKey: ['treasury_receivables'] });
@@ -383,7 +435,13 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
       toast.success('Recibo de quitação RC emitido com sucesso.');
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.error || err?.response?.data?.detail || 'Erro ao emitir recibo.');
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Erro ao emitir recibo.';
+      setReceiptError(msg);
+      toast.error(msg);
     },
   });
 
@@ -553,7 +611,15 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
 
           {activeTab === 'receipts' && (
             <button
-              onClick={() => setShowReceiptModal(true)}
+              onClick={() => {
+                setReceiptError(null);
+                setReceiptForm((prev) => ({
+                  ...prev,
+                  bank_account_id: prev.bank_account_id || bankAccounts[0]?.id || '',
+                  session_id: prev.session_id || openSessions[0]?.id || '',
+                }));
+                setShowReceiptModal(true);
+              }}
               className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold rounded-lg shadow-sm transition-colors"
             >
               <PlusCircle className="w-4 h-4 shrink-0" />
@@ -1582,12 +1648,13 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                                     const remaining = getReceivableRemaining(rec);
                                     setSelectedReceivableForReceipt(rec);
                                     const defaultEntity = entities.length > 0 ? entities[0] : null;
+                                    setReceiptError(null);
                                     setReceiptForm({
                                       customer_id: defaultEntity?.id || '',
                                       customer_name: defaultEntity?.name || 'Cliente Adquirente',
                                       customer_nif: defaultEntity?.tax_id || '999999999',
                                       bank_account_id: bankAccounts[0]?.id || '',
-                                      session_id: '',
+                                      session_id: openSessions[0]?.id || '',
                                       payment_method: 'TRANSFERENCIA',
                                       total_amount: String(remaining.toFixed(2)),
                                       currency: 'AOA',
@@ -2092,7 +2159,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
 
       {/* Modal: Adicionar Conta Bancária */}
       {showBankModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -2383,14 +2450,51 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                 </div>
               )}
 
-              {receiptForm.payment_method === 'TRANSFERENCIA' && (
+              {(receiptForm.payment_method === 'NUMERARIO' ||
+                receiptForm.payment_method === 'MULTICAIXA') && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                    Conta Bancária de Destino
+                    Sessão de Caixa (Gaveta){receiptForm.payment_method === 'NUMERARIO' ? ' *' : ''}
                   </label>
                   <select
-                    value={receiptForm.bank_account_id}
-                    onChange={(e) => setReceiptForm({ ...receiptForm, bank_account_id: e.target.value })}
+                    value={receiptForm.session_id || ''}
+                    onChange={(e) => {
+                      setReceiptError(null);
+                      setReceiptForm({ ...receiptForm, session_id: e.target.value });
+                    }}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="">Selecione a sessão de caixa aberta...</option>
+                    {openSessions.map((s) => {
+                      const reg = registers.find((r) => r.id === s.register_id);
+                      return (
+                        <option key={s.id} value={s.id}>
+                          {reg ? `${reg.name} (${reg.code})` : `Caixa ${s.register_id.slice(0, 6)}`} — Saldo:{' '}
+                          {Number(s.current_balance ?? s.opening_balance).toLocaleString('pt-AO')} Kz
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {openSessions.length === 0 && receiptForm.payment_method === 'NUMERARIO' && (
+                    <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+                      Nenhuma sessão de caixa aberta. Abra um posto em &quot;Caixas Físicos &amp; Sessões&quot; para receber em numerário.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {(receiptForm.payment_method === 'TRANSFERENCIA' ||
+                receiptForm.payment_method === 'MULTICAIXA') && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Conta Bancária de Destino{receiptForm.payment_method === 'TRANSFERENCIA' ? ' *' : ''}
+                  </label>
+                  <select
+                    value={receiptForm.bank_account_id || ''}
+                    onChange={(e) => {
+                      setReceiptError(null);
+                      setReceiptForm({ ...receiptForm, bank_account_id: e.target.value });
+                    }}
                     className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
                     <option value="">Selecione a conta...</option>
@@ -2400,6 +2504,30 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                       </option>
                     ))}
                   </select>
+                  {bankAccounts.length === 0 && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200 space-y-2">
+                      <p>Nenhuma conta bancária registada na Tesouraria.</p>
+                      <div className="flex flex-wrap gap-2">
+                        {(activeTenant?.bank_accounts?.filter((b) => b.bank_name?.trim() && b.iban?.trim()).length ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            disabled={syncingTenantBanks}
+                            onClick={handleImportTenantBanks}
+                            className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px] disabled:opacity-50"
+                          >
+                            {syncingTenantBanks ? 'A importar...' : 'Importar Contas da Empresa'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowBankModal(true)}
+                          className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px]"
+                        >
+                          + Adicionar Conta Bancária
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2415,6 +2543,12 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                   className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                 />
               </div>
+
+              {receiptError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-medium">
+                  {receiptError}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -2423,6 +2557,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                 onClick={() => {
                   setShowReceiptModal(false);
                   setSelectedReceivableForReceipt(null);
+                  setReceiptError(null);
                 }}
                 className="px-4 py-2 text-sm text-slate-600 dark:text-slate-300 rounded-lg"
               >
@@ -2435,7 +2570,37 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                   !receiptForm.total_amount ||
                   issueReceiptMutation.isPending
                 }
-                onClick={() =>
+                onClick={() => {
+                  const amountNum = parseFloat(String(receiptForm.total_amount));
+                  if (!Number.isFinite(amountNum) || amountNum <= 0) {
+                    const msg = 'Indique um montante válido superior a zero.';
+                    setReceiptError(msg);
+                    toast.error(msg);
+                    return;
+                  }
+                  if (receiptForm.payment_method === 'TRANSFERENCIA' && !receiptForm.bank_account_id) {
+                    const msg = 'Selecione uma conta bancária de destino para transferência bancária.';
+                    setReceiptError(msg);
+                    toast.error(msg);
+                    return;
+                  }
+                  if (receiptForm.payment_method === 'NUMERARIO' && !receiptForm.session_id) {
+                    const msg = 'Selecione uma sessão de caixa aberta para pagamento em numerário.';
+                    setReceiptError(msg);
+                    toast.error(msg);
+                    return;
+                  }
+                  if (
+                    receiptForm.payment_method === 'MULTICAIXA' &&
+                    !receiptForm.session_id &&
+                    !receiptForm.bank_account_id
+                  ) {
+                    const msg = 'Selecione uma sessão de caixa aberta ou uma conta bancária para Multicaixa.';
+                    setReceiptError(msg);
+                    toast.error(msg);
+                    return;
+                  }
+
                   issueReceiptMutation.mutate({
                     customer_id: receiptForm.customer_id || '00000000-0000-0000-0000-000000000001',
                     customer_name: receiptForm.customer_name,
@@ -2443,6 +2608,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                     payment_method: receiptForm.payment_method,
                     total_amount: receiptForm.total_amount,
                     currency: receiptForm.currency,
+                    session_id: receiptForm.session_id || undefined,
                     bank_account_id: receiptForm.bank_account_id || undefined,
                     notes: receiptForm.notes || undefined,
                     lines:
@@ -2453,7 +2619,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                             amount_settled: receiptForm.total_amount,
                             notes:
                               selectedReceivableForReceipt &&
-                              parseFloat(String(receiptForm.total_amount)) < getReceivableRemaining(selectedReceivableForReceipt)
+                              amountNum < getReceivableRemaining(selectedReceivableForReceipt)
                                 ? 'Quitação parcial'
                                 : l.notes || 'Liquidação de fatura',
                           }))
@@ -2465,8 +2631,8 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({ onNavigate }) => {
                               notes: receiptForm.notes || 'Liquidação de fatura',
                             },
                           ],
-                  })
-                }
+                  });
+                }}
                 className="px-4 py-2 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-50"
               >
                 {issueReceiptMutation.isPending ? 'A emitir...' : 'Emitir Recibo RC'}

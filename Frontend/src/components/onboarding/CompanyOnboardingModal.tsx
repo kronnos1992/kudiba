@@ -22,6 +22,7 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 import { authApi } from '../../api/auth';
 import { ElectronicInvoicingMode, TenantAgtKeyMetadata, invoicingApi } from '../../api/invoicing';
+import { treasuryApi } from '../../api/treasury';
 import { TenantBankAccount } from '../../types/auth';
 import { toast } from '../../stores/toastStore';
 import { ElectronicInvoicingModeFields } from '../fiscal/ElectronicInvoicingModeFields';
@@ -332,6 +333,13 @@ export const CompanyOnboardingModal: React.FC<CompanyOnboardingModalProps> = ({
         });
       } catch {
         // Sincronização secundária silenciosa caso o motor fiscal esteja em arranque
+      }
+
+      try {
+        await treasuryApi.syncBankAccountsFromTenant(cleanedBanks);
+        queryClient.invalidateQueries({ queryKey: ['treasury_bank_accounts'] });
+      } catch {
+        // Sincronização secundária silenciosa caso a tesouraria esteja em arranque
       }
 
       const trimmedPrivateKey = agtPrivateKeyPem.trim();

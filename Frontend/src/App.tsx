@@ -7,6 +7,7 @@ import { AppLayout } from './components/layout/AppLayout';
 import { SessionIdleWatcher } from './components/session/SessionIdleWatcher';
 import { ModuleKey } from './components/layout/Sidebar';
 import { CompanyOnboardingModal } from './components/onboarding/CompanyOnboardingModal';
+import { ToastContainer } from './components/common/ToastContainer';
 import { LandingPageView } from './views/landing/LandingPageView';
 import { applySeoMetadata, SITE_URL } from './utils/seo';
 
@@ -185,12 +186,20 @@ export const App: React.FC = () => {
 
   if (!isAuthenticated) {
     if (publicViewMode === 'landing') {
-      return <LandingPageView onOpenLogin={handleOpenLogin} />;
+      return (
+        <>
+          <LandingPageView onOpenLogin={handleOpenLogin} />
+          <ToastContainer />
+        </>
+      );
     }
     return (
-      <Suspense fallback={<ModuleLoading />}>
-        <LoginView onBackToLanding={handleBackToLanding} />
-      </Suspense>
+      <>
+        <Suspense fallback={<ModuleLoading />}>
+          <LoginView onBackToLanding={handleBackToLanding} />
+        </Suspense>
+        <ToastContainer />
+      </>
     );
   }
 
@@ -327,6 +336,8 @@ export const App: React.FC = () => {
         }}
         forceAllowClose={true}
       />
+
+      <ToastContainer />
     </AppLayout>
   );
 };

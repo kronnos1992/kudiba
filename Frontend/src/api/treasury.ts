@@ -730,4 +730,44 @@ export const treasuryApi = {
     const res = await apiClient.post<BankStatementLine>(`/api/v1/treasury/statements/lines/${lineId}/reconcile`, payload);
     return res.data;
   },
+
+  syncBankAccountsFromTenant: async (
+    tenantAccounts: Array<{
+      bank_name: string;
+      iban: string;
+      account_number?: string;
+      currency?: string;
+      is_primary?: boolean;
+    }>
+  ): Promise<{ createdCount: number; primaryOrFirstId: string | null }> => {
+    const valid = tenantAccounts.filter((b) => b.bank_name?.trim() && b.iban?.trim());
+    if (valid.length === 0) return { createdCount: 0, primaryOrFirstId: null };
+
+    const existing = await treasuryApi.listBankAccounts();
+    const existingIbans = new Set(
+      existing.map((b) => b.iban.replace(/\s+/g, '').toUpperCase())
+    );
+
+    let createdCount = 0;
+    let primaryOrFirstId: string | null = existing[0]?.id || null;
+
+    for (const acc of valid) {
+      const cleanIban = acc.iban.replace(/\s+/g, '').toUpperCase();
+      if (cleanIban.length < 15 || existingIbans.has(cleanIban)) continue;
+      const accountNumber = acc.account_number?.trim() || cleanIban.slice(-13) || cleanIban;
+      const created = await treasuryApi.createBankAccount({
+        bank_name: acc.bank_name.trim(),
+        account_number: accountNumber,
+        iban: cleanIban,
+        currency: (acc.currency as 'AOA' | 'USD' | 'EUR') || 'AOA',
+        initial_balance: '0.00',
+      });
+      createdCount += 1;
+      if (!primaryOrFirstId || acc.is_primary) {
+        primaryOrFirstId = created.id;
+      }
+    }
+
+    return { createdCount, primaryOrFirstId };
+  },
 };
